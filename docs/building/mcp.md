@@ -32,8 +32,8 @@ Gemini CLI, Claude Desktop, and Cursor. Nothing leaves the user's computer.
 
 ## Implemented tools
 
-The tool catalogue lives in `apps/shell/src/local_http/mcp_tools.rs` (31 tools
-total: 16 read tools, 14 `suggest_*` draft tools, and
+The tool catalogue lives in `apps/shell/src/local_http/mcp_tools.rs` (34 tools
+total: 18 read tools, 15 `suggest_*` draft tools, and
 `experiment_tracking_setup`) and is read directly by
 `scripts/lib/repo-stats.mjs` (`workspaceMcpTools()`):
 
@@ -52,23 +52,24 @@ total: 16 read tools, 14 `suggest_*` draft tools, and
 
 ## How the local workspace server works
 
-- **Read tools (16):** `list_projects`, `search_workspace`, `list_workspace`,
-  `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`,
-  `get_experiment`, `list_experiments`, `get_milestone`, `get_log`,
-  `get_reading_list`, `list_tags`, `get_relations`, and `get_backlinks`.
-  `kind` filters by the folder layout (`notes`, `papers`, `reading_lists`,
-  `report`, `experiments`, `plan`, `logbook`). `search_workspace` re-ranks by
-  semantic similarity when the renderer has an embedder loaded and falls back to
-  keyword order otherwise.
-- **Draft suggestion tools (14):** every `suggest_*` tool (`suggest_note_create`,
+- **Read tools (18):** `list_projects`, `search_workspace`, `list_workspace`,
+  `read_entry`, `get_note`, `get_ink_notes` (renders handwritten ink pages as
+  PNG images for AI vision/OCR), `get_paper`, `get_paper_text`, `export_bibtex`,
+  `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`,
+  `get_log`, `get_reading_list`, `list_tags`, `get_relations`, and
+  `get_backlinks`. `kind` filters by the folder layout (`notes`, `papers`,
+  `reading_lists`, `report`, `experiments`, `plan`, `logbook`).
+  `search_workspace` re-ranks by semantic similarity when the renderer has an
+  embedder loaded and falls back to keyword order otherwise.
+- **Draft suggestion tools (15):** every `suggest_*` tool (`suggest_note_create`,
   `suggest_note_edit`, `suggest_note_append`, `suggest_log_entry`,
   `suggest_milestone`, `suggest_milestone_status`, `suggest_experiment`,
-  `suggest_experiment_update`, `suggest_paper_update`, `suggest_paper_note`,
-  `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`,
-  `suggest_report_edit`) writes a pending draft under `.weaveforge/proposals/`
-  via `apps/shell/src/local_http/mcp_suggest.rs` — never directly into a file
-  the user owns. Nothing changes until a person approves the draft in
-  `/ai-review`.
+  `suggest_experiment_update`, `suggest_paper_add`, `suggest_paper_update`,
+  `suggest_paper_note`, `suggest_annotation`, `suggest_relation`,
+  `suggest_reading_list_change`, `suggest_report_edit`) writes a pending draft
+  under `.weaveforge/proposals/` via `apps/shell/src/local_http/mcp_suggest.rs`
+  — never directly into a file the user owns. Nothing changes until a person
+  approves the draft in `/ai-review`.
 - **Experiment tracking setup (1):** `experiment_tracking_setup` returns the
   Python SDK install command, local token file path (`~/.weaveforge/mcp.json`),
   and project setup instructions without ever embedding raw tokens into code.
@@ -92,7 +93,7 @@ total: 16 read tools, 14 `suggest_*` draft tools, and
 - `npm run check:mcp-plugin` (`scripts/check-mcp-plugin.mjs`, part of
   `check:boundaries`) verifies manifest versions (`package.json`, Claude/Codex
   plugin manifests, `gemini-extension.json`), spawns
-  `plugins/weaveforge-research/mcp-server/index.mjs`, verifies all 31 tools
+  `plugins/weaveforge-research/mcp-server/index.mjs`, verifies all 34 tools
   from `workspaceMcpTools()`, checks `initialize`, `tools/list`, `tools/call`,
   `ping`, unknown method `-32601`, JSON-RPC batch arrays, and malformed JSON
   resilience.

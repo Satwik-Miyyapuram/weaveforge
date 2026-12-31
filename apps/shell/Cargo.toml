@@ -53,6 +53,8 @@ thiserror.workspace = true
 keyring-core = "=1.0.1"
 # Vault, root confinement and search logic shared with the web build (plan §4.1).
 wf-core = { path = "../../crates/wf-core" }
+# Ink chunk decoding and spline math for rendering handwritten notes to PNG in MCP.
+wf-ink.workspace = true
 # Relays and pasted-link fetches, shared with the relay server.
 wf-relay = { path = "../relay/wf-relay", features = ["specta"] }
 # Page titles for paste (step 2.9e): the same patterns as packages/core page-title.ts.
@@ -61,6 +63,10 @@ regex = "=1.13.1"
 # Bytes cross the bridge as base64 text (vault PDFs, images, compiled PDFs): JSON
 # number arrays would be three to four times larger. Already in the lock through tauri.
 base64 = "=0.23.1"
+# Deflate-raw decompression for .inkb chunks and PNG encoding for get_ink_notes.
+# Both are already in Cargo.lock through tauri.
+flate2 = "=1.1.10"
+png = "=0.18.1"
 notify = "=8.2.1"
 # Overleaf git dirs are named by a hash of the folder (step 2.13). Already in the lock.
 sha2.workspace = true

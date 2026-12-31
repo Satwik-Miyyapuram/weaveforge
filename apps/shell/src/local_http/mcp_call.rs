@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
+use wf_core::overleaf::bibtex::{BibPaper, join_bibtex, paper_cite_keys, paper_to_bibtex};
 use wf_core::sync::folder_layout::{
     ENTITY_DIRS, WORKSPACE_META_DIR, WorkspaceEntityType, entity_dir, entity_dir_name,
     paper_pdf_path,
@@ -313,6 +314,7 @@ fn call_read(ctx: &Ctx<'_>, name: &str, raw_name: &str) -> Result<Value, String>
         "read_entry" => read_entry(ctx),
         // One call each; the TS cases are a single `one(...)` too.
         "get_note" => ctx.one(WorkspaceEntityType::VaultPage, "note", "note"),
+        "get_ink_notes" => super::mcp_ink::get_ink_notes(ctx),
         "get_report_section" => ctx.one(
             WorkspaceEntityType::ReportSection,
             "section",
@@ -323,6 +325,7 @@ fn call_read(ctx: &Ctx<'_>, name: &str, raw_name: &str) -> Result<Value, String>
         "get_log" => get_log(ctx),
         "get_paper" => get_paper(ctx),
         "get_paper_text" => get_paper_text(ctx),
+        "export_bibtex" => export_bibtex(ctx),
         "get_reading_list" => get_reading_list(ctx),
         "list_tags" => list_tags(ctx),
         "get_relations" => get_relations(ctx),
@@ -752,6 +755,103 @@ fn get_backlinks(ctx: &Ctx<'_>) -> Result<Value, String> {
         });
     }
     content(&items)
+}
+
+/// `export_bibtex`: exports matching papers as a `.bib` bibliography with unique cite keys.
+fn export_bibtex(ctx: &Ctx<'_>) -> Result<Value, String> {
+    let mut papers = if text(ctx.params, "paper", false)?.is_some() {
+        let needle = ctx.params.get("paper").cloned().unwrap_or(Value::Null);
+        vec![ctx.find_one(WorkspaceEntityType::Paper, &needle, "paper", None)?]
+    } else if text(ctx.params, "list", false)?.is_some() {
+        let needle = ctx.params.get("list").cloned().unwrap_or(Value::Null);
+        let list = ctx.find_one(
+            WorkspaceEntityType::ReadingList,
+            &needle,
+            "reading list",
+            None,
+        )?;
+        let list_id = id_of(&list)?;
+        let items = read_json_array(ctx.session, &list.project, "reading-list-items.json")?;
+        let mut wanted_ids: Vec<String> = Vec::new();
+        for row in items {
+            if row.get("listId").and_then(Value::as_str) != Some(list_id.as_str()) {
+                continue;
+            }
+            if let Some(pid) = row
+                .get("paperId")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            {
+                wanted_ids.push(pid.to_owned());
+            }
+        }
+        let project_papers = ctx.papers(Some(&list.project))?;
+        wanted_ids
+            .iter()
+            .filter_map(|pid| {
+                project_papers
+                    .iter()
+                    .find(|p| p.id.as_deref() == Some(pid.as_str()))
+                    .cloned()
+            })
+            .collect()
+    } else {
+        ctx.papers(None)?
+    };
+
+    if let Some(status) = text(ctx.params, "status", false)? {
+        papers.retain(|p| field(p, "status").as_deref() == Some(status.as_str()));
+    }
+
+    let bib_papers: Vec<BibPaper> = papers.iter().map(entry_to_bib_paper).collect();
+    let keys = paper_cite_keys(&bib_papers);
+    let rendered: Vec<String> = bib_papers
+        .iter()
+        .zip(keys.iter())
+        .map(|(paper, key)| paper_to_bibtex(paper, key))
+        .collect();
+    let bib = join_bibtex(&rendered);
+    content(&[UntrustedItem {
+        label: format!("references.bib ({} entries)", rendered.len()),
+        text: bib,
+    }])
+}
+
+/// Converts a parsed paper workspace entry into the `BibPaper` struct `wf_core::overleaf::bibtex` expects.
+fn entry_to_bib_paper(entry: &Entry) -> BibPaper {
+    let authors: Vec<String> = match entry.fields.get("authors") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Some(Value::String(s)) => s
+            .split(',')
+            .map(|part| part.trim().to_owned())
+            .filter(|part| !part.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let year = entry.fields.get("year").and_then(|v| match v {
+        Value::Number(n) => n.as_i64().and_then(|y| i32::try_from(y).ok()),
+        Value::String(s) => s.trim().parse::<i32>().ok(),
+        _ => None,
+    });
+    BibPaper {
+        id: entry.id.clone().unwrap_or_else(|| entry.path.clone()),
+        title: entry.title.clone(),
+        authors,
+        year,
+        venue: field(entry, "venue"),
+        doi: field(entry, "doi"),
+        arxiv_id: field(entry, "arxiv-id").or_else(|| field(entry, "arxivId")),
+        url: field(entry, "url"),
+        bibtex: field(entry, "bibtex"),
+        cite_key: field(entry, "cite-key").or_else(|| field(entry, "citeKey")),
+        citation_key: field(entry, "citation-key").or_else(|| field(entry, "citationKey")),
+        extra: field(entry, "extra"),
+    }
 }
 
 #[cfg(test)]

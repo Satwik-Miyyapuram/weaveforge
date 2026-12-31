@@ -17,6 +17,7 @@ pub mod control;
 pub mod mcp;
 mod mcp_call;
 mod mcp_draft;
+mod mcp_ink;
 pub mod mcp_projects;
 mod mcp_read;
 mod mcp_suggest;
