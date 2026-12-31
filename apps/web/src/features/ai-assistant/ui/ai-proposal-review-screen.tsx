@@ -102,6 +102,7 @@ const label: Record<AiWriteProposal["kind"], string> = {
 
 function reviewHeading(item: AiWriteProposal): string {
   if (item.kind === "append_paper_note") return "Add this to the end of the paper note";
+  if (item.kind === "zotero_import" && item.content.startsWith("**Add paper:")) return "Add paper";
   if (item.kind === "paper_field_value") {
     const fieldId =
       typeof item.payload?.fieldId === "string" && item.payload.fieldId.trim()

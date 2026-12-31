@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-12-29
+checked: 2026-12-31
 ---
 # Integrations
 
@@ -208,17 +208,19 @@ and configures supported clients), or add the bridge manually:
 }
 ```
 
-### Available MCP Tools (31 total)
+### Available MCP Tools (34 total)
 
-- **Read-only tools (16)**: `list_projects`, `search_workspace`, `list_workspace`,
-  `read_entry`, `get_note`, `get_paper`, `get_paper_text`, `get_report_section`,
-  `get_experiment`, `list_experiments`, `get_milestone`, `get_log`,
-  `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`.
-- **Draft suggestion tools (14)**: `suggest_note_create`, `suggest_note_edit`,
+- **Read-only tools (18)**: `list_projects`, `search_workspace`, `list_workspace`,
+  `read_entry`, `get_note`, `get_ink_notes` (renders handwritten ink pages as PNG
+  images for AI vision/OCR), `get_paper`, `get_paper_text`, `export_bibtex`,
+  `get_report_section`, `get_experiment`, `list_experiments`, `get_milestone`,
+  `get_log`, `get_reading_list`, `list_tags`, `get_relations`, `get_backlinks`.
+- **Draft suggestion tools (15)**: `suggest_note_create`, `suggest_note_edit`,
   `suggest_note_append`, `suggest_log_entry`, `suggest_milestone`,
   `suggest_milestone_status`, `suggest_experiment`, `suggest_experiment_update`,
-  `suggest_paper_update`, `suggest_paper_note`, `suggest_annotation`,
-  `suggest_relation`, `suggest_reading_list_change`, `suggest_report_edit`.
+  `suggest_paper_add`, `suggest_paper_update`, `suggest_paper_note`,
+  `suggest_annotation`, `suggest_relation`, `suggest_reading_list_change`,
+  `suggest_report_edit`.
 - **Experiment tracking setup (1)**: `experiment_tracking_setup` (returns Python SDK
   install, local token file path, and project setup instructions).
 

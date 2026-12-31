@@ -98,10 +98,34 @@ pub fn tools() -> Vec<Value> {
             true,
         ),
         tool(
+            "get_ink_notes",
+            "Render a note's handwritten ink pages as PNG images so you can read handwriting, equations, and drawings directly with vision/OCR (1-based page, up to 4 pages per call).",
+            merge(&[
+                reference("note"),
+                json!({
+                    "page": { "type": "integer", "minimum": 1, "description": "1-based ink page to start from (default 1)." },
+                    "maxPages": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Number of consecutive ink pages to render (default 1, max 4)." },
+                }),
+            ]),
+            &["ref"],
+            true,
+        ),
+        tool(
             "get_paper",
             "Read one paper's entry and say whether its PDF is on disk.",
             reference("paper"),
             &["ref"],
+            true,
+        ),
+        tool(
+            "export_bibtex",
+            "Export papers as BibTeX (.bib) entries with unique cite keys. Filter optionally by a single paper, a reading list, a reading status, or a project.",
+            json!({
+                "paper": text("Optional paper id or title to export just one paper."),
+                "list": text("Optional reading list id or title to export only papers in that list."),
+                "status": { "type": "string", "enum": PAPER_STATUSES, "description": "Optional reading status filter." },
+            }),
+            &[],
             true,
         ),
         tool(
@@ -276,6 +300,21 @@ pub fn tools() -> Vec<Value> {
                 "rationale": rationale(),
             }),
             &["experiment"],
+            true,
+        ),
+        tool(
+            "suggest_paper_add",
+            &format!("Suggest adding a new paper to the library.{DRAFT_NOTE}"),
+            json!({
+                "title": text("The paper's title."),
+                "authors": { "type": "array", "items": { "type": "string" }, "description": "Optional author names." },
+                "year": { "type": "integer", "description": "Optional publication year." },
+                "doi": text("Optional DOI."),
+                "url": text("Optional article or arXiv URL."),
+                "abstract": text("Optional abstract."),
+                "rationale": rationale(),
+            }),
+            &["title"],
             true,
         ),
         tool(
@@ -519,7 +558,9 @@ mod tests {
                 "list_workspace",
                 "read_entry",
                 "get_note",
+                "get_ink_notes",
                 "get_paper",
+                "export_bibtex",
                 "get_paper_text",
                 "get_report_section",
                 "get_experiment",
@@ -538,6 +579,7 @@ mod tests {
                 "suggest_milestone_status",
                 "suggest_experiment",
                 "suggest_experiment_update",
+                "suggest_paper_add",
                 "suggest_paper_update",
                 "suggest_paper_note",
                 "suggest_annotation",
@@ -591,8 +633,11 @@ mod tests {
     #[test]
     fn page_span_is_ten() {
         assert_eq!(DEFAULT_PAGE_SPAN, 10);
-        let text = tools()[6]["description"]
-            .as_str()
+        let all = tools();
+        let text = all
+            .iter()
+            .find(|t| t["name"] == "get_paper_text")
+            .and_then(|t| t["description"].as_str())
             .unwrap_or_default()
             .to_owned();
         assert!(text.contains("up to 10 pages at a time"));
