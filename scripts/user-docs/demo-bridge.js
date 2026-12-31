@@ -22,11 +22,126 @@
   document.documentElement.dataset.tint = "full";
   document.documentElement.dataset.tilt = "off";
 
-  // Serve the bundled demo PDF whenever the reader requests /api/pdf-proxy in static demo mode.
+  // Serve bundled demo PDF and instant fixture literature search results in static demo mode
+  // so visitors can search, filter, and add papers in-memory with zero network/rate-limit errors.
+  const inv = (s) => {
+    const out = {};
+    s.split(/\s+/).forEach((w, i) => { (out[w] || (out[w] = [])).push(i); });
+    return out;
+  };
+  const DEMO_DISCOVER_WORKS = [
+    {
+      id: "https://openalex.org/W2626778328",
+      title: "Attention Is All You Need",
+      publication_year: 2017,
+      cited_by_count: 142800,
+      doi: "https://doi.org/10.48550/arXiv.1706.03762",
+      authorships: [
+        { author: { display_name: "Ashish Vaswani" } },
+        { author: { display_name: "Noam Shazeer" } },
+        { author: { display_name: "Niki Parmar" } },
+      ],
+      primary_location: { source: { display_name: "NeurIPS" }, pdf_url: "https://arxiv.org/pdf/1706.03762" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/1706.03762" },
+      abstract_inverted_index: inv("The dominant sequence transduction models are based on attention mechanisms."),
+    },
+    {
+      id: "https://openalex.org/W3212817254",
+      title: "Masked Autoencoders Are Scalable Vision Learners",
+      publication_year: 2022,
+      cited_by_count: 11420,
+      doi: "https://doi.org/10.48550/arXiv.2111.06377",
+      authorships: [
+        { author: { display_name: "Kaiming He" } },
+        { author: { display_name: "Xinlei Chen" } },
+        { author: { display_name: "Saining Xie" } },
+      ],
+      primary_location: { source: { display_name: "CVPR" }, pdf_url: "https://arxiv.org/pdf/2111.06377" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2111.06377" },
+      abstract_inverted_index: inv("Masked autoencoders are scalable self-supervised learners for computer vision."),
+    },
+    {
+      id: "https://openalex.org/W4385245566",
+      title: "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+      publication_year: 2023,
+      cited_by_count: 4820,
+      doi: "https://doi.org/10.48550/arXiv.2305.18290",
+      authorships: [
+        { author: { display_name: "Rafael Rafailov" } },
+        { author: { display_name: "Archit Sharma" } },
+        { author: { display_name: "Chelsea Finn" } },
+      ],
+      primary_location: { source: { display_name: "NeurIPS" }, pdf_url: "https://arxiv.org/pdf/2305.18290" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2305.18290" },
+      abstract_inverted_index: inv("Fine-tuning language models directly from human preferences without reinforcement learning."),
+    },
+    {
+      id: "https://openalex.org/W4391234567",
+      title: "LoRA: Low-Rank Adaptation of Large Language Models",
+      publication_year: 2021,
+      cited_by_count: 23900,
+      doi: "https://doi.org/10.48550/arXiv.2106.09685",
+      authorships: [
+        { author: { display_name: "Edward J. Hu" } },
+        { author: { display_name: "Yelong Shen" } },
+        { author: { display_name: "Phillip Wallis" } },
+      ],
+      primary_location: { source: { display_name: "ICLR" }, pdf_url: "https://arxiv.org/pdf/2106.09685" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2106.09685" },
+      abstract_inverted_index: inv("Low-rank adaptation freezes pretrained weights and injects trainable rank decomposition matrices."),
+    },
+  ];
+  const jsonRes = (data) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
   const nativeFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     const u = typeof input === "string" ? input : input && input.url ? input.url : "";
-    if (u.includes("/api/pdf-proxy")) return nativeFetch(BASE + "demo-paper.pdf");
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(u, location.href);
+    } catch {
+      parsedUrl = null;
+    }
+    const host = parsedUrl ? parsedUrl.hostname.toLowerCase() : "";
+    const pathname = parsedUrl ? parsedUrl.pathname : "";
+    if (pathname === "/api/pdf-proxy" || pathname.endsWith("/api/pdf-proxy")) {
+      return nativeFetch(BASE + "demo-paper.pdf");
+    }
+    if (host === "api.openalex.org" && pathname.startsWith("/works")) {
+      const q = parsedUrl.searchParams.get("search") || "";
+      const ql = q.trim().toLowerCase();
+      const matched = ql
+        ? DEMO_DISCOVER_WORKS.filter((w) => w.title.toLowerCase().includes(ql) || w.authorships.some((a) => a.author.display_name.toLowerCase().includes(ql)))
+        : DEMO_DISCOVER_WORKS;
+      const results = matched.length
+        ? matched
+        : [
+            {
+              id: "https://openalex.org/W9999999999",
+              title: q.trim() ? `${q.trim()} — Demo Search Result` : "Demo Paper",
+              publication_year: 2025,
+              cited_by_count: 142,
+              doi: "https://doi.org/10.48550/arXiv.2501.00001",
+              authorships: [{ author: { display_name: "A. Researcher" } }, { author: { display_name: "B. Scientist" } }],
+              primary_location: { source: { display_name: "Demo Sandbox" }, pdf_url: "https://arxiv.org/pdf/2501.00001" },
+              open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2501.00001" },
+              abstract_inverted_index: inv("Sample open-access paper returned by the read-only demo sandbox."),
+            },
+            ...DEMO_DISCOVER_WORKS.slice(0, 2),
+          ];
+      return Promise.resolve(jsonRes({ results }));
+    }
+    if (
+      host === "api.crossref.org" ||
+      host === "www.ebi.ac.uk" ||
+      host === "api.semanticscholar.org" ||
+      host === "semanticscholar.org" ||
+      (host === "huggingface.co" && pathname.startsWith("/api/papers"))
+    ) {
+      return Promise.resolve(jsonRes({ results: [], data: [], message: { items: [] }, resultList: { result: [] } }));
+    }
+    if (pathname === "/api/arxiv" || pathname.endsWith("/api/arxiv")) {
+      return Promise.resolve(new Response('<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>', { status: 200, headers: { "Content-Type": "application/atom+xml" } }));
+    }
     return nativeFetch(input, init);
   };
 
@@ -229,11 +344,20 @@
   const words = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   // A control by what the reader sees on it: its text, its label or its title.
-  function find(label) {
+  // Prefer controls inside an open dialog/menu popover over background page controls.
+  function findIn(root, label) {
     const want = words(label);
-    const all = [...document.querySelectorAll("[role=menuitem], [role=option], button, a, [role=button], [role=tab], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
+    const all = [...root.querySelectorAll("[role=menuitem], [role=option], button, a, [role=button], [role=tab], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
     const name = (el) => words(el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.textContent);
     return all.find((el) => name(el) === want) || all.find((el) => name(el).startsWith(want)) || all.find((el) => name(el).includes(want)) || null;
+  }
+  function find(label) {
+    const overlays = [...document.querySelectorAll("[role=menu], [role=dialog]")].filter(visible).reverse();
+    for (const ov of overlays) {
+      const hit = findIn(ov, label);
+      if (hit) return hit;
+    }
+    return findIn(document, label);
   }
   // Scroll a control into view inside the demo only. The browser's scrollIntoView
   // and focus() also scroll the docs page around the frame, which pulls the reader
@@ -286,13 +410,12 @@
     const clean = step.replace(/^open:/, "");
     const el = await until(() => find(clean));
     if (!el) return;
-    const wasCollapsed = el.getAttribute("aria-expanded") === "false";
     el.click();
-    if (wasCollapsed) {
-      await new Promise((r) => setTimeout(r, 120));
-      const item = find(clean);
-      if (item && item !== el && item.getAttribute("role") === "menuitem") item.click();
-    }
+    await new Promise((r) => setTimeout(r, 200));
+    const item = [...document.querySelectorAll("[role=menuitem]")].find(
+      (m) => visible(m) && m !== el && words(m.textContent) === words(clean),
+    );
+    if (item) item.click();
   }
   // Another how-to's screen, in the running app: the router, not a new page, so the
   // app and its in-memory workspace stay. Only a different open project needs a fresh start.
@@ -337,6 +460,13 @@
     // docsStart: open a how-to (docsGo), do its first steps, then say so with the same ticket.
     if ("docsStart" in d) queue = queue.then(async () => { if (!live()) return; if (d.docsGo) await goTo(d.docsGo); await steps(); if (live()) parent.postMessage({ docsReady: d.docsStart }, "*"); });
     else if (Array.isArray(d.docsDo)) queue = queue.then(steps);
-    if ("docsRing" in d) queue = queue.then(() => live() && until(() => !d.docsRing || find(d.docsRing), 4000)).then(() => live() && requestAnimationFrame(() => show(d.docsRing)));
+    if ("docsRing" in d || Array.isArray(d.docsRingCandidates)) {
+      const cands = Array.isArray(d.docsRingCandidates) && d.docsRingCandidates.length
+        ? d.docsRingCandidates
+        : d.docsRing ? [d.docsRing] : [];
+      queue = queue
+        .then(() => live() && until(() => !cands.length || cands.find((c) => find(c)), 3000))
+        .then((hit) => live() && requestAnimationFrame(() => show(typeof hit === "string" ? hit : cands[0] || null)));
+    }
   });
 })();
