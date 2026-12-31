@@ -98,6 +98,10 @@ const MattermostSignedOutHost = dynamic(
 const JumpToPalette = dynamic(() => import("@/components/jump-to-palette").then((m) => m.JumpToPalette), {
   ssr: false,
 });
+const OnboardingWizard = dynamic(
+  () => import("@/features/onboarding/ui/onboarding-wizard").then((m) => m.OnboardingWizard),
+  { ssr: false },
+);
 
 // Start fetching the Rust core as soon as this module runs, before React's first
 // paint; auth and CoreGate both await it. A failed load is retried by the next caller.
@@ -295,6 +299,7 @@ function ProjectScopedShell({ children }: { children: React.ReactNode }) {
         <AfterIdle wakeOnSearch>
           <JumpToPalette />
         </AfterIdle>
+        <OnboardingWizard />
         <ShortcutsHost />
         {/* Mobile's home for the account controls; on desktop they live in the
             nav. Rendered for one breakpoint only — mounting both and hiding one

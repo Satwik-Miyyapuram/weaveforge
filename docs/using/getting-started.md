@@ -62,8 +62,13 @@ creation and import actions.
 A project holds the papers, notes, handwriting, and experiments of one piece of work, such as
 a thesis. See [Projects](projects.md) for more.
 
+On your first visit, a 4-step **Welcome to WeaveForge** setup guide opens automatically so you
+can pick your theme and surface style live, create your first project (or load a sample workspace),
+and optionally jump straight to Zotero, Obsidian plugins, or local AI/MCP setup. You can re-open
+the setup guide anytime from the **Getting started** card on **Home**.
+
 On a fresh workspace with no projects yet, you can either press **Explore sample project** to
-load the built-in showcase project right away, or create your own:
+load a ready-made project right away, or create your own:
 
 1. Open the **project switcher** at the bottom of the sidebar (or in the top brand bar on mobile) and choose **All projects** or **New project**.
 2. In **Name**, type a name, for example Latent Spaces Thesis.

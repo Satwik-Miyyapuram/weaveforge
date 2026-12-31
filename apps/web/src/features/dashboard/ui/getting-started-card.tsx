@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { NavIcon } from "@/app/nav-icon";
 import { Button } from "@/components/button";
+import { openOnboardingWizard } from "@/features/onboarding";
 import type { DashboardStats } from "../application/parts";
 import {
   buildOnboardingSteps,
@@ -100,9 +101,14 @@ export function GettingStartedCard({
     <section className="card hg-card hg-continue" data-state="active" aria-label="Getting started">
       <div className="hg-head">
         <h2>Getting started</h2>
-        <Button variant="ghost" size="sm" onClick={handleDismiss}>
-          Dismiss
-        </Button>
+        <div style={{ display: "inline-flex", gap: 6 }}>
+          <Button variant="ghost" size="sm" onClick={openOnboardingWizard}>
+            Setup guide
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handleDismiss}>
+            Dismiss
+          </Button>
+        </div>
       </div>
       <div className="hg-tiles">{steps.map(renderTile)}</div>
     </section>
