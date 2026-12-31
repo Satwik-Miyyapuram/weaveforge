@@ -254,9 +254,17 @@ body.docs .docs-tree a[aria-current="page"] { background: var(--docs-mark); font
 .docs-demo-dock .docs-margin {
   position: static;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   align-items: start;
+}
+.docs-demo-dock .docs-margin > .docs-card {
+  order: -1;
+}
+.docs-demo-dock .docs-margin > .docs-note,
+.docs-demo-dock .docs-margin > .docs-toc,
+.docs-demo-dock .docs-margin > .docs-vote {
+  grid-column: 1 / -1;
 }
 .docs-demo-card {
   flex-shrink: 0;
@@ -316,7 +324,18 @@ body.docs .docs-demo-btn:hover {
   }
   .docs-demo-dock {
     position: static;
-    order: -1;
+    max-height: none;
+    overflow: visible;
+    order: 1;
+  }
+  .docs-demo-dock .docs-margin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .docs-top {
+    position: static;
+    margin-bottom: 14px;
   }
 }
 
