@@ -95,9 +95,19 @@
   const nativeFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     const u = typeof input === "string" ? input : input && input.url ? input.url : "";
-    if (u.includes("/api/pdf-proxy")) return nativeFetch(BASE + "demo-paper.pdf");
-    if (u.includes("api.openalex.org/works")) {
-      const q = new URL(u, location.href).searchParams.get("search") || "";
+    let parsedUrl = null;
+    try {
+      parsedUrl = new URL(u, location.href);
+    } catch {
+      parsedUrl = null;
+    }
+    const host = parsedUrl ? parsedUrl.hostname.toLowerCase() : "";
+    const pathname = parsedUrl ? parsedUrl.pathname : "";
+    if (pathname === "/api/pdf-proxy" || pathname.endsWith("/api/pdf-proxy")) {
+      return nativeFetch(BASE + "demo-paper.pdf");
+    }
+    if (host === "api.openalex.org" && pathname.startsWith("/works")) {
+      const q = parsedUrl.searchParams.get("search") || "";
       const ql = q.trim().toLowerCase();
       const matched = ql
         ? DEMO_DISCOVER_WORKS.filter((w) => w.title.toLowerCase().includes(ql) || w.authorships.some((a) => a.author.display_name.toLowerCase().includes(ql)))
@@ -120,10 +130,16 @@
           ];
       return Promise.resolve(jsonRes({ results }));
     }
-    if (u.includes("api.crossref.org") || u.includes("europepmc") || u.includes("huggingface.co/api/papers") || u.includes("semanticscholar.org")) {
+    if (
+      host === "api.crossref.org" ||
+      host === "www.ebi.ac.uk" ||
+      host === "api.semanticscholar.org" ||
+      host === "semanticscholar.org" ||
+      (host === "huggingface.co" && pathname.startsWith("/api/papers"))
+    ) {
       return Promise.resolve(jsonRes({ results: [], data: [], message: { items: [] }, resultList: { result: [] } }));
     }
-    if (u.includes("/api/arxiv")) {
+    if (pathname === "/api/arxiv" || pathname.endsWith("/api/arxiv")) {
       return Promise.resolve(new Response('<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>', { status: 200, headers: { "Content-Type": "application/atom+xml" } }));
     }
     return nativeFetch(input, init);
