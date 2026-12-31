@@ -30,7 +30,7 @@ out what the reference points to, so you do not have to type the metadata.
 
 ### Add a paper by pasting its reference
 
-1. In the same **Add or discover papers** box, paste any DOI (`10.1145/3592979` or a `doi.org` link),
+1. Click **Add paper** and paste any DOI (`10.1145/3592979` or a `doi.org` link),
    arXiv ID (`2305.12345`, `arXiv:2305.12345`, or `arxiv.org/abs|pdf|html/…`), or article URL.
    WeaveForge auto-detects the identifier kind and shows what it recognized.
 2. **Status** sets where you are with the paper (defaults to **To read**). You can optionally
