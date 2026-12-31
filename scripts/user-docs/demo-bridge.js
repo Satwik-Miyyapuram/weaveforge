@@ -229,11 +229,20 @@
   const words = (s) => (s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   // A control by what the reader sees on it: its text, its label or its title.
-  function find(label) {
+  // Prefer controls inside an open dialog/menu popover over background page controls.
+  function findIn(root, label) {
     const want = words(label);
-    const all = [...document.querySelectorAll("[role=menuitem], [role=option], button, a, [role=button], [role=tab], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
+    const all = [...root.querySelectorAll("[role=menuitem], [role=option], button, a, [role=button], [role=tab], [role=switch], label, summary, h1, h2, h3, li, input, select, textarea")].filter(visible);
     const name = (el) => words(el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.textContent);
     return all.find((el) => name(el) === want) || all.find((el) => name(el).startsWith(want)) || all.find((el) => name(el).includes(want)) || null;
+  }
+  function find(label) {
+    const overlays = [...document.querySelectorAll("[role=menu], [role=dialog]")].filter(visible).reverse();
+    for (const ov of overlays) {
+      const hit = findIn(ov, label);
+      if (hit) return hit;
+    }
+    return findIn(document, label);
   }
   // Scroll a control into view inside the demo only. The browser's scrollIntoView
   // and focus() also scroll the docs page around the frame, which pulls the reader
@@ -286,13 +295,12 @@
     const clean = step.replace(/^open:/, "");
     const el = await until(() => find(clean));
     if (!el) return;
-    const wasCollapsed = el.getAttribute("aria-expanded") === "false";
     el.click();
-    if (wasCollapsed) {
-      await new Promise((r) => setTimeout(r, 120));
-      const item = find(clean);
-      if (item && item !== el && item.getAttribute("role") === "menuitem") item.click();
-    }
+    await new Promise((r) => setTimeout(r, 200));
+    const item = [...document.querySelectorAll("[role=menuitem]")].find(
+      (m) => visible(m) && m !== el && words(m.textContent) === words(clean),
+    );
+    if (item) item.click();
   }
   // Another how-to's screen, in the running app: the router, not a new page, so the
   // app and its in-memory workspace stay. Only a different open project needs a fresh start.
@@ -337,6 +345,13 @@
     // docsStart: open a how-to (docsGo), do its first steps, then say so with the same ticket.
     if ("docsStart" in d) queue = queue.then(async () => { if (!live()) return; if (d.docsGo) await goTo(d.docsGo); await steps(); if (live()) parent.postMessage({ docsReady: d.docsStart }, "*"); });
     else if (Array.isArray(d.docsDo)) queue = queue.then(steps);
-    if ("docsRing" in d) queue = queue.then(() => live() && until(() => !d.docsRing || find(d.docsRing), 4000)).then(() => live() && requestAnimationFrame(() => show(d.docsRing)));
+    if ("docsRing" in d || Array.isArray(d.docsRingCandidates)) {
+      const cands = Array.isArray(d.docsRingCandidates) && d.docsRingCandidates.length
+        ? d.docsRingCandidates
+        : d.docsRing ? [d.docsRing] : [];
+      queue = queue
+        .then(() => live() && until(() => !cands.length || cands.find((c) => find(c)), 3000))
+        .then((hit) => live() && requestAnimationFrame(() => show(typeof hit === "string" ? hit : cands[0] || null)));
+    }
   });
 })();

@@ -51,6 +51,11 @@
     const bold = li && li.querySelector("strong");
     return bold ? bold.textContent.split("→").map(s => s.trim()).filter(Boolean) : [];
   }
+  function ringCandidates(li) {
+    if (!li) return [];
+    return [...li.querySelectorAll("strong")]
+      .flatMap(b => b.textContent.split("→").map(s => s.trim()).filter(Boolean));
+  }
   function send(v, msg) {
     if (v.iframe && v.iframe.contentWindow) v.iframe.contentWindow.postMessage(msg, "*");
   }
@@ -136,8 +141,8 @@
     const lis = [...v.ol.children];
     const todo = lis.slice(v.at - 1, n - 1).flatMap(controls);
     v.at = n;
-    const ring = controls(lis[n - 1]);
-    send(v, { docsDo: todo, docsRing: ring[ring.length - 1] || null });
+    const ring = ringCandidates(lis[n - 1]);
+    send(v, { docsDo: todo, docsRing: ring[0] || null, docsRingCandidates: ring });
   }
   const fit = new ResizeObserver(entries => entries.forEach(e => scale(e.target)));
 
