@@ -149,7 +149,7 @@
   boxes.forEach(box => {
     const ph = box.querySelector("iframe");
     const fig = box.closest("figure");
-    const howto = fig.parentElement.matches(".docs-howto") ? fig.parentElement : null;
+    const howto = fig && fig.parentElement && fig.parentElement.matches(".docs-howto") ? fig.parentElement : null;
     views.set(box, {
       ol: howto && howto.querySelector("ol.docs-steps"),
       src: ph.dataset.src,
@@ -166,6 +166,9 @@
     box.dataset.demo = "loading";
     fit.observe(box);
     near.observe(box);
+    const dock = box.closest(".docs-demo-card");
+    const resetBtn = dock && dock.querySelector("[data-docs-demo-reset]");
+    if (resetBtn) resetBtn.addEventListener("click", () => loadBox(box));
   });
 
   function heading(li) {

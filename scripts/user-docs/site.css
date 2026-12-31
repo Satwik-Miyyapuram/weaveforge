@@ -207,13 +207,96 @@ body.docs .docs-tree a {
 body.docs .docs-tree a:hover { background: var(--accent-soft); }
 body.docs .docs-tree a[aria-current="page"] { background: var(--docs-mark); font-weight: 700; }
 
-/* Page: the sheet and its margin */
+/* Page: the sheet and its margin (or floating interactive demo dock) */
 .docs-page {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
   gap: 36px;
   align-items: start;
   padding-block: 12px 48px;
+}
+.docs-wrap.docs-page--split {
+  max-width: min(1480px, calc(100vw - 32px));
+  grid-template-columns: minmax(0, 0.95fr) minmax(460px, 1.15fr);
+  gap: 28px;
+}
+.docs-page-left {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.docs-page-notes .docs-margin {
+  position: static;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.docs-demo-dock {
+  position: sticky;
+  top: 84px;
+  min-width: 0;
+}
+.docs-demo-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 18px 44px -18px rgba(15, 23, 42, 0.22), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+.docs-demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  font: 600 13px var(--font);
+  color: var(--muted);
+}
+.docs-demo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.docs-demo-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 24%, transparent);
+}
+.docs-demo-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+body.docs .docs-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 12.5px var(--font);
+  text-decoration: none;
+  cursor: pointer;
+}
+body.docs .docs-demo-btn:hover {
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+@media (max-width: 1060px) {
+  .docs-wrap.docs-page--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-demo-dock {
+    position: static;
+    order: -1;
+  }
 }
 
 /* :root:root beats the app's .markdown heading and list rules. */
@@ -251,9 +334,10 @@ body.docs .docs-crumb a { color: var(--muted); }
 
 .docs-figure { margin: 18px 0 26px; }
 .docs-figure img { display: block; width: 100%; height: auto; }
-/* The demo app: drawn at the app's size, scaled to fit, never interactive. */
+/* The demo app: drawn at the app's size, scaled to fit. `.docs-view-frame--live` is interactive. */
 .docs-view-frame { position: relative; overflow: hidden; width: 100%; max-width: 100%; background: var(--bg); }
 .docs-view-frame iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.docs-view-frame--live iframe { pointer-events: auto; }
 /* Only one demo runs at a time; the others say so instead of sitting blank. */
 .docs-view-frame[data-demo]::after { position: absolute; inset: 0; display: grid; place-items: center; background: var(--bg); color: var(--muted); font: 15px var(--docs-hand); }
 .docs-view-frame[data-demo="loading"]::after { content: "Opening the demo…"; }

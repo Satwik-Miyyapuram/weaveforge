@@ -22,11 +22,110 @@
   document.documentElement.dataset.tint = "full";
   document.documentElement.dataset.tilt = "off";
 
-  // Serve the bundled demo PDF whenever the reader requests /api/pdf-proxy in static demo mode.
+  // Serve bundled demo PDF and instant fixture literature search results in static demo mode
+  // so visitors can search, filter, and add papers in-memory with zero network/rate-limit errors.
+  const inv = (s) => {
+    const out = {};
+    s.split(/\s+/).forEach((w, i) => { (out[w] || (out[w] = [])).push(i); });
+    return out;
+  };
+  const DEMO_DISCOVER_WORKS = [
+    {
+      id: "https://openalex.org/W2626778328",
+      title: "Attention Is All You Need",
+      publication_year: 2017,
+      cited_by_count: 142800,
+      doi: "https://doi.org/10.48550/arXiv.1706.03762",
+      authorships: [
+        { author: { display_name: "Ashish Vaswani" } },
+        { author: { display_name: "Noam Shazeer" } },
+        { author: { display_name: "Niki Parmar" } },
+      ],
+      primary_location: { source: { display_name: "NeurIPS" }, pdf_url: "https://arxiv.org/pdf/1706.03762" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/1706.03762" },
+      abstract_inverted_index: inv("The dominant sequence transduction models are based on attention mechanisms."),
+    },
+    {
+      id: "https://openalex.org/W3212817254",
+      title: "Masked Autoencoders Are Scalable Vision Learners",
+      publication_year: 2022,
+      cited_by_count: 11420,
+      doi: "https://doi.org/10.48550/arXiv.2111.06377",
+      authorships: [
+        { author: { display_name: "Kaiming He" } },
+        { author: { display_name: "Xinlei Chen" } },
+        { author: { display_name: "Saining Xie" } },
+      ],
+      primary_location: { source: { display_name: "CVPR" }, pdf_url: "https://arxiv.org/pdf/2111.06377" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2111.06377" },
+      abstract_inverted_index: inv("Masked autoencoders are scalable self-supervised learners for computer vision."),
+    },
+    {
+      id: "https://openalex.org/W4385245566",
+      title: "Direct Preference Optimization: Your Language Model is Secretly a Reward Model",
+      publication_year: 2023,
+      cited_by_count: 4820,
+      doi: "https://doi.org/10.48550/arXiv.2305.18290",
+      authorships: [
+        { author: { display_name: "Rafael Rafailov" } },
+        { author: { display_name: "Archit Sharma" } },
+        { author: { display_name: "Chelsea Finn" } },
+      ],
+      primary_location: { source: { display_name: "NeurIPS" }, pdf_url: "https://arxiv.org/pdf/2305.18290" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2305.18290" },
+      abstract_inverted_index: inv("Fine-tuning language models directly from human preferences without reinforcement learning."),
+    },
+    {
+      id: "https://openalex.org/W4391234567",
+      title: "LoRA: Low-Rank Adaptation of Large Language Models",
+      publication_year: 2021,
+      cited_by_count: 23900,
+      doi: "https://doi.org/10.48550/arXiv.2106.09685",
+      authorships: [
+        { author: { display_name: "Edward J. Hu" } },
+        { author: { display_name: "Yelong Shen" } },
+        { author: { display_name: "Phillip Wallis" } },
+      ],
+      primary_location: { source: { display_name: "ICLR" }, pdf_url: "https://arxiv.org/pdf/2106.09685" },
+      open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2106.09685" },
+      abstract_inverted_index: inv("Low-rank adaptation freezes pretrained weights and injects trainable rank decomposition matrices."),
+    },
+  ];
+  const jsonRes = (data) => new Response(JSON.stringify(data), { status: 200, headers: { "Content-Type": "application/json" } });
   const nativeFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     const u = typeof input === "string" ? input : input && input.url ? input.url : "";
     if (u.includes("/api/pdf-proxy")) return nativeFetch(BASE + "demo-paper.pdf");
+    if (u.includes("api.openalex.org/works")) {
+      const q = new URL(u, location.href).searchParams.get("search") || "";
+      const ql = q.trim().toLowerCase();
+      const matched = ql
+        ? DEMO_DISCOVER_WORKS.filter((w) => w.title.toLowerCase().includes(ql) || w.authorships.some((a) => a.author.display_name.toLowerCase().includes(ql)))
+        : DEMO_DISCOVER_WORKS;
+      const results = matched.length
+        ? matched
+        : [
+            {
+              id: "https://openalex.org/W9999999999",
+              title: q.trim() ? `${q.trim()} — Demo Search Result` : "Demo Paper",
+              publication_year: 2025,
+              cited_by_count: 142,
+              doi: "https://doi.org/10.48550/arXiv.2501.00001",
+              authorships: [{ author: { display_name: "A. Researcher" } }, { author: { display_name: "B. Scientist" } }],
+              primary_location: { source: { display_name: "Demo Sandbox" }, pdf_url: "https://arxiv.org/pdf/2501.00001" },
+              open_access: { is_oa: true, oa_url: "https://arxiv.org/pdf/2501.00001" },
+              abstract_inverted_index: inv("Sample open-access paper returned by the read-only demo sandbox."),
+            },
+            ...DEMO_DISCOVER_WORKS.slice(0, 2),
+          ];
+      return Promise.resolve(jsonRes({ results }));
+    }
+    if (u.includes("api.crossref.org") || u.includes("europepmc") || u.includes("huggingface.co/api/papers") || u.includes("semanticscholar.org")) {
+      return Promise.resolve(jsonRes({ results: [], data: [], message: { items: [] }, resultList: { result: [] } }));
+    }
+    if (u.includes("/api/arxiv")) {
+      return Promise.resolve(new Response('<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>', { status: 200, headers: { "Content-Type": "application/atom+xml" } }));
+    }
     return nativeFetch(input, init);
   };
 

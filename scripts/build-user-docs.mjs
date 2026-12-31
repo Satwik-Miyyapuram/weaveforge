@@ -107,7 +107,7 @@ const css = appCss();
 
 const ISSUES = "https://github.com/Satwik-Miyyapuram/weaveforge/issues/new";
 
-function shell({ stem, title, main, home = false }) {
+function shell({ stem, title, main, home = false, split = false }) {
   const tree = groups
     .map(([name, stems]) => {
       const links = stems.map((s) => `<a href="${s}.html"${s === stem ? ' aria-current="page"' : ""}>${esc(byStem.get(s).title)}</a>`);
@@ -143,7 +143,7 @@ ${css.map((file) => `<link rel="stylesheet" href="app/${file}">`).join("\n")}
 <nav class="docs-tree docs-sheet" aria-label="All topics" aria-hidden="true" inert>
 ${tree}
 </nav>
-<main class="docs-wrap${home ? "" : " docs-page"}">
+<main class="docs-wrap${home ? "" : split ? " docs-page docs-page--split" : " docs-page"}">
 ${main}
 </main>
 <footer class="docs-foot"><div class="docs-wrap"><a href="index.html#stages">All topics</a><a href="release-notices.html">What's new</a><a href="${ISSUES}">Report a problem with the docs</a></div></footer>
@@ -181,26 +181,35 @@ ${vote}
 </aside>`;
 }
 
-// The demo app at a desktop size, scaled to the figure by site.js. site.js opens
-// it at `start.route` and does `start.do` there; the reader cannot touch it.
-function demoFrame(start, title, extra = "") {
+// Interactive floating demo dock: one live, clickable read-only sandbox per page
+// that stays beside the reader as they scroll through the steps.
+function demoDock(start, title) {
   const src = new URL(start.route, DEMO).href;
-  return `<figure class="docs-taped docs-figure"${extra}><div class="docs-view-frame" style="aspect-ratio:${VIEW_W}/${VIEW_H}"><iframe data-src="${esc(src)}" data-docs-do="${esc(JSON.stringify(start.do ?? []))}" title="${esc(title)}" tabindex="-1" loading="lazy" style="width:${VIEW_W}px;height:${VIEW_H}px"></iframe></div>`;
+  return `<aside class="docs-demo-dock" aria-label="Interactive demo">
+<div class="docs-demo-card">
+  <div class="docs-demo-bar">
+    <span class="docs-demo-label"><span class="docs-demo-dot" aria-hidden="true"></span>Live demo · read-only sandbox</span>
+    <div class="docs-demo-actions">
+      <button type="button" class="docs-demo-btn" data-docs-demo-reset>Reset</button>
+      <a class="docs-demo-btn" href="${esc(src)}" target="_blank" rel="noopener noreferrer">Open full ↗</a>
+    </div>
+  </div>
+  <div class="docs-view-frame docs-view-frame--live" style="aspect-ratio:${VIEW_W}/${VIEW_H}">
+    <iframe data-src="${esc(src)}" data-docs-do="${esc(JSON.stringify(start.do ?? []))}" title="${esc(title)}" loading="lazy" style="width:${VIEW_W}px;height:${VIEW_H}px"></iframe>
+  </div>
+</div>
+</aside>`;
 }
 
-// Each how-to's steps sit beside its own demo, which site.js walks to the clicked step.
-function stepFigures(body, view) {
-  return body.replace(/<ol class="docs-steps" data-task="([^"]+)">[\s\S]*?<\/ol>/g, (ol, task) => {
-    const start = view.tasks?.[task] ?? view;
-    return `<div class="docs-howto">${ol}\n${demoFrame(start, "WeaveForge", " data-docs-steps-view")}<figcaption data-docs-view-caption></figcaption></figure></div>\n`;
-  });
+// Keep numbered how-to steps clean and static while the reader tries them in the floating demo.
+function staticSteps(html) {
+  return html.replace(/<ol class="docs-steps"/g, '<ol class="docs-steps docs-steps--static"');
 }
 
 function pageHtml(page) {
   const [groupName, group] = groups.find(([, stems]) => stems.includes(page.stem));
   const { head, parts } = sections(page.html);
   const view = VIEWS[page.stem];
-  const viewed = Boolean(view && page.tasks.length);
   const minutes = readMinutes(plainText(page.html));
   const chips = [
     page.tasks.length ? `${page.tasks.length} how-to${page.tasks.length === 1 ? "" : "s"}` : "",
@@ -210,12 +219,11 @@ function pageHtml(page) {
   const top = head
     .replace(/<p>/, '<p class="docs-promise">')
     .replace(/(<p class="docs-promise">[\s\S]*?<\/p>)/, `$1\n<p class="docs-chips">${chips.map((c) => `<span>${c}</span>`).join("")}</p>`);
-  const hero = view ? `${demoFrame(view, `${page.title} in WeaveForge`)}</figure>\n` : "";
   const body = parts
     .filter((p) => p.id !== "related" && p.id !== "good-to-know")
     .map((p) => {
       const how = p.id === "how-to" && noteSteps(p.body);
-      const inner = how ? (view ? stepFigures(how, view) : how) : p.id === "stuck" ? stuckToDetails(p.body) : p.body;
+      const inner = how ? staticSteps(how) : p.id === "stuck" ? stuckToDetails(p.body) : p.body;
       return `<h2 id="${p.id}">${esc(p.title)}</h2>\n${inner}`;
     })
     .join("");
@@ -225,11 +233,13 @@ function pageHtml(page) {
   const upNext = next.length
     ? `<h2 id="up-next">Up next</h2>\n<nav class="docs-next" aria-label="Up next">${next.map((s) => `<a class="docs-sketchy" href="${s}.html">→ ${esc(byStem.get(s).title)}</a>`).join("")}</nav>`
     : "";
-  const main = `<article class="docs-sheet docs-md markdown">
-${crumb}${top}${hero}${body}${upNext}
-</article>
-${margin(page, parts, viewed)}`;
-  return shell({ stem: page.stem, title: page.title, main });
+  const aside = view ? demoDock(view, `${page.title} in WeaveForge`) : margin(page, parts, false);
+  const extraMargin = view ? `<div class="docs-page-notes">${margin(page, parts, false)}</div>` : "";
+  const main = `<div class="docs-page-left"><article class="docs-sheet docs-md markdown">
+${crumb}${top}${body}${upNext}
+</article>${extraMargin}</div>
+${aside}`;
+  return shell({ stem: page.stem, title: page.title, main, split: Boolean(view) });
 }
 
 // What each part of the notebook is for, in the reader's words, plus a margin note.
