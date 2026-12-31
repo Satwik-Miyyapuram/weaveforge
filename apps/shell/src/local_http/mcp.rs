@@ -538,4 +538,153 @@ mod tests {
         );
         assert!(b < a, "ranker order kept: {text}");
     }
+
+    #[test]
+    fn export_bibtex_renders_matching_papers() {
+        let fx = Fixture::new("bibtex");
+        with_project(&fx, "Thesis");
+        fs::create_dir_all(fx.root.join("Thesis").join("papers")).expect("papers dir");
+        fs::write(
+            fx.root.join("Thesis").join("papers").join("vae.paper.md"),
+            "---\nweaveforge-id: \"p1\"\nweaveforge-type: \"paper\"\ntitle: \"Auto-Encoding Variational Bayes\"\nauthors: [\"Diederik P. Kingma\", \"Max Welling\"]\nyear: 2014\nvenue: \"ICLR\"\nstatus: \"read\"\n---\n",
+        )
+        .expect("write p1");
+        fs::write(
+            fx.root.join("Thesis").join("papers").join("gan.paper.md"),
+            "---\nweaveforge-id: \"p2\"\nweaveforge-type: \"paper\"\ntitle: \"Generative Adversarial Nets\"\nauthors: [\"Ian Goodfellow\"]\nyear: 2014\nvenue: \"NeurIPS\"\nstatus: \"to_read\"\n---\n",
+        )
+        .expect("write p2");
+        let mcp = LocalMcp::new(fx.vault.clone(), None, None);
+
+        let all = call(&mcp, "export_bibtex", json!({}), false, false);
+        assert!(all.get("isError").is_none(), "{all}");
+        let all_text = all["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(all_text.contains("@inproceedings{"), "{all_text}");
+        assert!(
+            all_text.contains("Auto-Encoding Variational Bayes"),
+            "{all_text}"
+        );
+        assert!(
+            all_text.contains("Generative Adversarial Nets"),
+            "{all_text}"
+        );
+
+        let only_read = call(
+            &mcp,
+            "export_bibtex",
+            json!({ "status": "read" }),
+            false,
+            false,
+        );
+        let read_text = only_read["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(
+            read_text.contains("Auto-Encoding Variational Bayes"),
+            "{read_text}"
+        );
+        assert!(
+            !read_text.contains("Generative Adversarial Nets"),
+            "{read_text}"
+        );
+    }
+
+    #[test]
+    fn get_ink_notes_returns_png_image_block() {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD as BASE64;
+        use wf_ink::chunk::{encode_ink_chunk_body, ink_chunk_header_bytes};
+        use wf_ink::ink_page::{
+            InkColour, InkStrokeInput, InkTool, blank_ink_page, make_ink_stroke,
+        };
+        use wf_ink::paper::InkPaper;
+
+        let fx = Fixture::new("inknotes");
+        with_project(&fx, "Thesis");
+        fs::write(
+            fx.root.join("Thesis").join("notes").join("sketch.note.md"),
+            "---\nweaveforge-id: \"n-ink\"\nweaveforge-type: \"vault_page\"\ntitle: \"Sketch\"\n---\n",
+        )
+        .expect("write sketch note");
+        let ink_dir = fx.root.join("Thesis").join("notes").join("sketch.note.ink");
+        fs::create_dir_all(&ink_dir).expect("ink dir");
+        let mut page = blank_ink_page(InkPaper::Blank);
+        page.strokes.push(make_ink_stroke(InkStrokeInput {
+            points: vec![100.0, 100.0, 500.0, 250.0, 900.0, 120.0],
+            pressures: Some(vec![128.0, 128.0, 128.0]),
+            width: Some(14.0),
+            tool: Some(InkTool::Pen),
+            colour: Some(InkColour::Accent),
+            t0: Some(0.0),
+            shape: None,
+            line_index: None,
+        }));
+        let body = encode_ink_chunk_body(&page).expect("encode body");
+        let body_len = u32::try_from(body.len()).expect("body len fits u32");
+        let mut chunk = ink_chunk_header_bytes(body_len, body_len, false);
+        chunk.extend_from_slice(&body);
+        fs::write(ink_dir.join("page-1.inkb"), &chunk).expect("write inkb");
+
+        let mcp = LocalMcp::new(fx.vault.clone(), None, None);
+        let ans = call(
+            &mcp,
+            "get_ink_notes",
+            json!({ "ref": "Sketch" }),
+            false,
+            false,
+        );
+        assert!(ans.get("isError").is_none(), "{ans}");
+        let blocks = ans["content"].as_array().expect("content array");
+        assert_eq!(blocks.len(), 2, "expected text + image blocks: {ans}");
+        assert_eq!(blocks[0]["type"], json!("text"));
+        assert_eq!(blocks[1]["type"], json!("image"));
+        assert_eq!(blocks[1]["mimeType"], json!("image/png"));
+        let decoded = BASE64
+            .decode(blocks[1]["data"].as_str().expect("b64"))
+            .expect("valid base64");
+        assert_eq!(&decoded[0..8], b"\x89PNG\r\n\x1a\n");
+    }
+
+    #[test]
+    fn suggest_paper_add_leaves_valid_draft_and_respects_readonly() {
+        let fx = Fixture::new("paperadd");
+        let mcp = LocalMcp::new(fx.vault.clone(), None, None);
+
+        let refused = call(
+            &mcp,
+            "suggest_paper_add",
+            json!({ "title": "Attention Is All You Need" }),
+            false,
+            false,
+        );
+        assert_eq!(refused["isError"], json!(true));
+
+        let ok = call(
+            &mcp,
+            "suggest_paper_add",
+            json!({
+                "title": "Attention Is All You Need",
+                "authors": ["Ashish Vaswani", "Noam Shazeer"],
+                "year": 2017,
+                "doi": "10.48550/arXiv.1706.03762",
+                "rationale": "Core transformer reference."
+            }),
+            true,
+            false,
+        );
+        assert!(ok.get("isError").is_none(), "{ok}");
+        let proposals_dir = fx.root.join(".weaveforge").join("proposals");
+        let files: Vec<_> = fs::read_dir(&proposals_dir)
+            .expect("proposals dir")
+            .filter_map(Result::ok)
+            .collect();
+        assert_eq!(files.len(), 1);
+        let raw = fs::read_to_string(files[0].path()).expect("read draft");
+        let parsed: Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(parsed["kind"], json!("zotero_import"));
+        assert_eq!(parsed["tool"], json!("suggest_paper_add"));
+        assert_eq!(
+            parsed["payload"]["title"],
+            json!("Attention Is All You Need")
+        );
+        assert_eq!(parsed["payload"]["year"], json!(2017));
+    }
 }

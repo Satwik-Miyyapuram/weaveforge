@@ -81,14 +81,17 @@ fn tools() {
     ]);
   });
 
-  it("detects all 31 workspace MCP tools in apps/shell/src/local_http/mcp_tools.rs", () => {
+  it("detects all 34 workspace MCP tools in apps/shell/src/local_http/mcp_tools.rs", () => {
     const tools = workspaceMcpTools();
-    assert.equal(tools.length, 31);
+    assert.equal(tools.length, 34);
     const search = tools.find((t) => t.name === "search_workspace");
     assert.ok(search);
     assert.doesNotMatch(search.description, /\{\}/);
     assert.match(search.description, /vault_page, paper, reading_list/);
     assert.ok(tools.some((t) => t.name === "suggest_note_create"));
+    assert.ok(tools.some((t) => t.name === "get_ink_notes"));
+    assert.ok(tools.some((t) => t.name === "export_bibtex"));
+    assert.ok(tools.some((t) => t.name === "suggest_paper_add"));
     assert.ok(tools.some((t) => t.name === "experiment_tracking_setup"));
   });
 });

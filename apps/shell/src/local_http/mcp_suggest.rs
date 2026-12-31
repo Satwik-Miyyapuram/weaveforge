@@ -24,6 +24,7 @@ pub(crate) fn call_suggest(ctx: &Ctx<'_>, name: &str, raw_name: &str) -> Result<
         "suggest_milestone_status" => milestone_status(ctx, name),
         "suggest_experiment" => experiment(ctx, name),
         "suggest_experiment_update" => experiment_update(ctx, name),
+        "suggest_paper_add" => paper_add(ctx, name),
         "suggest_paper_update" => paper_update(ctx, name),
         "suggest_paper_note" => paper_note(ctx, name),
         "suggest_annotation" => annotation(ctx, name),
@@ -629,6 +630,53 @@ fn reading_list_change(ctx: &Ctx<'_>, name: &str) -> Result<Value, String> {
 /// The entry's title, or empty when there is none.
 fn title_of(entry: Option<&Entry>) -> String {
     entry.map(|e| e.title.clone()).unwrap_or_default()
+}
+
+/// `suggest_paper_add`: leaves a draft to add a new paper to the library.
+fn paper_add(ctx: &Ctx<'_>, name: &str) -> Result<Value, String> {
+    let title = required_text(ctx.params, "title")?;
+    let project = ctx.home()?;
+    let mut payload = Map::new();
+    put(&mut payload, "title", json!(title));
+    if let Some(raw_authors) = ctx.params.get("authors").filter(|v| !v.is_null()) {
+        if !string_list(raw_authors) {
+            return Err("authors must be a list of strings.".to_owned());
+        }
+        put(&mut payload, "authors", raw_authors.clone());
+    }
+    if let Some(raw_year) = ctx.params.get("year").filter(|v| !v.is_null()) {
+        let Some(y) = raw_year.as_i64() else {
+            return Err("year must be an integer.".to_owned());
+        };
+        if !(1000..=3000).contains(&y) {
+            return Err("year must be a four-digit year.".to_owned());
+        }
+        put(&mut payload, "year", json!(y));
+    }
+    if let Some(doi) = text(ctx.params, "doi", false)? {
+        put(&mut payload, "doi", json!(doi));
+    }
+    if let Some(url) = text(ctx.params, "url", false)? {
+        put(&mut payload, "url", json!(url));
+    }
+    if let Some(abs) = text(ctx.params, "abstract", false)? {
+        put(&mut payload, "abstract", json!(abs));
+    }
+    leave_draft(
+        ctx.session,
+        ctx.params,
+        &Draft {
+            kind: AiProposalKind::ZoteroImport,
+            tool: name.to_owned(),
+            resource_id: random_uuid()?,
+            resource_type: "paper".to_owned(),
+            summary: format!("Add paper: {title}"),
+            payload,
+            expected_revision: None,
+            project: Some(project),
+            shown: None,
+        },
+    )
 }
 
 /// TS `suggest_report_edit`.
