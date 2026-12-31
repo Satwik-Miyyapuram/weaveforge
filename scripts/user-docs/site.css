@@ -259,6 +259,7 @@ body.docs .docs-tree a[aria-current="page"] { background: var(--docs-mark); font
   align-items: start;
 }
 .docs-demo-card {
+  flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
