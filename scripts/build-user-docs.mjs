@@ -183,7 +183,7 @@ ${vote}
 
 // Interactive floating demo dock: one live, clickable read-only sandbox per page
 // that stays beside the reader as they scroll through the steps.
-function demoDock(start, title) {
+function demoDock(start, title, marginHtml = "") {
   const src = new URL(start.route, DEMO).href;
   return `<aside class="docs-demo-dock" aria-label="Interactive demo">
 <div class="docs-demo-card">
@@ -198,6 +198,7 @@ function demoDock(start, title) {
     <iframe data-src="${esc(src)}" data-docs-do="${esc(JSON.stringify(start.do ?? []))}" title="${esc(title)}" loading="lazy" style="width:${VIEW_W}px;height:${VIEW_H}px"></iframe>
   </div>
 </div>
+${marginHtml}
 </aside>`;
 }
 
@@ -233,11 +234,11 @@ function pageHtml(page) {
   const upNext = next.length
     ? `<h2 id="up-next">Up next</h2>\n<nav class="docs-next" aria-label="Up next">${next.map((s) => `<a class="docs-sketchy" href="${s}.html">→ ${esc(byStem.get(s).title)}</a>`).join("")}</nav>`
     : "";
-  const aside = view ? demoDock(view, `${page.title} in WeaveForge`) : margin(page, parts, false);
-  const extraMargin = view ? `<div class="docs-page-notes">${margin(page, parts, false)}</div>` : "";
+  const marginHtml = margin(page, parts, false);
+  const aside = view ? demoDock(view, `${page.title} in WeaveForge`, marginHtml) : marginHtml;
   const main = `<div class="docs-page-left"><article class="docs-sheet docs-md markdown">
 ${crumb}${top}${body}${upNext}
-</article>${extraMargin}</div>
+</article></div>
 ${aside}`;
   return shell({ stem: page.stem, title: page.title, main, split: Boolean(view) });
 }
