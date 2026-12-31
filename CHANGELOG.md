@@ -13,6 +13,15 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-31
+
+Desktop (`v1.0.5`), Android (`android-v1.0.5`), and iOS (`ios-v1.0.5`) aligned to `1.0.5` (Python SDK unchanged).
+
+### Local MCP Server
+- **Added:** `get_ink_notes` — renders handwritten ink note pages (`.inkb` paged and flowing chunks) to crisp PNG images returned as MCP image blocks so multimodal AI assistants can read handwriting, equations, and drawings directly with vision/OCR.
+- **Added:** `export_bibtex` — exports papers as `.bib` entries with unique cite keys, with optional filtering by paper, reading list, reading status, or project.
+- **Added:** `suggest_paper_add` — proposes adding a new paper (`title`, optional `authors`, `year`, `doi`, `url`, `abstract`) through the human-in-the-loop review queue (`/ai-review`).
+
 ## [1.0.4] - 2026-12-30
 
 Desktop (`v1.0.4`), Android (`android-v1.0.4`), and iOS (`ios-v1.0.4`) aligned to `1.0.4` (Python SDK unchanged).
