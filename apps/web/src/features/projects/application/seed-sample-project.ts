@@ -4,26 +4,35 @@ import { workspaceSettings } from "@/features/settings/application/workspace-set
 // The sample seed never writes credentials or tokens.
 const NO_SECRETS = { load: async () => ({}), save: async () => {} } as never;
 
-/** True when a local workspace folder is open and can hold a seeded sample project. */
-export function canSeedSampleProject(): boolean {
-  return activeWorkspaceFs() !== null;
+export interface SampleProjectFallback {
+  createProject(name: string): Promise<{ id: string }>;
+  seedStarterItems(projectId: string): Promise<void>;
 }
 
 /**
- * Writes the built-in MSc Thesis Showcase into the active workspace folder so
- * first-time users can explore papers, notes, experiments, and the graph right away.
+ * Seeds a sample workspace so first-time users can explore papers, notes,
+ * experiments, and the graph right away — whether they are in a local folder
+ * (full MSc Thesis Showcase) or signed into a cloud/web account without a
+ * local workspace folder (starter project via the active backend).
  */
-export async function seedSampleProject(): Promise<{ projectId: string }> {
+export async function seedSampleProject(
+  fallback?: SampleProjectFallback,
+): Promise<{ projectId: string }> {
   const fs = activeWorkspaceFs();
-  if (!fs) {
-    throw new Error("Open a workspace folder first to load the sample project.");
+  if (fs) {
+    const { seedShowcaseFiles } = await import("@/features/showcase");
+    const { projectId } = await seedShowcaseFiles({
+      fs,
+      settings: workspaceSettings,
+      secrets: NO_SECRETS,
+      readChart: async () => null,
+    });
+    return { projectId };
   }
-  const { seedShowcaseFiles } = await import("@/features/showcase");
-  const { projectId } = await seedShowcaseFiles({
-    fs,
-    settings: workspaceSettings,
-    secrets: NO_SECRETS,
-    readChart: async () => null,
-  });
-  return { projectId };
+  if (!fallback) {
+    throw new Error("Could not create the sample project in this mode.");
+  }
+  const project = await fallback.createProject("Sample Workspace");
+  await fallback.seedStarterItems(project.id);
+  return { projectId: project.id };
 }

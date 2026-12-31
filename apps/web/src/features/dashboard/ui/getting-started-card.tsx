@@ -31,7 +31,10 @@ export function GettingStartedCard({
   onQuickLog: () => void;
 }) {
   const [dismissed, setDismissed] = useState(() => isOnboardingDismissed());
-  if (!shouldShowOnboarding(stats, dismissed)) return null;
+  const isDocsDemo =
+    typeof globalThis !== "undefined" &&
+    (globalThis as { weaveforge?: { version?: string } }).weaveforge?.version === "docs-demo";
+  if (!shouldShowOnboarding(dismissed, isDocsDemo)) return null;
 
   const steps = buildOnboardingSteps(stats);
   const handleDismiss = () => {

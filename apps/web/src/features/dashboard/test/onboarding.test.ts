@@ -24,10 +24,12 @@ function makeStats(overrides: Partial<DashboardStats> = {}): DashboardStats {
 }
 
 describe("dashboard onboarding checklist", () => {
-  it("shows on a fresh empty project and marks steps as incomplete", () => {
-    const stats = makeStats();
-    assert.equal(shouldShowOnboarding(stats, false), true);
-    const steps = buildOnboardingSteps(stats);
+  it("shows on both fresh and populated projects until dismissed, except in docs-demo", () => {
+    assert.equal(shouldShowOnboarding(false, false), true);
+    assert.equal(shouldShowOnboarding(true, false), false);
+    assert.equal(shouldShowOnboarding(false, true), false);
+
+    const steps = buildOnboardingSteps(makeStats());
     assert.equal(steps.length, 4);
     assert.deepEqual(
       steps.map((s) => [s.id, s.done]),
@@ -40,12 +42,11 @@ describe("dashboard onboarding checklist", () => {
     );
   });
 
-  it("auto-checks steps as project stats populate and auto-hides once core steps are done", () => {
+  it("auto-checks steps as project stats populate", () => {
     const partial = makeStats({
       reading: { done: 1, total: 2, pct: 50 },
       library: { papers: 2, edges: 0, lists: 0, href: "/papers" },
     });
-    assert.equal(shouldShowOnboarding(partial, false), true);
     assert.equal(buildOnboardingSteps(partial).find((s) => s.id === "paper")?.done, true);
     assert.equal(buildOnboardingSteps(partial).find((s) => s.id === "log")?.done, false);
 
@@ -55,7 +56,9 @@ describe("dashboard onboarding checklist", () => {
       experiments: { done: 1, total: 1, pct: 100, running: 0 },
       library: { papers: 2, edges: 1, lists: 1, href: "/papers" },
     });
-    assert.equal(shouldShowOnboarding(populated, false), false);
+    assert.equal(buildOnboardingSteps(populated).find((s) => s.id === "paper")?.done, true);
+    assert.equal(buildOnboardingSteps(populated).find((s) => s.id === "note")?.done, true);
+    assert.equal(buildOnboardingSteps(populated).find((s) => s.id === "log")?.done, true);
   });
 
   it("persists dismissal in storage and hides the card", () => {
@@ -70,6 +73,6 @@ describe("dashboard onboarding checklist", () => {
     dismissOnboarding(storage);
     assert.equal(map.get(ONBOARDING_DISMISSED_KEY), "1");
     assert.equal(isOnboardingDismissed(storage), true);
-    assert.equal(shouldShowOnboarding(makeStats(), true), false);
+    assert.equal(shouldShowOnboarding(true, false), false);
   });
 });

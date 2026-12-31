@@ -71,14 +71,12 @@ export function buildOnboardingSteps(stats: DashboardStats): OnboardingStep[] {
 }
 
 /**
- * Shows the checklist on fresh projects until dismissed or all three core
- * workspace steps (papers, notes/writing, and experiments/logs) are populated.
+ * Shows the checklist for all real users (fresh projects, sample projects, and
+ * imported libraries across desktop, web, and mobile) until they dismiss it.
+ * Skipped only inside the read-only docs demo iframe.
  */
-export function shouldShowOnboarding(stats: DashboardStats, dismissed: boolean): boolean {
-  if (dismissed) return false;
-  const steps = buildOnboardingSteps(stats);
-  const coreDone = steps.filter((s) => s.id !== "customize").every((s) => s.done);
-  return !coreDone;
+export function shouldShowOnboarding(dismissed: boolean, isDocsDemo = false): boolean {
+  return !dismissed && !isDocsDemo;
 }
 
 function safeLocalStorage(): Storage | null {
