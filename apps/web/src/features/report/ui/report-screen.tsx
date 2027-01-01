@@ -226,8 +226,16 @@ export function ReportScreen() {
 
   async function exportUsedBibliography(mode: "bib-copy" | "bib-download" | ReferenceStyle) {
     try {
-      const papers = await getContainer().papers.listPapers();
-      const cited = extractCitedPapers(ownedFlat, papers);
+      const c = getContainer();
+      const [papers, hydrated] = await Promise.all([
+        c.papers.listPapers(),
+        Promise.all(
+          ownedFlat.map((s) =>
+            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+          ),
+        ),
+      ]);
+      const cited = extractCitedPapers(hydrated, papers);
       if (cited.length === 0) {
         showToast("No cited papers found in your report sections yet.");
         return;

@@ -68,27 +68,35 @@ export function FigureSnipOverlay({
       setDragNow(null);
       return;
     }
-    const canvases = Array.from(document.querySelectorAll("canvas")).filter((c) => {
-      const r = c.getBoundingClientRect();
-      return r.width > 120 && r.height > 120 && c.width > 0 && c.height > 0;
+    const sources = Array.from(
+      document.querySelectorAll<HTMLImageElement | HTMLCanvasElement>("img.pdf-reader-bitmap, canvas"),
+    ).filter((el) => {
+      const r = el.getBoundingClientRect();
+      const natW = el instanceof HTMLImageElement ? el.naturalWidth : el.width;
+      const natH = el instanceof HTMLImageElement ? el.naturalHeight : el.height;
+      return r.width > 120 && r.height > 120 && natW > 0 && natH > 0;
     });
-    for (const canvas of canvases) {
-      const r = canvas.getBoundingClientRect();
-      const crop = computeCanvasCropRect(box, r, canvas.width, canvas.height);
+    for (const source of sources) {
+      const r = source.getBoundingClientRect();
+      const natW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+      const natH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+      const crop = computeCanvasCropRect(box, r, natW, natH);
       if (!crop) continue;
       const out = document.createElement("canvas");
       out.width = crop.sw;
       out.height = crop.sh;
       const ctx = out.getContext("2d");
       if (!ctx) continue;
-      ctx.drawImage(canvas, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
-      const pageHost = canvas.closest("[data-page-number], [data-page-index]");
-      const rawPage =
-        pageHost?.getAttribute("data-page-index") ??
-        (pageHost?.getAttribute("data-page-number")
-          ? String(Math.max(0, Number(pageHost.getAttribute("data-page-number")) - 1))
-          : "0");
-      const pageIndex = Number.isFinite(Number(rawPage)) ? Math.max(0, Number(rawPage)) : 0;
+      ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
+      const pageHost = source.closest("[data-page], [data-page-number], [data-page-index]");
+      const oneBased =
+        pageHost?.getAttribute("data-page") ?? pageHost?.getAttribute("data-page-number");
+      const zeroBased = pageHost?.getAttribute("data-page-index");
+      const pageIndex = oneBased
+        ? Math.max(0, Number(oneBased) - 1)
+        : zeroBased
+          ? Math.max(0, Number(zeroBased))
+          : 0;
       const filename = snipFilename(title, pageIndex);
       setCapture({ dataUrl: out.toDataURL("image/png"), pageIndex, filename });
       setCaption(`Figure — ${(title || "Paper").trim()} (p. ${pageIndex + 1})`);
