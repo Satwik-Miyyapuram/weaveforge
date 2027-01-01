@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "WeaveForge Clipper",
+  "version": "1.0.7",
+  "description": "Save papers (arXiv, DOI, Scholar) and clip webpages as Markdown notes straight into WeaveForge Desktop.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "http://127.0.0.1:27123/*",
+    "http://localhost:27123/*"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Save to WeaveForge",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "clipper@weaveforge.org",
+      "strict_min_version": "121.0"
+    }
+  }
+}
