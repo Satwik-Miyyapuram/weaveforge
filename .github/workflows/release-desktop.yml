@@ -181,6 +181,9 @@ jobs:
       - name: Build web export
         run: node scripts/build-web.mjs
 
+      - name: Prepare native resources directory
+        run: mkdir -p target/stage/native && touch target/stage/native/.keep
+
       - name: Bundle macOS
         run: npm run tauri -- build --bundles dmg,app --config tauri.bundle.json
 
@@ -256,6 +259,9 @@ jobs:
 
       - name: Build web export
         run: node scripts/build-web.mjs
+
+      - name: Prepare native resources directory
+        run: mkdir -p target/stage/native && touch target/stage/native/.keep
 
       - name: Bundle Linux
         run: npm run tauri -- build --bundles deb,appimage --config tauri.bundle.json
