@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2026-12-31
+checked: 2027-01-01
 ---
 # Integrations
 
@@ -247,6 +247,7 @@ are retired (`410 Gone`), so API keys cannot be saved from the browser.
 Capture papers directly into WeaveForge while browsing arXiv, PubMed, IEEE Xplore,
 or university portals:
 
+- **WeaveForge Browser Clipper (`apps/browser-clipper/`)**: Load the unpacked Manifest V3 extension in Chrome, Edge, or Brave (`chrome://extensions` → Developer mode → Load unpacked → `apps/browser-clipper`). Click the toolbar icon on any arXiv, DOI, PubMed, IEEE, ACM, OpenReview, or web page to send it straight to your running WeaveForge Desktop app (`localhost:27123`) as a paper or a clipped Markdown note.
 - **Direct Import by URL or DOI**: In the WeaveForge **Papers** screen, click
   **Add paper** and paste any arXiv URL/ID, DOI, Semantic Scholar URL, or direct
   PDF link. WeaveForge's metadata resolver automatically queries arXiv, Crossref,

@@ -15,6 +15,12 @@ import { removeRelationLater } from "./remove-relation";
 import { relationPhrase } from "./relation-phrase";
 import { Chip } from "@/components/controls";
 import { Markdown } from "@/components/markdown/markdown";
+import { showToast } from "@/lib/toast";
+import {
+  fetchCitationSnowball,
+  type SnowballPaper,
+  type SnowballResult,
+} from "../application/citation-snowball";
 
 /** Related concepts shown per concept, most frequent first. */
 const RELATED_CONCEPT_LIMIT = 12;
@@ -165,7 +171,69 @@ export function PaperPanel({
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [snowballBusy, setSnowballBusy] = useState(false);
+  const [snowballError, setSnowballError] = useState<string | null>(null);
+  const [snowball, setSnowball] = useState<SnowballResult | null>(null);
+  const [snowballTab, setSnowballTab] = useState<"citedBy" | "references">("citedBy");
+  const [addingId, setAddingId] = useState<string | null>(null);
   const touching = relations.filter((e) => e.fromPaper === paper.id || e.toPaper === paper.id);
+
+  useEffect(() => {
+    setSnowball(null);
+    setSnowballError(null);
+  }, [paper.id]);
+
+  async function runSnowball() {
+    setSnowballBusy(true);
+    setSnowballError(null);
+    try {
+      const res = await fetchCitationSnowball(paper, papers);
+      setSnowball(res);
+      if (res.citedBy.length === 0 && res.references.length > 0) {
+        setSnowballTab("references");
+      }
+    } catch (err) {
+      setSnowballError(`Could not load citations: ${formatError(err)}`);
+    } finally {
+      setSnowballBusy(false);
+    }
+  }
+
+  async function addSnowballPaper(item: SnowballPaper, direction: "citedBy" | "references") {
+    setAddingId(item.openalexId);
+    try {
+      const c = getContainer();
+      const added = await c.papers.addPaper.addManual({
+        title: item.title,
+        authors: item.authors,
+        year: item.year,
+        doi: item.doi,
+        url: item.url,
+      });
+      await c.graph.addRelation
+        .add({
+          fromPaper: direction === "references" ? paper.id : added.id,
+          toPaper: direction === "references" ? added.id : paper.id,
+          relation: "cites",
+          source: "manual",
+        })
+        .catch(() => undefined);
+      setSnowball((prev) =>
+        prev
+          ? {
+              references: prev.references.filter((p) => p.openalexId !== item.openalexId),
+              citedBy: prev.citedBy.filter((p) => p.openalexId !== item.openalexId),
+            }
+          : null,
+      );
+      showToast(`Added “${item.title}” to library & graph`);
+      onRefresh();
+    } catch (err) {
+      setSnowballError(`Could not add paper: ${formatError(err)}`);
+    } finally {
+      setAddingId(null);
+    }
+  }
 
   async function autoLinkPaper() {
     setLinking(true);
@@ -214,8 +282,66 @@ export function PaperPanel({
         <Button onClick={() => void autoLinkPaper()} disabled={linking}>
           {linking ? "Linking…" : "Auto-link citations"}
         </Button>
+        <Button onClick={() => void runSnowball()} disabled={snowballBusy}>
+          {snowballBusy ? "Snowballing…" : "Snowball citations"}
+        </Button>
       </div>
       {linkError && <FormError>{linkError}</FormError>}
+      {snowballError && <FormError>{snowballError}</FormError>}
+      {snowball && (
+        <div className="graph-side-section" data-testid="graph-snowball-panel">
+          <div className="graph-side-label">
+            Citation snowball (OpenAlex)
+          </div>
+          <div className="graph-side-actions">
+            <Button
+              size="sm"
+              variant={snowballTab === "citedBy" ? "primary" : "ghost"}
+              onClick={() => setSnowballTab("citedBy")}
+            >
+              Cited by ({snowball.citedBy.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={snowballTab === "references" ? "primary" : "ghost"}
+              onClick={() => setSnowballTab("references")}
+            >
+              References ({snowball.references.length})
+            </Button>
+          </div>
+          {(snowballTab === "citedBy" ? snowball.citedBy : snowball.references).length === 0 ? (
+            <p className="muted">No unadded papers found in this direction.</p>
+          ) : (
+            <ul className="graph-side-list">
+              {(snowballTab === "citedBy" ? snowball.citedBy : snowball.references).map((item) => (
+                <li key={item.openalexId} className="graph-side-rel">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 500, fontSize: "0.85rem", lineHeight: 1.3 }}>
+                      {item.title}
+                    </div>
+                    <div className="muted" style={{ fontSize: "0.75rem" }}>
+                      {[
+                        item.authors[0] ? `${item.authors[0]}${item.authors.length > 1 ? " et al." : ""}` : null,
+                        item.year ? String(item.year) : null,
+                        typeof item.citedByCount === "number" ? `${item.citedByCount} cites` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={addingId === item.openalexId}
+                    onClick={() => void addSnowballPaper(item, snowballTab)}
+                  >
+                    {addingId === item.openalexId ? "Adding…" : "+ Add"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {touching.length > 0 && (
         <div className="graph-side-section">
           <div className="graph-side-label">Relations · {touching.length}</div>

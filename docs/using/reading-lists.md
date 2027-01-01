@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reading-lists
   - crates/wf-core/src/reading_lists
-checked: 2026-12-29
+checked: 2027-01-01
 ---
 # Reading lists
 
@@ -97,11 +97,11 @@ screened in the parent.
 
 ### Compare papers in a table
 
-1. Click the view icon named **Table view**. The columns are Title, Year and Status.
+1. Click the view icon named **Table view**. The columns are Title, Authors, Venue, Year and Status, plus any custom project paper fields.
 2. Use **Columns** to show or hide columns. Project paper fields add more columns.
 3. Edit a text, number or select cell in place. A text or number cell saves when you
    leave it. A number that is not a number is reset.
-4. Click **Copy markdown** or **Copy CSV** to copy the table.
+4. Click **Copy LaTeX** to copy a ready-to-paste `booktabs` LaTeX table for your paper or thesis, or use **Copy markdown**, **Copy CSV**, or **Download CSV**.
 5. Click **Propose fill** on a field column to copy an agent prompt. Nothing is saved
    until you approve each cell on AI review. The link reads **Open AI review →**.
 

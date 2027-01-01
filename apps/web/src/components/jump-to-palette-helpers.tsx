@@ -6,7 +6,8 @@ import { readyCore } from "@/lib/rust-core";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
 import type { RecentTargetKind } from "@/lib/parts-2";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
-import type { HitSort, PaletteGroup, PaletteKey } from "@weaveforge/wasm";
+import type { HitSort, PaletteGroup, PaletteKey, PdfIndexSource } from "@weaveforge/wasm";
+import { searchPdfPassages } from "@/features/search/application/pdf-page-search";
 import { Button } from "./button";
 import { Chip, RowButton } from "./controls";
 
@@ -323,6 +324,24 @@ export function JumpToDiscoverRow({
       </RowButton>
     </div>
   );
+}
+
+/** Builds Ctrl+K passage entries from extracted PDF page text. */
+export function buildPdfPassageRows(
+  pdfSources: readonly PdfIndexSource[],
+  query: string,
+  items: readonly JumpItem[],
+  onOpen: (href: string) => void,
+): Entry[] {
+  if (query.trim().length < 2 || pdfSources.length === 0) return [];
+  const paperTitles = new Map(items.filter((i) => i.kind === "paper").map((i) => [i.id, i.title] as const));
+  return searchPdfPassages(pdfSources, query, paperTitles, 6).map((hit) => ({
+    group: "Papers" as const,
+    key: `pdf-page:${hit.paperId}:${hit.page}`,
+    label: `${hit.paperTitle} (p. ${hit.page})`,
+    meta: hit.snippet,
+    run: () => onOpen(hit.href),
+  }));
 }
 
 /** Single-line key legend and Shortcuts modal trigger at the bottom of the palette. */
