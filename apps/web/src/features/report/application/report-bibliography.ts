@@ -98,6 +98,18 @@ function formatAuthorApa(name: string): string {
   return `${last}, ${initials}`;
 }
 
+/** Deduplicates colliding BibTeX cite keys (`kingma2014`, `kingma2014a`, `kingma2014b`). */
+export function normalizeBibtexCiteKeys(rawBibtex: string): string {
+  const seen = new Map<string, number>();
+  return rawBibtex.replace(/^(@[a-zA-Z]+\s*\{\s*)([^,\s]+)(\s*,)/gm, (_m, head: string, key: string, tail: string) => {
+    const lower = key.toLowerCase();
+    const count = seen.get(lower) ?? 0;
+    seen.set(lower, count + 1);
+    if (count === 0) return `${head}${key}${tail}`;
+    return `${head}${key}${String.fromCharCode(96 + count)}${tail}`;
+  });
+}
+
 /** Formats cited papers as a ready-to-paste IEEE or APA reference list. */
 export function formatReferenceList(
   cited: readonly Paper[],

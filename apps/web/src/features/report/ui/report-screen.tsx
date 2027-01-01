@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  type Paper,
   type ReportSection,
   type ReportSectionTreeNode,
 } from "@weaveforge/core";
@@ -30,7 +31,11 @@ import { AddButton, MoreMenu } from "@/components/header-actions";
 import { deferDelete, showToast, useHiddenKeys } from "@/lib/toast/index";
 import { sectionKey } from "./remove-section";
 import { readyCore } from "@/lib/rust-core";
-import { extractCitedPapers, formatReferenceList, type ReferenceStyle } from "../application/report-bibliography";
+import { extractCitedPapers, formatReferenceList, normalizeBibtexCiteKeys, type ReferenceStyle } from "../application/report-bibliography";
+import { buildShareableResearchBundleHtml } from "../application/research-bundle-html";
+import { SubmissionReadinessModal } from "./submission-readiness-modal";
+import { RebuttalTrackerModal } from "./rebuttal-tracker-modal";
+import { TablePasteModal } from "./table-paste-modal";
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -44,6 +49,10 @@ export function ReportScreen() {
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
+  const [readinessData, setReadinessData] = useState<{ sections: ReportSection[]; papers: Paper[] } | null>(null);
+  const [rebuttalOpen, setRebuttalOpen] = useState(false);
+  const [tablePasteOpen, setTablePasteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestSection, setGuestSection] = useState<ReportSection | null>(null);
@@ -202,7 +211,41 @@ export function ReportScreen() {
   }, [openSection]);
 
   if (openSection) {
-    return (
+    async function exportShareableHtmlBundle() {
+    try {
+      const c = getContainer();
+      const [papers, expData, hydrated] = await Promise.all([
+        c.papers.listPapers(),
+        c.experiments.loadScreenData().catch(() => ({ experiments: [] })),
+        Promise.all(
+          ownedFlat.map((s) =>
+            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+          ),
+        ),
+      ]);
+      const cited = extractCitedPapers(hydrated, papers);
+      const bib = cited.length > 0 ? readyCore().libraryBibtex(cited) : "";
+      const html = buildShareableResearchBundleHtml({
+        projectTitle: "WeaveForge Research Bundle",
+        sections: hydrated,
+        papers,
+        experiments: expData.experiments,
+        bibtexText: bib,
+      });
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "weaveforge-research-bundle.html";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
+    } catch {
+      showToast("Could not export research bundle");
+    }
+  }
+
+  return (
       <section className="screen report-screen">
         <SectionNote
           key={openSection.id}
@@ -241,7 +284,7 @@ export function ReportScreen() {
         return;
       }
       if (mode === "bib-copy" || mode === "bib-download") {
-        const bib = readyCore().libraryBibtex(cited);
+        const bib = normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited));
         if (mode === "bib-download") {
           const blob = new Blob([bib], { type: "application/x-bibtex;charset=utf-8" });
           const url = URL.createObjectURL(blob);
@@ -262,6 +305,40 @@ export function ReportScreen() {
       showToast(`Copied ${cited.length} ${mode.toUpperCase()} reference${cited.length === 1 ? "" : "s"}`);
     } catch {
       showToast("Could not export bibliography");
+    }
+  }
+
+  async function exportShareableHtmlBundle() {
+    try {
+      const c = getContainer();
+      const [papers, expData, hydrated] = await Promise.all([
+        c.papers.listPapers(),
+        c.experiments.loadScreenData().catch(() => ({ experiments: [] })),
+        Promise.all(
+          ownedFlat.map((s) =>
+            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+          ),
+        ),
+      ]);
+      const cited = extractCitedPapers(hydrated, papers);
+      const bib = cited.length > 0 ? readyCore().libraryBibtex(cited) : "";
+      const html = buildShareableResearchBundleHtml({
+        projectTitle: "WeaveForge Research Bundle",
+        sections: hydrated,
+        papers,
+        experiments: expData.experiments,
+        bibtexText: bib,
+      });
+      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "weaveforge-research-bundle.html";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
+    } catch {
+      showToast("Could not export research bundle");
     }
   }
 
@@ -296,10 +373,67 @@ export function ReportScreen() {
                 title: "Copy APA reference list for cited papers",
                 onSelect: () => void exportUsedBibliography("apa"),
               },
+              {
+                id: "export-html-bundle",
+                label: "Export shareable HTML bundle",
+                title: "Download a self-contained offline HTML report with references and experiments for supervisors or co-authors",
+                onSelect: () => void exportShareableHtmlBundle(),
+              },
+              {
+                id: "pre-submit-check",
+                label: "Pre-submission check & Venue LaTeX",
+                title: "Audit empty sections, unresolved citations, missing metadata, and export NeurIPS/ICML/ICLR/IEEE/ACM/Thesis main.tex",
+                onSelect: () => {
+                  const c = getContainer();
+                  void Promise.all([
+                    c.papers.listPapers(),
+                    Promise.all(
+                      ownedFlat.map((s) =>
+                        s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+                      ),
+                    ),
+                  ])
+                    .then(([papers, sections]) => {
+                      setReadinessData({ sections, papers });
+                      setReadinessOpen(true);
+                    })
+                    .catch(() => showToast("Could not load pre-submission data"));
+                },
+              },
+              {
+                id: "rebuttal-tracker",
+                label: "Reviewer responses",
+                title: "Track peer-review & supervisor comments and export a formatted Response to Reviewers letter",
+                onSelect: () => setRebuttalOpen(true),
+              },
+              {
+                id: "csv-to-table",
+                label: "CSV → Markdown / LaTeX table",
+                title: "Paste CSV or TSV rows from pandas or Excel to convert into a Markdown or booktabs LaTeX table",
+                onSelect: () => setTablePasteOpen(true),
+              },
             ]}
           />
         )}
       </ScreenHead>
+
+      {readinessOpen && readinessData && (
+        <SubmissionReadinessModal
+          sections={readinessData.sections}
+          papers={readinessData.papers}
+          onClose={() => setReadinessOpen(false)}
+        />
+      )}
+
+      {rebuttalOpen && (
+        <RebuttalTrackerModal
+          projectId={getContainer().projects.context.projectId}
+          sections={ownedFlat}
+          onClose={() => setRebuttalOpen(false)}
+        />
+      )}
+
+      {tablePasteOpen && <TablePasteModal onClose={() => setTablePasteOpen(false)} />}
 
       {composeOpen && (
         <Modal

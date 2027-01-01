@@ -15,6 +15,7 @@ import { readyCore } from "@/lib/rust-core";
 import { copyPaperAs } from "./copy-paper";
 import { runStatusChange } from "./status-change";
 import { paperRowMenuItems, rowHasRemoteReader } from "./paper-row-menu";
+import { getPaperPriority, readPaperLastPage, setPaperPriority, type ReadingPriority } from "../application/reading-priority";
 import { useRouter } from "next/navigation";
 
 /** Compact paper card in the grid; clicking opens the full note page. */
@@ -85,6 +86,20 @@ export function PaperCard({
 
   const snippet = readyCore().cardSnippet(paper.summary ?? "");
 
+  const [priority, setPriority] = useState<ReadingPriority>(() => getPaperPriority(paper.id));
+  const lastPage = readPaperLastPage(paper.id);
+  const fullMeta = [
+    ...metaBits,
+    ...(lastPage ? [`p. ${lastPage}`] : []),
+    ...(priority === "high" ? ["★ High priority"] : priority === "low" ? ["Low priority"] : []),
+  ];
+
+  function togglePriority() {
+    const next: ReadingPriority = priority === "high" ? "normal" : "high";
+    setPaperPriority(paper.id, next);
+    setPriority(next);
+  }
+
   return (
     <EntityCard
       className="paper-card"
@@ -102,7 +117,7 @@ export function PaperCard({
           label="Reading status"
         />
       }
-      meta={metaBits.length > 0 ? metaBits.join(" · ") : undefined}
+      meta={fullMeta.length > 0 ? fullMeta.join(" · ") : undefined}
       tags={paper.tags}
       // Status stays on the card — it is the one control worth a tap, and the
       // reason the cards are scanned. Share, filing and delete are occasional
@@ -126,6 +141,11 @@ export function PaperCard({
                 copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
               }).filter((i) => i.id !== "open-note"),
               ...(readOnly ? [] : [
+                {
+                  id: "priority",
+                  label: priority === "high" ? "Remove high priority" : "Mark high priority",
+                  onSelect: togglePriority,
+                },
                 { id: "list", label: "Add to list", onSelect: () => {}, submenu: () => <ListPicker target={{ kind: "paper", id: paper.id }} /> },
               ]),
             ]}

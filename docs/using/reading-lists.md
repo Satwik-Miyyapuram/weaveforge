@@ -101,7 +101,7 @@ screened in the parent.
 2. Use **Columns** to show or hide columns. Project paper fields add more columns.
 3. Edit a text, number or select cell in place. A text or number cell saves when you
    leave it. A number that is not a number is reset.
-4. Click **Copy LaTeX** to copy a ready-to-paste `booktabs` LaTeX table for your paper or thesis, or use **Copy markdown**, **Copy CSV**, or **Download CSV**.
+4. Click **Copy LaTeX** to copy a ready-to-paste `booktabs` LaTeX table for your paper or thesis, or use **Copy markdown**, **Copy CSV**, **Download CSV**, **Download .bib** (with normalized cite keys), or **Download .ris**.
 5. Click **Propose fill** on a field column to copy an agent prompt. Nothing is saved
    until you approve each cell on AI review. The link reads **Open AI review →**.
 

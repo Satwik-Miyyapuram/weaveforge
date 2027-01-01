@@ -24,11 +24,16 @@ export function FigureSnipOverlay({
   active,
   paperId,
   title,
+  insertLabel,
+  onInsertMarkdown,
   onClose,
 }: {
   active: boolean;
   paperId: string | null;
   title: string | null;
+  /** When a Report section is open in the split pane, offers 1-click insert. */
+  insertLabel?: string | null;
+  onInsertMarkdown?: (markdown: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
@@ -197,7 +202,25 @@ export function FigureSnipOverlay({
           style={{ width: "100%" }}
         />
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <Button variant="primary" size="sm" onClick={() => void copyMarkdown()}>
+          {onInsertMarkdown && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                const md = formatFigureSnipMarkdown({
+                  title,
+                  paperId,
+                  pageIndex: capture.pageIndex,
+                  imageRef: capture.filename,
+                  caption,
+                });
+                void Promise.resolve(onInsertMarkdown(md)).then(() => onClose());
+              }}
+            >
+              {insertLabel ? `Insert into “${insertLabel}”` : "Insert into section"}
+            </Button>
+          )}
+          <Button variant={onInsertMarkdown ? "ghost" : "primary"} size="sm" onClick={() => void copyMarkdown()}>
             Copy Markdown + backlink
           </Button>
           <Button size="sm" onClick={() => void copyImage()}>

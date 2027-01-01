@@ -3,7 +3,7 @@ covers:
   - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2026-12-29
+checked: 2027-01-01
 ---
 # Papers
 
@@ -12,6 +12,12 @@ id, and your notes on it. You add one by pasting a reference, and WeaveForge wor
 out what the reference points to, so you do not have to type the metadata.
 
 ## How to
+
+### Paper watchlist, highlights hub, metadata enrichment, and raw BibTeX paste
+
+1. Open **More actions** (⋯) on the Papers screen and choose **Paper watchlist** to save topic or author alerts from OpenAlex, **All highlights** to search PDF highlights across every paper with 1-click **Copy quote + cite**, or **Enrich missing metadata** to fill missing venues, years, DOIs, and open-access PDFs.
+2. In **Add paper**, you can also paste a raw `@article{...}` / `@inproceedings{...}` BibTeX block directly (e.g. from Google Scholar) without creating a `.bib` file.
+3. On any paper card, open its ⋯ menu and click **Mark high priority** to pin priority papers; cards also display the last-read page (`p. N`).
 
 ### Search and discover papers (OpenAlex, Semantic Scholar, arXiv)
 

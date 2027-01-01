@@ -14,6 +14,7 @@ import { Select } from "@/components/select";
 import { MultiSelect } from "@/components/multi-select";
 import { buildProposeFillPrompt, emptyCellPaperIds, flattenPaperRows, relationTitles, type ExtractionRow, type PendingFieldFill } from "../application/parts";
 import { extractionLatex, matrixCsv, matrixMarkdown, type MatrixColumnId } from "../application/extraction-latex";
+import { normalizeBibtexKeys, papersToRis } from "../application/list-ris-bib";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
 import { Table } from "@/components/table";
@@ -219,6 +220,32 @@ export function ExtractionTable({
     }
   }
 
+  function downloadBibtex() {
+    const listPapers = rows.map((r) => r.paper);
+    const normalized = normalizeBibtexKeys(readyCore().libraryBibtex(listPapers));
+    const blob = new Blob([normalized], { type: "application/x-bibtex;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "reading-list.bib";
+    a.click();
+    URL.revokeObjectURL(url);
+    flashMsg(`Downloaded reading-list.bib (${listPapers.length})`);
+  }
+
+  function downloadRis() {
+    const listPapers = rows.map((r) => r.paper);
+    const ris = papersToRis(listPapers);
+    const blob = new Blob([ris], { type: "application/x-research-info-systems;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "reading-list.ris";
+    a.click();
+    URL.revokeObjectURL(url);
+    flashMsg(`Downloaded reading-list.ris (${listPapers.length})`);
+  }
+
   return (
     <div className="extraction-table">
       <div className="extraction-table-toolbar">
@@ -243,6 +270,12 @@ export function ExtractionTable({
         </Button>
         <Button variant="ghost" size="sm" onClick={downloadCsv}>
           Download CSV
+        </Button>
+        <Button variant="ghost" size="sm" onClick={downloadBibtex}>
+          Download .bib
+        </Button>
+        <Button variant="ghost" size="sm" onClick={downloadRis}>
+          Download .ris
         </Button>
         {msg && <span className="muted">{msg}</span>}
       </div>

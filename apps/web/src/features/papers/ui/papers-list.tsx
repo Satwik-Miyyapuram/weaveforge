@@ -41,6 +41,9 @@ import { paperKey } from "./remove-paper";
 import { PAPER_SORTS, sanitizePaperSort, sortPapers } from "./card-sort";
 import { Select } from "@/components/select";
 import { PaperDropZone } from "./pdf-drop-zone";
+import { PaperWatchlistModal } from "./paper-watchlist-modal";
+import { BulkEnrichModal } from "./bulk-enrich-modal";
+import { HighlightsHubModal } from "./highlights-hub-modal";
 import { useWhileShown } from "@/app/keep-alive";
 import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
@@ -73,6 +76,9 @@ export function PapersScreen() {
   const [checkingAlerts, setCheckingAlerts] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [enrichOpen, setEnrichOpen] = useState(false);
+  const [highlightsOpen, setHighlightsOpen] = useState(false);
   const [discoverInitialQuery, setDiscoverInitialQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestPaper, setGuestPaper] = useState<Paper | null>(null);
@@ -484,6 +490,24 @@ export function PapersScreen() {
         <MoreMenu
           items={[
             {
+              id: "paper-watchlist",
+              label: "Paper watchlist",
+              title: "Saved topic and author alerts from OpenAlex",
+              onSelect: () => setWatchlistOpen(true),
+            },
+            {
+              id: "highlights-hub",
+              label: "All highlights",
+              title: "Search and copy PDF highlights across every paper in this project",
+              onSelect: () => setHighlightsOpen(true),
+            },
+            {
+              id: "bulk-enrich",
+              label: "Enrich missing metadata",
+              title: "Fill missing venues, years, DOIs, and open-access PDFs from OpenAlex",
+              onSelect: () => setEnrichOpen(true),
+            },
+            {
               id: "zotero-sync-more",
               label: syncing ? "Syncing…" : "Sync Zotero",
               icon: <NavIcon name="sync" />,
@@ -512,6 +536,24 @@ export function PapersScreen() {
           ]}
         />
       </ScreenHead>
+
+      {watchlistOpen && (
+        <PaperWatchlistModal
+          projectId={projectId}
+          existingPapers={papers}
+          onClose={() => setWatchlistOpen(false)}
+          onLibraryChanged={() => void refresh()}
+        />
+      )}
+
+      {enrichOpen && (
+        <BulkEnrichModal
+          onClose={() => setEnrichOpen(false)}
+          onChanged={() => void refresh()}
+        />
+      )}
+
+      {highlightsOpen && <HighlightsHubModal onClose={() => setHighlightsOpen(false)} />}
 
       {composeOpen && (
         <Modal

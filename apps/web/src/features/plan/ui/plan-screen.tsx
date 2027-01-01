@@ -245,14 +245,32 @@ export function PlanScreen() {
     );
   }
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  const nextUpcoming = items
+    .filter((m) => m.status !== "done" && m.targetDate)
+    .map((m) => ({ title: m.title, days: Math.ceil((Date.parse(`${m.targetDate!}T00:00:00Z`) - todayMs) / 86_400_000) }))
+    .filter((x) => Number.isFinite(x.days))
+    .sort((a, b) => a.days - b.days)[0];
+  const nextDeadlineLabel = !nextUpcoming
+    ? null
+    : nextUpcoming.days < 0
+      ? `${Math.abs(nextUpcoming.days)}d overdue (${nextUpcoming.title})`
+      : nextUpcoming.days === 0
+        ? `due today (${nextUpcoming.title})`
+        : `next deadline in ${nextUpcoming.days}d (${nextUpcoming.title})`;
+
   return (
     <section className="screen plan-screen">
       <ScreenHead
-        eyebrow={
+        eyebrow={[
           doneCount > 0 && remainingCount > 0
             ? `${remainingCount} remaining · ${doneCount} done`
-            : `${items.length} milestone${items.length === 1 ? "" : "s"}`
-        }
+            : `${items.length} milestone${items.length === 1 ? "" : "s"}`,
+          nextDeadlineLabel,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         search={items.length > 0 ? { value: search, onChange: setSearch, label: "Search milestones" } : undefined}
       >
         <AddButton label="New milestone" onClick={() => setComposeOpen(true)} />

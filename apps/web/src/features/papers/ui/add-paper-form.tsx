@@ -17,6 +17,7 @@ import type { BibImportOutcome, PdfDropOutcome } from "../application/parts-2";
 import { addPdfFiles } from "./pdf-drop";
 import { addBibFile } from "./bib-import";
 import { PaperDiscoverResults } from "./paper-discover-panel";
+import { looksLikeRawBibtex, parseRawBibtexEntry } from "../application/raw-bibtex-parse";
 
 type RefKind = Exclude<PaperRef["kind"], "bibliographic">;
 
@@ -126,9 +127,31 @@ export function AddPaperForm({
   const { busy, error, submit } = useSubmit(async () => {
     const papers = getContainer().papers;
     const trimmed = query.trim();
-    const { paper, created } = directKind
-      ? await papers.importPaper.importRef({ kind: directKind, value: trimmed }, status)
-      : await papers.addPaper.add({ title: (titleOverride.trim() || trimmed), status });
+    const rawBib = looksLikeRawBibtex(trimmed) ? parseRawBibtexEntry(trimmed) : null;
+    let paper: Paper;
+    let created: boolean;
+    if (rawBib) {
+      paper = await papers.addPaper.addManual({
+        title: titleOverride.trim() || rawBib.title,
+        authors: rawBib.authors,
+        year: rawBib.year,
+        venue: rawBib.venue,
+        doi: rawBib.doi,
+        url: rawBib.url,
+        abstract: rawBib.abstract,
+        bibtex: rawBib.bibtex,
+        status,
+      });
+      created = true;
+    } else if (directKind) {
+      const res = await papers.importPaper.importRef({ kind: directKind, value: trimmed }, status);
+      paper = res.paper;
+      created = res.created;
+    } else {
+      const res = await papers.addPaper.add({ title: (titleOverride.trim() || trimmed), status });
+      paper = res.paper;
+      created = res.created;
+    }
     if (created) {
       const saved = await scaffoldNewPaperNote(paper, papers.updatePaper);
       await getContainer().zotero.autoPush(saved);

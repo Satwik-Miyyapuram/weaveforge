@@ -18,11 +18,13 @@ Reports turn your notes and library into a thesis or paper draft. They hold the 
    with `[[wikilinks]]`, citations, and attached experiment figures, or switch into the
    embedded Overleaf IDE for full LaTeX editing and Git sync.
 
-### Export used-only BibTeX or formatted references
+### Export used-only BibTeX, HTML bundle, venue LaTeX, rebuttals, or CSV tables
 
 1. Open **Report** and click **More actions** (⋯) next to **New section**.
-2. Click **Copy used .bib** or **Download references.bib** to export a BibTeX file containing only the papers actually cited (`[[Paper title]]`, `[@key]`, or `\cite{key}`) across your report sections.
-3. Click **Copy References (IEEE)** or **Copy References (APA)** to copy a formatted reference list in first-appearance citation order.
+2. Click **Copy used .bib** or **Download references.bib** to export a deduplicated BibTeX file containing only the papers actually cited (`[[Paper title]]`, `[@key]`, or `\cite{key}`) across your report sections, or choose **Copy References (IEEE)** / **Copy References (APA)**.
+3. Click **Export shareable HTML bundle** to download a single offline HTML document (TOC, rendered sections, cited IEEE references, collapsible BibTeX, and experiments table) for supervisors or co-authors.
+4. Click **Pre-submission check & Venue LaTeX** to audit empty sections, unresolved citations, and missing metadata, and export a **NeurIPS**, **ICML**, **ICLR**, **IEEE**, **ACM**, or **Thesis** `main.tex`.
+5. Click **Reviewer responses** to track peer-review or supervisor comments (`R1.1`, `R2.1`) and export a formatted Response to Reviewers letter, or **CSV → Markdown / LaTeX table** to convert pasted CSV/TSV rows.
 
 ### Check a bibliography before export
 

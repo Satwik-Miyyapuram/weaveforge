@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/plan
   - crates/wf-core/src/plan
-checked: 2026-12-29
+checked: 2027-01-01
 ---
 # Plan
 
@@ -15,7 +15,7 @@ line: filled when it is done, ringed for the next one, hollow for the ones after
 Each row shows its date (such as "14 Oct"), its title and its status. The next
 milestone, the first one that is not done, opens up into a larger card. Completed
 milestones fold into a collapsible **Completed** section below, and the header count
-shows both remaining and done milestones (e.g., `3 remaining · 2 done`).
+shows both remaining and done milestones plus the countdown to your next upcoming deadline (e.g., `3 remaining · 2 done · next deadline in 14d`).
 
 ## How to
 
