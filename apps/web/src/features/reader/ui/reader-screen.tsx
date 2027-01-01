@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackButton } from "@/components/back-button";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { ReaderAnnotation, ReportSection } from "@weaveforge/core";
+import type { ReaderAnnotation } from "@weaveforge/core";
 import type { PdfLocus } from "@weaveforge/wasm";
 import { readyCore } from "@/lib/rust-core";
 import { getContainer } from "@/bootstrap";
@@ -17,7 +17,7 @@ import {
   appendActivityLog,
   type ActivityLogEntry,
 } from "../application/parts";
-import { ActivityCenter, ReaderPaperNoteSplit, ReaderReportSectionSplit, ReaderSplitPanel } from "./reader-loop-panels";
+import { ActivityCenter, ReaderPaperNoteSplit, ReaderSplitPanel } from "./reader-loop-panels";
 import { Button } from "@/components/button";
 import { DocumentToolbar } from "@/components/document-toolbar";
 import { FigureSnipOverlay } from "./figure-snip-overlay";
@@ -49,62 +49,7 @@ export function ReaderScreen() {
   const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const [paperNoteOpen, setPaperNoteOpen] = useState(false);
-  const [reportSplitOpen, setReportSplitOpen] = useState(false);
-  const [reportSections, setReportSections] = useState<ReportSection[]>([]);
-  const [activeReportSectionId, setActiveReportSectionId] = useState<string | null>(null);
-  const [reportDraftBody, setReportDraftBody] = useState("");
-  const [reportSaving, setReportSaving] = useState(false);
   const [snipMode, setSnipMode] = useState(false);
-
-  useEffect(() => {
-    if (!reportSplitOpen) return;
-    let cancelled = false;
-    void getContainer()
-      .report.loadScreenData()
-      .then((d) => {
-        if (cancelled) return;
-        const list = d.flat ?? [];
-        setReportSections(list);
-        setActiveReportSectionId((prev) => prev ?? list[0]?.id ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [reportSplitOpen]);
-
-  useEffect(() => {
-    if (!reportSplitOpen || !activeReportSectionId) return;
-    let cancelled = false;
-    void getContainer()
-      .report.getSection(activeReportSectionId)
-      .then((s) => {
-        if (!cancelled && s) setReportDraftBody(s.notes ?? "");
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [reportSplitOpen, activeReportSectionId]);
-
-  const activeReportSection = useMemo(
-    () => reportSections.find((s) => s.id === activeReportSectionId) ?? null,
-    [reportSections, activeReportSectionId],
-  );
-
-  async function saveReportDraft(nextBody?: string) {
-    if (!activeReportSectionId) return;
-    const content = nextBody ?? reportDraftBody;
-    setReportSaving(true);
-    try {
-      await getContainer().report.manageReportSection.setNotes(activeReportSectionId, content);
-      showToast("Saved report section");
-    } catch {
-      showToast("Could not save report section");
-    } finally {
-      setReportSaving(false);
-    }
-  }
   const [splitTitle, setSplitTitle] = useState("Untitled");
   const [splitBody, setSplitBody] = useState("");
   const [splitHref, setSplitHref] = useState("/report");
@@ -198,7 +143,7 @@ export function ReaderScreen() {
     setShowActivity(true);
   }
 
-  const splitOpen = Boolean(pane || (paperId && paperNoteOpen) || reportSplitOpen);
+  const splitOpen = Boolean(pane || (paperId && paperNoteOpen));
 
   return (
     <section className={`screen reader-screen${splitOpen ? " reader-screen--split" : ""}`}>
@@ -227,33 +172,12 @@ export function ReaderScreen() {
           >
             Snip figure
           </Button>
-          <Button
-            variant={reportSplitOpen ? "primary" : "ghost"}
-            size="sm"
-            aria-pressed={reportSplitOpen}
-            title="Open any Report section side-by-side to draft and insert figure snips directly"
-            onClick={() => {
-              setReportSplitOpen((v) => {
-                const next = !v;
-                if (next) setPaperNoteOpen(false);
-                return next;
-              });
-            }}
-          >
-            Write in Report
-          </Button>
           {paperId && (
             <Button
               variant={paperNoteOpen ? "primary" : "ghost"}
               size="sm"
               aria-pressed={paperNoteOpen}
-              onClick={() => {
-                setPaperNoteOpen((v) => {
-                  const next = !v;
-                  if (next) setReportSplitOpen(false);
-                  return next;
-                });
-              }}
+              onClick={() => setPaperNoteOpen((v) => !v)}
             >
               Paper note
             </Button>
@@ -305,17 +229,6 @@ export function ReaderScreen() {
                 href={splitHref}
                 onClose={closeSplit}
               />
-            ) : reportSplitOpen ? (
-              <ReaderReportSectionSplit
-                activeSection={activeReportSection}
-                sections={reportSections}
-                onSelectSection={setActiveReportSectionId}
-                body={reportDraftBody}
-                saving={reportSaving}
-                onChangeBody={setReportDraftBody}
-                onSaveBody={() => void saveReportDraft()}
-                onClose={() => setReportSplitOpen(false)}
-              />
             ) : paperId && paperNoteOpen ? (
               <ReaderPaperNoteSplit
                 paperId={paperId}
@@ -332,16 +245,6 @@ export function ReaderScreen() {
         active={snipMode}
         paperId={paperId}
         title={title}
-        insertLabel={reportSplitOpen && activeReportSection ? activeReportSection.title : null}
-        onInsertMarkdown={
-          reportSplitOpen && activeReportSectionId
-            ? async (md) => {
-                const next = reportDraftBody.trim() ? `${reportDraftBody.trimEnd()}\n\n${md}\n` : `${md}\n`;
-                setReportDraftBody(next);
-                await saveReportDraft(next);
-              }
-            : undefined
-        }
         onClose={() => setSnipMode(false)}
       />
     </section>

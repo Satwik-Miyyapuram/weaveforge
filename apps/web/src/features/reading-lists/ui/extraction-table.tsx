@@ -17,6 +17,7 @@ import { extractionLatex, matrixCsv, matrixMarkdown, type MatrixColumnId } from 
 import { normalizeBibtexKeys, papersToRis } from "../application/list-ris-bib";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
+import { CardMenu } from "@/components/card-menu";
 import { Table } from "@/components/table";
 
 function isFillableField(def: PaperFieldDef): boolean {
@@ -259,25 +260,32 @@ export function ExtractionTable({
           ariaLabel="Table columns"
           options={availableColumns}
         />
-        <Button variant="ghost" size="sm" onClick={() => void copy("latex")}>
-          Copy LaTeX
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => void copy("md")}>
-          Copy markdown
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => void copy("csv")}>
-          Copy CSV
-        </Button>
-        <Button variant="ghost" size="sm" onClick={downloadCsv}>
-          Download CSV
-        </Button>
-        <Button variant="ghost" size="sm" onClick={downloadBibtex}>
-          Download .bib
-        </Button>
-        <Button variant="ghost" size="sm" onClick={downloadRis}>
-          Download .ris
-        </Button>
-        {msg && <span className="muted">{msg}</span>}
+        <CardMenu
+          label="Export table"
+          items={[
+            {
+              id: "copy-group",
+              label: "Copy",
+              onSelect: () => undefined,
+              submenu: [
+                { id: "copy-latex", label: "LaTeX (booktabs)", onSelect: () => void copy("latex") },
+                { id: "copy-md", label: "Markdown", onSelect: () => void copy("md") },
+                { id: "copy-csv", label: "CSV", onSelect: () => void copy("csv") },
+              ],
+            },
+            {
+              id: "download-group",
+              label: "Download",
+              onSelect: () => undefined,
+              submenu: [
+                { id: "dl-csv", label: "CSV (.csv)", onSelect: downloadCsv },
+                { id: "dl-bib", label: "BibTeX (.bib)", onSelect: downloadBibtex },
+                { id: "dl-ris", label: "RIS (.ris)", onSelect: downloadRis },
+              ],
+            },
+          ]}
+        />
+        {msg && <span className="muted" role="status" aria-live="polite">{msg}</span>}
       </div>
       {listPendingCount > 0 && (
         <p className="extraction-pending-banner" role="status">

@@ -37,7 +37,6 @@ follow its citations to the reference list, and jump back to any mark you made.
 1. Click **Snip figure** in the top reader bar.
 2. Drag a box over any figure, table, or equation on the PDF page (press `Esc` to cancel).
 3. In the preview card, edit the caption if needed and click **Copy Markdown + backlink** (copies an image snippet with a clickable link back to that exact page), **Copy PNG**, or **Download PNG**.
-4. Click **Write in Report** in the top bar to open any Report section side-by-side; while open, the snip preview offers 1-click **Insert into section** to append the figure and backlink directly into that section.
 
 ### Follow a citation
 

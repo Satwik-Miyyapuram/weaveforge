@@ -49,6 +49,25 @@ export function parseDelimitedTable(raw: string): string[][] {
   return lines.map((l) => splitRow(l, delimiter));
 }
 
+/**
+ * Returns true only when `raw` is unambiguously tabular CSV or TSV (2..200 lines,
+ * every row has the same column count >= 2, and it isn't already a Markdown table).
+ */
+export function looksLikeTabularPaste(raw: string): boolean {
+  const lines = raw
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2 || lines.length > 200) return false;
+  if (lines[0]!.startsWith("|")) return false;
+  const delim = lines[0]!.includes("\t") ? "\t" : ",";
+  const rows = lines.map((l) => splitRow(l, delim));
+  const cols = rows[0]!.length;
+  if (cols < 2) return false;
+  return rows.every((r) => r.length === cols);
+}
+
 /** Converts pasted CSV/TSV into a GitHub-Flavored Markdown table. */
 export function delimitedToMarkdownTable(raw: string): string {
   const rows = parseDelimitedTable(raw);
@@ -68,7 +87,6 @@ export function delimitedToLatexTable(raw: string, caption?: string): string {
   const colCount = Math.max(...rows.map((r) => r.length));
   const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => escapeLatex(r[i] ?? ""));
   const bodyRows = rows.slice(1);
-  // Right-align numeric columns automatically
   const colSpec = Array.from({ length: colCount }, (_, c) => {
     const sample = bodyRows.map((r) => (r[c] ?? "").trim()).filter(Boolean);
     const allNum = sample.length > 0 && sample.every((v) => /^-?\d+(\.\d+)?%?$/.test(v));

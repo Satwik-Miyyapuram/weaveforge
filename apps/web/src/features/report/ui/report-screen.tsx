@@ -35,7 +35,6 @@ import { extractCitedPapers, formatReferenceList, normalizeBibtexCiteKeys, type 
 import { buildShareableResearchBundleHtml } from "../application/research-bundle-html";
 import { SubmissionReadinessModal } from "./submission-readiness-modal";
 import { RebuttalTrackerModal } from "./rebuttal-tracker-modal";
-import { TablePasteModal } from "./table-paste-modal";
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -52,7 +51,6 @@ export function ReportScreen() {
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [readinessData, setReadinessData] = useState<{ sections: ReportSection[]; papers: Paper[] } | null>(null);
   const [rebuttalOpen, setRebuttalOpen] = useState(false);
-  const [tablePasteOpen, setTablePasteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestSection, setGuestSection] = useState<ReportSection | null>(null);
@@ -350,34 +348,48 @@ export function ReportScreen() {
           <MoreMenu
             items={[
               {
-                id: "copy-used-bib",
-                label: "Copy used .bib",
-                title: "Copy BibTeX for only the papers cited in this report",
-                onSelect: () => void exportUsedBibliography("bib-copy"),
+                id: "copy-group",
+                label: "Copy",
+                onSelect: () => undefined,
+                submenu: [
+                  {
+                    id: "copy-used-bib",
+                    label: "Used BibTeX (.bib)",
+                    title: "Copy BibTeX for only the papers cited in this report",
+                    onSelect: () => void exportUsedBibliography("bib-copy"),
+                  },
+                  {
+                    id: "copy-refs-ieee",
+                    label: "References (IEEE)",
+                    title: "Copy numbered IEEE reference list for cited papers",
+                    onSelect: () => void exportUsedBibliography("ieee"),
+                  },
+                  {
+                    id: "copy-refs-apa",
+                    label: "References (APA)",
+                    title: "Copy APA reference list for cited papers",
+                    onSelect: () => void exportUsedBibliography("apa"),
+                  },
+                ],
               },
               {
-                id: "download-used-bib",
-                label: "Download references.bib",
-                title: "Download a .bib file containing only the papers cited in this report",
-                onSelect: () => void exportUsedBibliography("bib-download"),
-              },
-              {
-                id: "copy-refs-ieee",
-                label: "Copy References (IEEE)",
-                title: "Copy numbered IEEE reference list for cited papers",
-                onSelect: () => void exportUsedBibliography("ieee"),
-              },
-              {
-                id: "copy-refs-apa",
-                label: "Copy References (APA)",
-                title: "Copy APA reference list for cited papers",
-                onSelect: () => void exportUsedBibliography("apa"),
-              },
-              {
-                id: "export-html-bundle",
-                label: "Export shareable HTML bundle",
-                title: "Download a self-contained offline HTML report with references and experiments for supervisors or co-authors",
-                onSelect: () => void exportShareableHtmlBundle(),
+                id: "download-group",
+                label: "Download",
+                onSelect: () => undefined,
+                submenu: [
+                  {
+                    id: "download-used-bib",
+                    label: "Used BibTeX (references.bib)",
+                    title: "Download a .bib file containing only the papers cited in this report",
+                    onSelect: () => void exportUsedBibliography("bib-download"),
+                  },
+                  {
+                    id: "export-html-bundle",
+                    label: "Shareable HTML bundle",
+                    title: "Download a self-contained offline HTML report with references and experiments for supervisors or co-authors",
+                    onSelect: () => void exportShareableHtmlBundle(),
+                  },
+                ],
               },
               {
                 id: "pre-submit-check",
@@ -406,12 +418,6 @@ export function ReportScreen() {
                 title: "Track peer-review & supervisor comments and export a formatted Response to Reviewers letter",
                 onSelect: () => setRebuttalOpen(true),
               },
-              {
-                id: "csv-to-table",
-                label: "CSV → Markdown / LaTeX table",
-                title: "Paste CSV or TSV rows from pandas or Excel to convert into a Markdown or booktabs LaTeX table",
-                onSelect: () => setTablePasteOpen(true),
-              },
             ]}
           />
         )}
@@ -432,8 +438,6 @@ export function ReportScreen() {
           onClose={() => setRebuttalOpen(false)}
         />
       )}
-
-      {tablePasteOpen && <TablePasteModal onClose={() => setTablePasteOpen(false)} />}
 
       {composeOpen && (
         <Modal

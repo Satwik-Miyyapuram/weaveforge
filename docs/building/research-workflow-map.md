@@ -48,7 +48,7 @@ flowchart LR
 - [x] Native PDFium reader, highlights/underlines/comments, quotation types, pin to report sections (`v1.0.6`)
 - [x] Pen & highlighter ink, expandable Writing Margin, dark PDF mode, clickable citation popovers, `get_ink_notes` MCP vision/OCR (`v1.0.6`)
 - [x] PDF Figure, Table & Equation Snip → cropped PNG + editable caption + clickable page backlink (`v1.1.0` branch)
-- [x] **Reading-to-Writing Split Mode** — open any Report section beside the PDF with live editing + 1-click **Insert into section** from highlights & figure snips (`v1.1.0`)
+- [x] Side-by-side PDF + Report/Note editing natively in **Workspace** (`v1.0.6`)
 - [x] **Cross-Paper Highlights & Snips Hub** — filterable view of all highlights across the project by tag/color/quotation-type/paper with 1-click copy quote+cite & jump to page (`v1.1.0`)
 
 ### Stage 4 — Knowledge Synthesis, Notes & Search
