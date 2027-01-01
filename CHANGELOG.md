@@ -13,6 +13,19 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.0.6] - 2027-01-01
+
+Desktop (`v1.0.6`), Android (`android-v1.0.6`), and iOS (`ios-v1.0.6`) aligned to `1.0.6` (Python SDK unchanged).
+
+### Onboarding & Workspace
+- **Added:** Interactive 4-step first-run **Welcome to WeaveForge** setup wizard (`OnboardingWizard`) with live Light/Dark, theme, surface style, and card colour preview, inline project creation (plus optional sample workspace seeding in both local-folder and signed-in cloud/web modes), 1-click links to Zotero, Obsidian plugins, and Local AI/MCP, and essential keyboard shortcuts.
+- **Added:** Dismissible **Getting started** card on Home (`GettingStartedCard`) with live progress chips and a **Setup guide** button to re-open the wizard anytime.
+- **Changed:** Empty workspace screen (`ProjectsScreen`) now offers both **+ New project** and **Explore sample project** across all modes.
+
+### Docs & Automation
+- **Added:** Automatic `docs.weaveforge.org` and `demo.weaveforge.org` builds and SSH deploys on push to `main` via `.github/workflows/docs-site.yml`.
+- **Changed:** Full-width sticky interactive demo dock on `docs.weaveforge.org` with bundled local PDF and fixture literature search.
+
 ## [1.0.5] - 2026-12-31
 
 Desktop (`v1.0.5`), Android (`android-v1.0.5`), and iOS (`ios-v1.0.5`) aligned to `1.0.5` (Python SDK unchanged).

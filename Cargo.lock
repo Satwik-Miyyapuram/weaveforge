@@ -5281,7 +5281,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-ink"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "tauri",
  "tauri-plugin",
@@ -6256,7 +6256,7 @@ dependencies = [
 
 [[package]]
 name = "weaveforge-shell"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
@@ -6423,7 +6423,7 @@ dependencies = [
 
 [[package]]
 name = "wf-bindings"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "specta",
  "specta-serde",
@@ -6434,7 +6434,7 @@ dependencies = [
 
 [[package]]
 name = "wf-core"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "indexmap 2.14.2",
  "onenote_parser",
@@ -6454,7 +6454,7 @@ dependencies = [
 
 [[package]]
 name = "wf-ink"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "libm",
  "serde",
@@ -6465,7 +6465,7 @@ dependencies = [
 
 [[package]]
 name = "wf-relay"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "base64 0.23.1",
  "encoding_rs",
@@ -6480,7 +6480,7 @@ dependencies = [
 
 [[package]]
 name = "wf-relay-server"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -6505,7 +6505,7 @@ dependencies = [
 
 [[package]]
 name = "wf-store"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "git2",
  "ort",
@@ -6519,7 +6519,7 @@ dependencies = [
 
 [[package]]
 name = "wf-wasm"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "indexmap 2.14.2",
  "js-sys",
