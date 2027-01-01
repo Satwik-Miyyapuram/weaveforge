@@ -181,8 +181,17 @@ jobs:
       - name: Build web export
         run: node scripts/build-web.mjs
 
+      - name: Prepare native resources directory
+        run: mkdir -p target/stage/native && touch target/stage/native/.keep
+
       - name: Bundle macOS
-        run: npm run tauri -- build --bundles dmg,app --config tauri.bundle.json
+        run: |
+          export MACOSX_DEPLOYMENT_TARGET=13.4
+          CLANG_RT="$(find "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang" -name 'libclang_rt.osx.a' 2>/dev/null | head -n 1)"
+          if [ -n "$CLANG_RT" ] && [ -f "$CLANG_RT" ]; then
+            export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=${CLANG_RT}"
+          fi
+          npm run tauri -- build --bundles dmg,app --config tauri.bundle.json
 
       - name: Collect macOS installers
         working-directory: .
@@ -201,7 +210,7 @@ jobs:
   build-linux:
     name: build (linux-x64)
     needs: validate
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -256,6 +265,9 @@ jobs:
 
       - name: Build web export
         run: node scripts/build-web.mjs
+
+      - name: Prepare native resources directory
+        run: mkdir -p target/stage/native && touch target/stage/native/.keep
 
       - name: Bundle Linux
         run: npm run tauri -- build --bundles deb,appimage --config tauri.bundle.json
