@@ -252,6 +252,28 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
       return next;
     });
 
+  const downloadChartPng = () => {
+    const src = containerRef.current?.querySelector("canvas");
+    if (!src) return;
+    const pad = 20;
+    const titleH = 28;
+    const out = document.createElement("canvas");
+    out.width = src.width + pad * 2;
+    out.height = src.height + pad * 2 + titleH;
+    const ctx = out.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = readCssVar("--surface", "#ffffff");
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.fillStyle = readCssVar("--ink", "#111111");
+    ctx.font = "600 16px system-ui, -apple-system, sans-serif";
+    ctx.fillText(metric, pad, pad + 16);
+    ctx.drawImage(src, pad, pad + titleH);
+    const a = document.createElement("a");
+    a.href = out.toDataURL("image/png");
+    a.download = `${metric.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "chart"}.png`;
+    a.click();
+  };
+
   const smoothing = (
     <CardMenu
       label="Chart options"
@@ -265,6 +287,11 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
             label: `${a === smooth ? "✓ " : ""}${a === 0 ? "none" : `ema ${a}`}`,
             onSelect: () => setSmooth(a),
           })),
+        },
+        {
+          id: "download-png",
+          label: "Download PNG",
+          onSelect: downloadChartPng,
         },
       ]}
     />

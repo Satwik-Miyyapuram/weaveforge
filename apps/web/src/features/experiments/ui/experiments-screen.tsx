@@ -42,6 +42,7 @@ import { Button } from "@/components/button";
 import { AddButton, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { readyCore } from "@/lib/rust-core";
+import { experimentsToCsv, experimentsToLatex } from "../application/experiment-latex";
 
 type ExperimentsViewData = ExperimentsScreenData & { ownerNames: Map<string, string> };
 
@@ -211,6 +212,49 @@ export function ExperimentsScreen() {
                     // One page holds every token (DA-132); its form starts on Experiments.
                     onSelect: () => router.push("/settings#settings-tokens"),
                   }]
+                : []),
+              ...(visible.length > 0
+                ? [
+                    {
+                      id: "copy-latex",
+                      label: "Copy LaTeX table",
+                      title: "Copy visible or ticked runs as a publication-ready booktabs LaTeX table with bold best metrics",
+                      onSelect: () => {
+                        const target =
+                          view === "compare" && ticked.length > 0
+                            ? visible.filter((e) => ticked.includes(e.id))
+                            : visible;
+                        const tex = experimentsToLatex(target, {
+                          isLowerBetter: (k) => readyCore().metricLowerIsBetter(k),
+                          caption: "Experiment comparison",
+                        });
+                        void navigator.clipboard
+                          .writeText(tex)
+                          .then(() => showToast(`Copied LaTeX table (${target.length} run${target.length === 1 ? "" : "s"})`))
+                          .catch(() => showToast("Clipboard unavailable"));
+                      },
+                    },
+                    {
+                      id: "download-csv",
+                      label: "Download CSV",
+                      title: "Download visible or ticked experiment runs as CSV",
+                      onSelect: () => {
+                        const target =
+                          view === "compare" && ticked.length > 0
+                            ? visible.filter((e) => ticked.includes(e.id))
+                            : visible;
+                        const csv = experimentsToCsv(target);
+                        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "experiments.csv";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        showToast(`Downloaded experiments.csv (${target.length} run${target.length === 1 ? "" : "s"})`);
+                      },
+                    },
+                  ]
                 : []),
               ...(items.length > 0
                 ? [{

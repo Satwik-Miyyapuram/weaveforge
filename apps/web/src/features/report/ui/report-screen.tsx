@@ -26,9 +26,11 @@ import { navTransition } from "@/lib/view-transition";
 import { SectionRow, SectionCard } from "./section-card";
 import { progressOf, collectSectionIds, patchSectionInTree, flattenParentOptions, sectionsEyebrow } from "./report-section-tree";
 import { Button } from "@/components/button";
-import { AddButton } from "@/components/header-actions";
-import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+import { deferDelete, showToast, useHiddenKeys } from "@/lib/toast/index";
 import { sectionKey } from "./remove-section";
+import { readyCore } from "@/lib/rust-core";
+import { extractCitedPapers, formatReferenceList, type ReferenceStyle } from "../application/report-bibliography";
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -222,10 +224,73 @@ export function ReportScreen() {
     return <ScreenLoading status="Loading report…" />;
   }
 
+  async function exportUsedBibliography(mode: "bib-copy" | "bib-download" | ReferenceStyle) {
+    try {
+      const papers = await getContainer().papers.listPapers();
+      const cited = extractCitedPapers(ownedFlat, papers);
+      if (cited.length === 0) {
+        showToast("No cited papers found in your report sections yet.");
+        return;
+      }
+      if (mode === "bib-copy" || mode === "bib-download") {
+        const bib = readyCore().libraryBibtex(cited);
+        if (mode === "bib-download") {
+          const blob = new Blob([bib], { type: "application/x-bibtex;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "references.bib";
+          a.click();
+          URL.revokeObjectURL(url);
+          showToast(`Downloaded references.bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
+        } else {
+          await navigator.clipboard.writeText(bib);
+          showToast(`Copied used .bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
+        }
+        return;
+      }
+      const formatted = formatReferenceList(cited, mode);
+      await navigator.clipboard.writeText(formatted);
+      showToast(`Copied ${cited.length} ${mode.toUpperCase()} reference${cited.length === 1 ? "" : "s"}`);
+    } catch {
+      showToast("Could not export bibliography");
+    }
+  }
+
   return (
     <section className="screen report-screen">
       <ScreenHead title="Report" eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}>
         <AddButton label="New section" onClick={() => setComposeOpen(true)} />
+        {ownedFlat.length > 0 && (
+          <MoreMenu
+            items={[
+              {
+                id: "copy-used-bib",
+                label: "Copy used .bib",
+                title: "Copy BibTeX for only the papers cited in this report",
+                onSelect: () => void exportUsedBibliography("bib-copy"),
+              },
+              {
+                id: "download-used-bib",
+                label: "Download references.bib",
+                title: "Download a .bib file containing only the papers cited in this report",
+                onSelect: () => void exportUsedBibliography("bib-download"),
+              },
+              {
+                id: "copy-refs-ieee",
+                label: "Copy References (IEEE)",
+                title: "Copy numbered IEEE reference list for cited papers",
+                onSelect: () => void exportUsedBibliography("ieee"),
+              },
+              {
+                id: "copy-refs-apa",
+                label: "Copy References (APA)",
+                title: "Copy APA reference list for cited papers",
+                onSelect: () => void exportUsedBibliography("apa"),
+              },
+            ]}
+          />
+        )}
       </ScreenHead>
 
       {composeOpen && (

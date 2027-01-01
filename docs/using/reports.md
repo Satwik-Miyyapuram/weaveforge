@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/report
   - crates/wf-core/src/report
-checked: 2026-12-29
+checked: 2027-01-01
 ---
 # Reports
 
@@ -17,6 +17,12 @@ Reports turn your notes and library into a thesis or paper draft. They hold the 
 2. Click any section to open its **SectionNote** editor, where you draft in Markdown
    with `[[wikilinks]]`, citations, and attached experiment figures, or switch into the
    embedded Overleaf IDE for full LaTeX editing and Git sync.
+
+### Export used-only BibTeX or formatted references
+
+1. Open **Report** and click **More actions** (⋯) next to **New section**.
+2. Click **Copy used .bib** or **Download references.bib** to export a BibTeX file containing only the papers actually cited (`[[Paper title]]`, `[@key]`, or `\cite{key}`) across your report sections.
+3. Click **Copy References (IEEE)** or **Copy References (APA)** to copy a formatted reference list in first-appearance citation order.
 
 ### Check a bibliography before export
 
