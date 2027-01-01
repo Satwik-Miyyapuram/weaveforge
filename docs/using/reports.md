@@ -14,17 +14,14 @@ Reports turn your notes and library into a thesis or paper draft. They hold the 
 
 1. Open **Report** in the sidebar to see your thesis or paper outline with per-section
    status, word counts, and progress.
-2. Click any section to open its **SectionNote** editor, where you draft in Markdown
-   with `[[wikilinks]]`, citations, and attached experiment figures, or switch into the
-   embedded Overleaf IDE for full LaTeX editing and Git sync.
+2. Click any section to open its **SectionNote** editor, where you can switch instantaneously between **Markdown** and **LaTeX** editing (with `\cite{` autocomplete from your library, inline CSV-to-`booktabs` paste, and KaTeX preview), convert a Markdown draft to LaTeX in one click, or switch into the embedded Overleaf IDE for full LaTeX compilation and Git sync.
 
-### Export used-only BibTeX, HTML bundle, venue LaTeX, or rebuttals
+### Export used-only BibTeX, HTML bundle, or venue LaTeX
 
 1. Open **Report** and click **More actions** (⋯) next to **New section**.
 2. Open **Copy** to copy **Used BibTeX (.bib)** (deduplicated cite keys for only the papers cited in your report), **References (IEEE)**, or **References (APA)**.
 3. Open **Download** to save **Used BibTeX (references.bib)** or a self-contained offline **Shareable HTML bundle** (TOC, rendered sections, cited IEEE references, collapsible BibTeX, and experiments table).
-4. Click **Pre-submission check & Venue LaTeX** to audit empty sections, unresolved citations, and missing metadata, and export a **NeurIPS**, **ICML**, **ICLR**, **IEEE**, **ACM**, or **Thesis** `main.tex`.
-5. Click **Reviewer responses** to track peer-review or supervisor comments (`R1.1`, `R2.1`) and export a formatted Response to Reviewers letter. To paste CSV or TSV data directly as a Markdown (or LaTeX) table while drafting, just press `Ctrl+V` inside any editor.
+4. Click **Pre-submission check & Venue LaTeX** to audit empty sections, unresolved citations, and missing metadata, and export a **NeurIPS**, **ICML**, **ICLR**, **IEEE**, **ACM**, or **Thesis** `main.tex`. To paste CSV or TSV data directly as a Markdown or LaTeX `booktabs` table while drafting, just press `Ctrl+V` inside any editor.
 
 ### Check a bibliography before export
 

@@ -2,9 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Paper, ReportSection } from "@weaveforge/core";
 import { auditSubmissionReadiness, buildVenueLatexTemplate } from "../application/submission-readiness";
-import { exportRebuttalLetter } from "../application/rebuttal-tracker";
 
-describe("submission readiness, venue templates, and rebuttal tracker", () => {
+describe("submission readiness and venue templates", () => {
   const sections: ReportSection[] = [
     {
       id: "s1",
@@ -61,29 +60,5 @@ describe("submission readiness, venue templates, and rebuttal tracker", () => {
     const ieee = buildVenueLatexTemplate("ieee", "My Paper", sections);
     assert.match(ieee, /\\documentclass\[conference\]\{IEEEtran\}/);
     assert.match(ieee, /\\bibliographystyle\{IEEEtran\}/);
-  });
-
-  it("exports rebuttal responses in Markdown and LaTeX", () => {
-    const items = [
-      {
-        id: "r1",
-        reviewer: "Reviewer 1",
-        code: "R1.1",
-        comment: "Please add an ablation on beta.",
-        response: "Added Table 2 in Section 4.",
-        status: "addressed" as const,
-        linkedSectionId: "s1",
-        updatedAt: "2027-01-01T00:00:00Z",
-      },
-    ];
-    const titles = new Map([["s1", "1 Introduction"]]);
-    const md = exportRebuttalLetter(items, "markdown", titles);
-    assert.match(md, /# Response to Reviewers/);
-    assert.match(md, /### R1\.1 \(addressed\)/);
-    assert.match(md, /Added Table 2 in Section 4\./);
-
-    const tex = exportRebuttalLetter(items, "latex", titles);
-    assert.match(tex, /\\section\*\{Response to Reviewers\}/);
-    assert.match(tex, /\\subsection\*\{Reviewer 1\}/);
   });
 });

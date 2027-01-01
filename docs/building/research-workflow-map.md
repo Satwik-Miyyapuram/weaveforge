@@ -68,6 +68,7 @@ flowchart LR
 - [x] Hierarchical Report outline with status & word-count targets, SectionNote editor (`@` & `[[` autocomplete) (`v1.0.6`)
 - [x] Markdown→LaTeX converter, Overleaf live editor & Git sync, Overleaf ZIP export, bibliography linter (`v1.0.6`)
 - [x] Report Used-Only `.bib` & Formatted Reference List (IEEE / APA) in `⋯` (`v1.1.0` branch)
+- [x] **Dual Markdown & LaTeX editing in Report sections** — instant **Markdown | LaTeX** toggle with sTeX syntax highlighting, `\cite{` autocomplete, 1-click Markdown → LaTeX conversion, and inline CSV → `booktabs` paste (`v1.1.0`)
 - [x] **Venue LaTeX Templates** (NeurIPS, ICML, ICLR, IEEE, ACM, Thesis) in Overleaf/LaTeX export (`v1.1.0`)
 - [x] **1-Click Cite-Key Normalization** (`kingma2014a`, `kingma2014b` deduplication before BibTeX export) (`v1.1.0`)
 - [x] **Paste CSV/TSV → Instant Markdown or LaTeX `booktabs` Table** (`v1.1.0`)
@@ -77,6 +78,5 @@ flowchart LR
 - [x] Project/item sharing, Supervisor view & comments, collaborative CRDT editing, AI Review queue (`/ai-review`) (`v1.0.6`)
 - [x] **1-Click Shareable Read-Only Research Bundle (Offline HTML)** — self-contained HTML with TOC, rendered sections, IEEE references, collapsible BibTeX, and experiment table (`v1.1.0`)
 
-### Stage 8 — Peer Review, Rebuttal & Archival
+### Stage 8 — Archival
 - [x] Local-first plain Markdown/YAML workspace folder, full user data export (`v1.0.6`)
-- [x] **Reviewer / Rebuttal Response Tracker** — track reviewer/supervisor comments (`R1.1`, `R1.2`, …), link to addressing Report section or Experiment, and export formatted Response to Reviewers (Markdown/LaTeX) (`v1.1.0`)

@@ -34,7 +34,6 @@ import { readyCore } from "@/lib/rust-core";
 import { extractCitedPapers, formatReferenceList, normalizeBibtexCiteKeys, type ReferenceStyle } from "../application/report-bibliography";
 import { buildShareableResearchBundleHtml } from "../application/research-bundle-html";
 import { SubmissionReadinessModal } from "./submission-readiness-modal";
-import { RebuttalTrackerModal } from "./rebuttal-tracker-modal";
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -50,7 +49,6 @@ export function ReportScreen() {
   const [composeOpen, setComposeOpen] = useState(false);
   const [readinessOpen, setReadinessOpen] = useState(false);
   const [readinessData, setReadinessData] = useState<{ sections: ReportSection[]; papers: Paper[] } | null>(null);
-  const [rebuttalOpen, setRebuttalOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestSection, setGuestSection] = useState<ReportSection | null>(null);
@@ -412,12 +410,6 @@ export function ReportScreen() {
                     .catch(() => showToast("Could not load pre-submission data"));
                 },
               },
-              {
-                id: "rebuttal-tracker",
-                label: "Reviewer responses",
-                title: "Track peer-review & supervisor comments and export a formatted Response to Reviewers letter",
-                onSelect: () => setRebuttalOpen(true),
-              },
             ]}
           />
         )}
@@ -428,14 +420,6 @@ export function ReportScreen() {
           sections={readinessData.sections}
           papers={readinessData.papers}
           onClose={() => setReadinessOpen(false)}
-        />
-      )}
-
-      {rebuttalOpen && (
-        <RebuttalTrackerModal
-          projectId={getContainer().projects.context.projectId}
-          sections={ownedFlat}
-          onClose={() => setRebuttalOpen(false)}
         />
       )}
 
