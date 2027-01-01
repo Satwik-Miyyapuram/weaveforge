@@ -9,7 +9,7 @@
 // Usage:
 //   node apps/shell/scripts/write-latest-json.mjs v0.9.7 <dir-with-setup-exe-and-sig> [bridge-latest.json]
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -68,7 +68,30 @@ export function buildFromFiles({
     installers[platform] = { name, signature };
   }
 
-  return buildLatestManifest({ tag, version, notes, pubDate, installers });
+  const manifest = buildLatestManifest({ tag, version, notes, pubDate, installers });
+
+  // Optionally register signed macOS (.app.tar.gz) and Linux (.AppImage) updater artifacts when present.
+  const entries = readdirSync(assetsDir);
+  const optionalBundles = [
+    { key: "darwin-aarch64", match: (f) => f.endsWith(".app.tar.gz") && !f.endsWith(".sig") },
+    { key: "linux-x86_64", match: (f) => f.endsWith(".AppImage") && !f.endsWith(".sig") },
+  ];
+  for (const { key, match } of optionalBundles) {
+    const file = entries.find(match);
+    if (!file) continue;
+    const sigPath = join(assetsDir, `${file}.sig`);
+    if (!existsSync(sigPath)) continue;
+    const signature = signatureText(readFileSync(sigPath, "utf8"));
+    if (!looksLikeMinisign(signature)) {
+      throw new Error(`${file}.sig is not a minisign signature`);
+    }
+    manifest.platforms[key] = {
+      signature,
+      url: `https://github.com/Satwik-Miyyapuram/weaveforge/releases/download/${tag}/${file}`,
+    };
+  }
+
+  return manifest;
 }
 
 /**
