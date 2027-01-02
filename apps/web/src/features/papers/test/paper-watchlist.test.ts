@@ -57,4 +57,18 @@ describe("automated paper watchlist feed", () => {
     assert.equal(hits[0]!.venue, "ICLR");
     assert.equal(hits[0]!.matchedQuery, "disentangled representations");
   });
+
+  it("surfaces errors instead of returning empty results when all topic queries fail", async () => {
+    const topics: WatchlistTopic[] = [
+      { id: "t1", query: "causal world models", createdAt: "2027-01-01T00:00:00Z", dismissedIds: [] },
+    ];
+    const failingFetch = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () => fetchWatchlistHits(topics, [], { fetchFn: failingFetch }),
+      /Failed to fetch/,
+    );
+  });
 });

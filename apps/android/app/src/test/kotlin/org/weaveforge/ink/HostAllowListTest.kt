@@ -2,6 +2,7 @@ package org.weaveforge.ink
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,5 +77,25 @@ class HostAllowListTest {
         assertFalse(HostAllowList.isAllowedExternalScheme("content"))
         assertFalse(HostAllowList.isAllowedExternalScheme("javascript"))
         assertFalse(HostAllowList.isAllowedExternalScheme(null))
+    }
+
+    @Test
+    fun `appLinkUrl allows exact https app links with auth fragments and rejects other hosts`() {
+        val appUrl = "https://app.weaveforge.org/"
+        assertEquals(
+            "https://app.weaveforge.org/#access_token=abc&type=magiclink",
+            HostAllowList.appLinkUrl("https://app.weaveforge.org/#access_token=abc&type=magiclink", appUrl),
+        )
+        assertEquals(
+            "https://app.weaveforge.org/papers?code=xyz",
+            HostAllowList.appLinkUrl("https://app.weaveforge.org/papers?code=xyz", appUrl),
+        )
+        assertNull(HostAllowList.appLinkUrl("http://app.weaveforge.org/#access_token=abc", appUrl))
+        assertNull(HostAllowList.appLinkUrl("https://api.weaveforge.org/v1", appUrl))
+        assertNull(HostAllowList.appLinkUrl("https://accounts.google.com/signin", appUrl))
+        assertNull(HostAllowList.appLinkUrl("https://user@app.weaveforge.org/", appUrl))
+        assertNull(HostAllowList.appLinkUrl("https://app.weaveforge.org:8443/", appUrl))
+        assertNull(HostAllowList.appLinkUrl("https://evil.example/", appUrl))
+        assertNull(HostAllowList.appLinkUrl(null, appUrl))
     }
 }

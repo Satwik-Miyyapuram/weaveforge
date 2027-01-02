@@ -62,4 +62,13 @@ class GoogleSignInMessagesTest {
         assertEquals("no \"account\"", failed.getString("reason"))
         assertFalse(failed.has("idToken"))
     }
+
+    @Test
+    fun `play services errors wrapped in cancellation are distinguished from user dismissal`() {
+        assertTrue(GoogleSignInMessages.isRealUserCancellation(null))
+        assertTrue(GoogleSignInMessages.isRealUserCancellation("activity is cancelled by the user."))
+        assertFalse(GoogleSignInMessages.isRealUserCancellation("[16] Account reauth failed."))
+        assertFalse(GoogleSignInMessages.isRealUserCancellation("[28436] Caller has been temporarily blocked."))
+        assertFalse(GoogleSignInMessages.isRealUserCancellation("Developer error: SHA-1 mismatch"))
+    }
 }

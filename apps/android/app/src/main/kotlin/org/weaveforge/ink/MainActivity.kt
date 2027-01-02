@@ -242,28 +242,41 @@ class MainActivity : AppCompatActivity() {
         // `restoreState` returns null when it could not restore anything; a blank
         // shell is worse than starting at the app's address again. Rotation is
         // handled by `configChanges`, so this path is a restore after process death.
+        val incoming = routeUrl(intent)
         val restored = savedInstanceState?.let { webView.restoreState(it) }
-        if (restored == null) webView.loadUrl(routeUrl(intent) ?: BuildConfig.APP_URL)
+        if (incoming != null) {
+            webView.loadUrl(incoming)
+        } else if (restored == null) {
+            webView.loadUrl(BuildConfig.APP_URL)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         routeUrl(intent)?.let(webView::loadUrl)
     }
 
     /**
-     * The page a launch asks for, such as the deadlines widget opening the plan.
-     * Only a named route on the app's own address: the extra picks one of a
-     * fixed set, never a URL, so nothing that can start this activity can point
-     * the WebView elsewhere.
+     * The page a launch asks for: either a named route extra from the deadlines
+     * widget (`ROUTE_PLAN`), or a verified `https` Android App Link targeting
+     * `BuildConfig.APP_URL`'s exact host (e.g. an email magic-link callback).
      */
     private fun routeUrl(intent: Intent?): String? {
-        val path = when (intent?.getStringExtra(EXTRA_ROUTE)) {
+        if (intent == null) return null
+        val namedPath = when (intent.getStringExtra(EXTRA_ROUTE)) {
             ROUTE_PLAN -> "/plan"
-            else -> return null
+            else -> null
         }
-        val url = runCatching { URI(BuildConfig.APP_URL).resolve(path).toString() }.getOrNull() ?: return null
-        return url.takeIf { isAllowed(Uri.parse(it)) }
+        if (namedPath != null) {
+            val url = runCatching { URI(BuildConfig.APP_URL).resolve(namedPath).toString() }.getOrNull() ?: return null
+            return url.takeIf { isAllowed(Uri.parse(it)) }
+        }
+        if (intent.action == Intent.ACTION_VIEW) {
+            val link = HostAllowList.appLinkUrl(intent.dataString, BuildConfig.APP_URL) ?: return null
+            return link.takeIf { isAllowed(Uri.parse(it)) }
+        }
+        return null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -91,7 +91,7 @@ export async function fetchWatchlistHits(
   opts?: { fetchFn?: typeof fetch; perTopic?: number; signal?: AbortSignal },
 ): Promise<WatchlistHit[]> {
   if (topics.length === 0 || opts?.signal?.aborted) return [];
-  const fetchFn = opts?.fetchFn ?? globalThis.fetch;
+  const fetchFn: typeof fetch = opts?.fetchFn ?? ((...args) => fetch(...args));
   const perTopic = opts?.perTopic ?? 8;
   const signal = opts?.signal;
 
@@ -99,18 +99,27 @@ export async function fetchWatchlistHits(
   const existingTitles = new Set(existingPapers.map((p) => normTitle(p.title)).filter(Boolean));
   const dismissed = new Set(topics.flatMap((t) => t.dismissedIds));
 
+  let attempted = 0;
+  let firstError: unknown = null;
+  let succeeded = 0;
+
   const perTopicHits = await Promise.all(
     topics.map(async (topic) => {
       if (signal?.aborted) return [] as WatchlistHit[];
       const q = topic.query.trim();
       if (!q) return [] as WatchlistHit[];
+      attempted += 1;
       try {
         const res = await fetchFn(
           `https://api.openalex.org/works?search=${encodeURIComponent(q)}&sort=publication_date:desc&per-page=${perTopic}&select=${SELECT_FIELDS}`,
           signal ? { signal } : undefined,
         );
-        if (!res.ok) return [] as WatchlistHit[];
+        if (!res.ok) {
+          if (firstError === null) firstError = new Error(`OpenAlex returned ${res.status}`);
+          return [] as WatchlistHit[];
+        }
         const json = (await res.json()) as { results?: OpenAlexRaw[] };
+        succeeded += 1;
         const hits: WatchlistHit[] = [];
         for (const raw of json.results ?? []) {
           const title = (raw.display_name ?? "").trim();
@@ -141,11 +150,17 @@ export async function fetchWatchlistHits(
           });
         }
         return hits;
-      } catch {
+      } catch (err) {
+        if (signal?.aborted) return [] as WatchlistHit[];
+        if (firstError === null) firstError = err;
         return [] as WatchlistHit[];
       }
     }),
   );
+
+  if (attempted > 0 && succeeded === 0 && firstError !== null && !signal?.aborted) {
+    throw firstError;
+  }
 
   const seen = new Set<string>();
   const merged: WatchlistHit[] = [];

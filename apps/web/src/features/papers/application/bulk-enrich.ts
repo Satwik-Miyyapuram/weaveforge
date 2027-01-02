@@ -36,7 +36,7 @@ export function papersNeedingEnrichment(papers: readonly Paper[]): Paper[] {
 /** Queries OpenAlex for missing venue, year, DOI, and open-access PDF links. */
 export async function lookupEnrichmentForPaper(
   paper: Paper,
-  fetchFn: typeof fetch = globalThis.fetch,
+  fetchFn: typeof fetch = (...args) => fetch(...args),
   signal?: AbortSignal,
 ): Promise<EnrichmentProposal | null> {
   if (signal?.aborted) return null;

@@ -109,7 +109,7 @@ export async function fetchCitationSnowball(
   existingPapers: readonly Pick<Paper, "doi" | "title">[],
   opts?: { fetchFn?: typeof fetch; limit?: number; signal?: AbortSignal },
 ): Promise<SnowballResult> {
-  const fetchFn = opts?.fetchFn ?? globalThis.fetch;
+  const fetchFn: typeof fetch = opts?.fetchFn ?? ((...args) => fetch(...args));
   const limit = opts?.limit ?? 8;
   const fetchInit: RequestInit | undefined = opts?.signal ? { signal: opts.signal } : undefined;
 

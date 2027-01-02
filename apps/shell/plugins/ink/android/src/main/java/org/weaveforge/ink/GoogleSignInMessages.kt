@@ -32,5 +32,22 @@ object GoogleSignInMessages {
 
     fun failed(reason: String): String = JSONObject().put("status", "failed").put("reason", reason).toString()
 
+    fun isRealUserCancellation(errorMessage: String?): Boolean {
+        val msg = errorMessage?.lowercase() ?: return true
+        val nonUserErrorMarkers = listOf(
+            "[16]",
+            "[28436]",
+            "[28444]",
+            "reauth",
+            "blocked",
+            "developer",
+            "cannot find",
+            "no credential",
+            "misconfig",
+            "caller",
+        )
+        return nonUserErrorMarkers.none { it in msg }
+    }
+
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 }
