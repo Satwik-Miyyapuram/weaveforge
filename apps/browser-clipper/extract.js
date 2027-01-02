@@ -84,6 +84,21 @@ export function extractClipMetadata(snapshot) {
   };
 }
 
+/** Returns true only for plain HTTP URLs targeting loopback (127.0.0.1 or localhost). */
+export function isLoopbackApiUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return (
+      url.protocol === "http:" &&
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Parses project names returned by WeaveForge's `list_projects` MCP tool. */
 export function parseProjectNames(mcpText) {
   const lines = String(mcpText || "").split(/\r?\n/);

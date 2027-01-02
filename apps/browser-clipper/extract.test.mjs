@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { extractClipMetadata, parseProjectNames } from "./extract.js";
+import { extractClipMetadata, isLoopbackApiUrl, parseProjectNames } from "./extract.js";
 
 describe("browser clipper metadata extraction", () => {
   it("detects arXiv papers and derives DOI + year", () => {
@@ -57,5 +57,15 @@ describe("browser clipper metadata extraction", () => {
       title: "ACM Paper",
     });
     assert.equal(acmHost.isScholarly, true);
+  });
+
+  it("only allows plain HTTP loopback URLs for the Local API", () => {
+    assert.equal(isLoopbackApiUrl("http://127.0.0.1:27123/mcp"), true);
+    assert.equal(isLoopbackApiUrl("http://localhost:31000/mcp"), true);
+    assert.equal(isLoopbackApiUrl("https://attacker.example/mcp"), false);
+    assert.equal(isLoopbackApiUrl("http://192.168.1.5:27123/mcp"), false);
+    assert.equal(isLoopbackApiUrl("https://127.0.0.1:27123/mcp"), false);
+    assert.equal(isLoopbackApiUrl("http://user:pass@127.0.0.1:27123/mcp"), false);
+    assert.equal(isLoopbackApiUrl("not-a-url"), false);
   });
 });

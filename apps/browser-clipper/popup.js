@@ -1,4 +1,4 @@
-import { extractClipMetadata, parseProjectNames } from "./extract.js";
+import { extractClipMetadata, isLoopbackApiUrl, parseProjectNames } from "./extract.js";
 
 const DEFAULT_URL = "http://127.0.0.1:27123/mcp";
 const $ = (id) => document.getElementById(id);
@@ -15,11 +15,15 @@ async function loadSettings() {
 }
 
 async function callMcp(apiUrl, apiToken, method, params = {}) {
+  if (!isLoopbackApiUrl(apiUrl)) {
+    throw new Error("Local API URL must use http://127.0.0.1 or http://localhost.");
+  }
   const headers = { "Content-Type": "application/json" };
   if (apiToken) headers.Authorization = `Bearer ${apiToken}`;
   const res = await fetch(apiUrl, {
     method: "POST",
     headers,
+    redirect: "error",
     body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
   });
   if (!res.ok) {
@@ -172,26 +176,25 @@ async function init() {
       setStatus(false, "Invalid Local API URL.");
       return;
     }
+    if (!isLoopbackApiUrl(nextUrl)) {
+      setStatus(false, "Local API URL must use http://127.0.0.1 or http://localhost.");
+      return;
+    }
     const isDefaultOrigin =
       parsedUrl.origin === "http://127.0.0.1:27123" ||
       parsedUrl.origin === "http://localhost:27123";
     if (!isDefaultOrigin && chrome.permissions?.request) {
-      const isLocalHost =
-        parsedUrl.protocol === "http:" &&
-        (parsedUrl.hostname === "127.0.0.1" || parsedUrl.hostname === "localhost");
-      if (isLocalHost) {
-        try {
-          const granted = await chrome.permissions.request({
-            origins: [`${parsedUrl.origin}/*`],
-          });
-          if (!granted) {
-            setStatus(false, "Host permission denied for custom Local API port.");
-            return;
-          }
-        } catch (err) {
-          setStatus(false, err?.message || "Could not request host permission.");
+      try {
+        const granted = await chrome.permissions.request({
+          origins: [`${parsedUrl.origin}/*`],
+        });
+        if (!granted) {
+          setStatus(false, "Host permission denied for custom Local API port.");
           return;
         }
+      } catch (err) {
+        setStatus(false, err?.message || "Could not request host permission.");
+        return;
       }
     }
     await chrome.storage.local.set({ apiUrl: nextUrl, apiToken: nextToken });
