@@ -307,32 +307,32 @@ impl Draft {
 
         let mut before_first: Vec<usize> = Vec::new();
         let mut after_body: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
-        let first_x_min = bodies.first().map_or(f64::INFINITY, |b| b.x_min);
         for m in marks {
-            if m.x_max < first_x_min {
-                before_first.push(m.index);
-                continue;
-            }
-            let mut best_idx = 0;
-            let mut best_key = (f64::INFINITY, f64::INFINITY);
+            let mut best_overlap: Option<(usize, f64)> = None;
             for (bi, b) in bodies.iter().enumerate() {
-                let dx = if m.x_mid < b.x_min {
-                    b.x_min - m.x_mid
-                } else if m.x_mid > b.x_max {
-                    m.x_mid - b.x_max
-                } else {
-                    0.0
-                };
-                // When multiple body strokes horizontally cover `m.x_mid` (e.g. a wide
-                // enclosing box/circle and the letter inside it), attach to the body
-                // stroke whose center is closest rather than the wider container.
-                let key = (dx, (m.x_mid - b.x_mid).abs());
-                if key.0 < best_key.0 || (key.0 == best_key.0 && key.1 < best_key.1) {
-                    best_key = key;
-                    best_idx = bi;
+                if m.x_mid >= b.x_min && m.x_mid <= b.x_max {
+                    // Mark sits horizontally over `b` (e.g. `i`-dot, `t`-bar, `+` bar):
+                    // attach to the body stroke whose center is closest (avoiding wide
+                    // enclosing boxes/circles).
+                    let dist = (m.x_mid - b.x_mid).abs();
+                    if best_overlap.is_none_or(|(_, prev)| dist < prev) {
+                        best_overlap = Some((bi, dist));
+                    }
                 }
             }
-            after_body[best_idx].push(m.index);
+            if let Some((bi, _)) = best_overlap {
+                after_body[bi].push(m.index);
+                continue;
+            }
+            // Standalone mark in open horizontal space (bullet, period, comma, `-`, `=`):
+            // keep exact left-to-right `x_mid` order so an operator like `=` or `-` closer
+            // to the right word is never teleported past that word.
+            let slot = bodies.partition_point(|b| b.x_mid <= m.x_mid);
+            if slot == 0 {
+                before_first.push(m.index);
+            } else {
+                after_body[slot - 1].push(m.index);
+            }
         }
 
         let mut out = Vec::with_capacity(self.all.len());
@@ -900,5 +900,20 @@ mod tests {
         assert_eq!(hb.lines.len(), 2);
         assert_eq!(hb.lines[0].stroke_indices, vec![0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(hb.lines[1].stroke_indices, vec![7, 8, 9]);
+    }
+
+    #[test]
+    fn standalone_inline_operators_stay_in_left_to_right_order() {
+        // `y` at x=160..180, `=` bars at x=235..258 (closer to `m` than `y`!), `m` at x=280..320.
+        // The `=` bars must remain between `y` and `m`, never teleported after `m`.
+        let strokes = [
+            pen(&[160.0, 316.0, 180.0, 370.0], 0.0),   // y
+            pen(&[235.0, 325.0, 258.0, 325.0], 100.0), // = top
+            pen(&[235.0, 340.0, 258.0, 340.0], 200.0), // = bottom
+            pen(&[280.0, 316.0, 320.0, 350.0], 300.0), // m
+        ];
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2, 3]);
     }
 }
