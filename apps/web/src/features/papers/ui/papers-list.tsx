@@ -57,6 +57,7 @@ const HighlightsHubModal = dynamic(
 import { useWhileShown } from "@/app/keep-alive";
 import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import {
   bibImportMessage,
   type BibImportOutcome,
@@ -78,6 +79,7 @@ export function PapersScreen() {
   // the URL belongs to the screen on show, so hold the last one seen here.
   const searchParams = useWhileShown(useSearchParams());
   const onScreen = useScreenActive();
+  const keepCards = useHeldWhileHidden();
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   // Resolved after mount: the server has no shell, and disagreeing with it on
@@ -711,7 +713,7 @@ export function PapersScreen() {
         />
       )}
 
-      {visible.length > 0 && layout === "list" && (
+      {keepCards && visible.length > 0 && layout === "list" && (
         <PapersTable
           papers={visible}
           externalSort={sort}
@@ -722,7 +724,7 @@ export function PapersScreen() {
         />
       )}
 
-      {visible.length > 0 && layout === "cards" && (
+      {keepCards && visible.length > 0 && layout === "cards" && (
         <CardColumns
           items={visible}
           getKey={(p) => p.id}

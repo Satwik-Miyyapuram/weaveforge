@@ -7,7 +7,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WASM_OPT_ARGS, cliVersion, lockedVersion, remapFlags, wasmOptArgs } from "../wasm-build.mjs";
+import {
+  WASM_OPT_ARGS,
+  cliVersion,
+  lockedVersion,
+  remapFlags,
+  wasmArtifactPath,
+  wasmOptArgs,
+  wasmProfile,
+} from "../wasm-build.mjs";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -60,4 +68,12 @@ test("remapFlags maps cargo home and repo root", () => {
 test("wasmOptArgs runs -Os in-place with required wasm32 feature flags", () => {
   assert.deepEqual(wasmOptArgs("pkg/wf_wasm_bg.wasm"), [...WASM_OPT_ARGS, "-o", "pkg/wf_wasm_bg.wasm", "pkg/wf_wasm_bg.wasm"]);
   assert.ok(WASM_OPT_ARGS.includes("-Os"));
+});
+
+test("wasmProfile defaults to wasm-release and switches to wasm-dev when WF_WASM_FAST=1", () => {
+  assert.equal(wasmProfile({}), "wasm-release");
+  assert.equal(wasmProfile({ WF_WASM_FAST: "0" }), "wasm-release");
+  assert.equal(wasmProfile({ WF_WASM_FAST: "1" }), "wasm-dev");
+  assert.equal(wasmArtifactPath("wasm-release"), "wasm32-unknown-unknown/wasm-release/wf_wasm.wasm");
+  assert.equal(wasmArtifactPath("wasm-dev"), "wasm32-unknown-unknown/wasm-dev/wf_wasm.wasm");
 });

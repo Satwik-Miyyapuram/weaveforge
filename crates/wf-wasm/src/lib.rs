@@ -266,6 +266,38 @@ fn to_js<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> 
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
 
+/// Converts a value to JS via a single JSON string round-trip (`serde_json` + `JSON.parse`),
+/// avoiding per-field `Reflect::set` FFI calls on large arrays and nested objects.
+pub(crate) fn to_js_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    let json =
+        serde_json::to_string(value).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    js_sys::JSON::parse(&json)
+}
+
+/// Reads a JS value via `JSON.stringify` + `serde_json`, falling back to `serde_wasm_bindgen`
+/// for non-JSON values (`Map`, `Set`, `BigInt`, `undefined` fields, etc.) or error formatting.
+pub(crate) fn from_js_json<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+    if let Some(parsed) = js_sys::JSON::stringify(&value)
+        .ok()
+        .and_then(|js_str| js_str.as_string())
+        .and_then(|json| serde_json::from_str::<T>(&json).ok())
+    {
+        return Ok(parsed);
+    }
+    serde_wasm_bindgen::from_value(value).map_err(Into::into)
+}
+
+/// Optional array argument read via [`from_js_json`]; `None`, `undefined`, or `null` is empty.
+pub(crate) fn from_js_json_opt<T: serde::de::DeserializeOwned>(
+    value: Option<JsValue>,
+) -> Result<Vec<T>, JsValue> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(v) if v.is_undefined() || v.is_null() => Ok(Vec::new()),
+        Some(v) => from_js_json(v),
+    }
+}
+
 /// [`wf_core::core_info`] as a plain JS object (`CoreInfo` in `bindings.ts`).
 ///
 /// # Errors

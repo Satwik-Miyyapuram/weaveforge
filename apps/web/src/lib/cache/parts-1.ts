@@ -94,6 +94,15 @@ let settledBytes = 0;
 const inflight = new Map<string, Promise<Blob | null>>();
 let cacheGeneration = 0;
 
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && settled.size > 0) {
+      settled.clear();
+      settledBytes = 0;
+    }
+  });
+}
+
 /** Forget every fetched blob; sign-out calls this so the next user refetches. */
 export function clearBlobFetchCache(): void {
   cacheGeneration += 1;

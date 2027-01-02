@@ -128,3 +128,14 @@ codegen-units = 1
 panic = "abort"
 # Not inherited from release: wasm-bindgen reads custom sections that stripping removes.
 strip = false
+
+# Fast opt-in local iteration profile (`WF_WASM_FAST=1`): skips full fat LTO and
+# uses parallel codegen units for rapid dev/test rebuilds. Shipped builds, CI,
+# preflight, and `wasm:budget` always use `wasm-release`.
+[profile.wasm-dev]
+inherits = "release"
+opt-level = "s"
+lto = false
+codegen-units = 16
+panic = "abort"
+strip = false

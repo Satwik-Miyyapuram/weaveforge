@@ -414,14 +414,20 @@ useEffect(() => {
   })();
   const painted = paintedPages.current;
   const layers = textLayers.current;
+  const geometries = pageGeometries.current;
   return () => {
     cancelled = true;
     controller.abort();
     // Pages whose bitmap went but whose text layer stayed are held too.
     const held = new Set([...painted, ...layers.keys()]);
     layers.clear();
-    // Unmount or a long hide releases the document and its bitmaps.
+    // Unmount or a long hide releases the document, its bitmaps, and parsed page state.
     setPdf(null);
+    geometries.clear();
+    setPageTexts([]);
+    setPageItems(new Map());
+    setPageLinks(new Map());
+    setOutline([]);
     for (const page of held) evictPage(page);
     if (scratchCanvasRef.current) {
       scratchCanvasRef.current.width = 0;

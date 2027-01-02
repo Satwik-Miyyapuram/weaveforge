@@ -58,4 +58,14 @@ describe("persisted screen cache staleness", () => {
     assert.equal(getScreenCache("lru:1"), undefined);
     assert.equal(getScreenCache("lru:40"), 40);
   });
+
+  it("evicts other-project entries past the cross-project threshold", () => {
+    const now = Date.now();
+    for (let i = 0; i < 16; i++) {
+      setScreenCache(`projA|s${i}`, i, now);
+    }
+    setScreenCache("projB|papers", "b", now);
+    assert.equal(getScreenCache("projB|papers"), "b");
+    assert.equal(getScreenCache("projA|s0"), undefined);
+  });
 });

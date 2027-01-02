@@ -267,17 +267,101 @@ impl VectorIndex {
         Ok(hits)
     }
 
-    /// The stored bytes; see the module docs for the layout.
+    /// Encodes only the header (`dimensions`, `count`, and the UTF-8 id table),
+    /// omitting the float payload so callers can stream [`VectorIndex::raw_data`]
+    /// out in chunks without allocating a second full copy of the vectors.
     #[must_use]
-    pub fn to_bytes(&self) -> Vec<u8> {
+    pub fn header_bytes(&self) -> Vec<u8> {
         let ids_bytes: usize = self.ids.iter().map(|id| 8 + id.len()).sum();
-        let mut out = Vec::with_capacity(16 + ids_bytes + self.data.len() * 4);
+        let mut out = Vec::with_capacity(16 + ids_bytes);
         put_length(&mut out, self.dimensions);
         put_length(&mut out, self.ids.len());
         for id in &self.ids {
             put_length(&mut out, id.len());
             out.extend_from_slice(id.as_bytes());
         }
+        out
+    }
+
+    /// The contiguous normalized float buffer (`len() == count * dimensions`),
+    /// exposed for chunked streaming serialization.
+    #[must_use]
+    pub fn raw_data(&self) -> &[f32] {
+        &self.data
+    }
+
+    /// Parses the header of [`VectorIndex::to_bytes`] output without reading
+    /// the float payload, returning `(dimensions, count, ids, data_byte_offset)`.
+    ///
+    /// # Errors
+    ///
+    /// `Malformed` for truncated header bytes, a zero width, a non-UTF-8 id,
+    /// or a repeated id.
+    pub fn parse_header(bytes: &[u8]) -> Result<(usize, usize, Vec<String>, usize), VectorError> {
+        let mut reader = Reader { rest: bytes };
+        let dimensions = reader.number()?;
+        if dimensions == 0 {
+            return Err(VectorError::Malformed("zero dimensions"));
+        }
+        let count = reader.number()?;
+        let mut ids = Vec::with_capacity(count);
+        let mut seen: HashSet<&str> = HashSet::with_capacity(count);
+        for _ in 0..count {
+            let length = reader.number()?;
+            let id = std::str::from_utf8(reader.take(length)?)
+                .map_err(|_| VectorError::Malformed("id is not UTF-8"))?;
+            if !seen.insert(id) {
+                return Err(VectorError::Malformed("duplicate id"));
+            }
+            ids.push(id.to_owned());
+        }
+        let data_byte_offset = bytes.len() - reader.rest.len();
+        Ok((dimensions, count, ids, data_byte_offset))
+    }
+
+    /// Constructs a [`VectorIndex`] directly from pre-normalized parts with
+    /// zero extra copy of `data`.
+    ///
+    /// # Errors
+    ///
+    /// `NoDimensions` when `dimensions == 0`, `Length` when
+    /// `data.len() != ids.len() * dimensions`, or `Malformed` when `ids`
+    /// contains a duplicate.
+    pub fn from_parts(
+        dimensions: usize,
+        ids: Vec<String>,
+        data: Vec<f32>,
+    ) -> Result<Self, VectorError> {
+        if dimensions == 0 {
+            return Err(VectorError::NoDimensions);
+        }
+        let expected = ids.len().checked_mul(dimensions);
+        if expected != Some(data.len()) {
+            return Err(VectorError::Length {
+                ids: ids.len(),
+                dimensions,
+                values: data.len(),
+            });
+        }
+        let mut slots = HashMap::with_capacity(ids.len());
+        for (slot, id) in ids.iter().enumerate() {
+            if slots.insert(id.clone(), slot).is_some() {
+                return Err(VectorError::Malformed("duplicate id"));
+            }
+        }
+        Ok(Self {
+            dimensions,
+            ids,
+            data,
+            slots,
+        })
+    }
+
+    /// The stored bytes; see the module docs for the layout.
+    #[must_use]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = self.header_bytes();
+        out.reserve(self.data.len() * 4);
         for value in &self.data {
             out.extend_from_slice(&value.to_le_bytes());
         }
@@ -291,41 +375,25 @@ impl VectorIndex {
     /// `Malformed` for truncated or over-long bytes, a zero width, a non-UTF-8 id
     /// or a repeated id.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, VectorError> {
-        let mut reader = Reader { rest: bytes };
-        let dimensions = reader.number()?;
-        let count = reader.number()?;
-        let mut index =
-            Self::new(dimensions).map_err(|_| VectorError::Malformed("zero dimensions"))?;
-        for _ in 0..count {
-            index.push_stored_id(&mut reader)?;
-        }
+        let (dimensions, count, ids, data_offset) = Self::parse_header(bytes)?;
         let value_bytes = count
             .checked_mul(dimensions)
             .and_then(|n| n.checked_mul(4))
             .ok_or(VectorError::Malformed("too many values"))?;
+        let mut reader = Reader {
+            rest: &bytes[data_offset..],
+        };
         let raw = reader.take(value_bytes)?;
         if !reader.rest.is_empty() {
             return Err(VectorError::Malformed("trailing bytes"));
         }
-        index.data = raw
+        let data: Vec<f32> = raw
             .as_chunks::<4>()
             .0
             .iter()
             .map(|chunk| f32::from_le_bytes(*chunk))
             .collect();
-        Ok(index)
-    }
-
-    fn push_stored_id(&mut self, reader: &mut Reader<'_>) -> Result<(), VectorError> {
-        let length = reader.number()?;
-        let id = std::str::from_utf8(reader.take(length)?)
-            .map_err(|_| VectorError::Malformed("id is not UTF-8"))?;
-        if self.slots.contains_key(id) {
-            return Err(VectorError::Malformed("duplicate id"));
-        }
-        let _previous = self.slots.insert(id.to_owned(), self.ids.len());
-        self.ids.push(id.to_owned());
-        Ok(())
+        Self::from_parts(dimensions, ids, data)
     }
 
     fn upsert_normalized(&mut self, id: &str, vector: &[f32]) {

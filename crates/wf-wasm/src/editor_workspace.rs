@@ -17,7 +17,7 @@ use wf_core::editor_workspace::workspace_tree::{
     self as tree, ListsTreeInput, VisibleRow, WorkspaceTreeInput, WorkspaceTreeNode,
 };
 
-use super::to_js;
+use super::{from_js_json, to_js, to_js_json};
 
 type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 
@@ -29,9 +29,9 @@ type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 #[wasm_bindgen(js_name = buildWorkspaceTree, unchecked_return_type = "B.WorkspaceTreeNode[]")]
 pub fn build_workspace_tree_js(
     #[wasm_bindgen(unchecked_param_type = "B.WorkspaceTreeInput")] input: JsValue,
-) -> JsResult<JsValue> {
-    let input: WorkspaceTreeInput = serde_wasm_bindgen::from_value(input)?;
-    to_js(&tree::build_workspace_tree(&input))
+) -> Result<JsValue, JsValue> {
+    let input: WorkspaceTreeInput = from_js_json(input)?;
+    to_js_json(&tree::build_workspace_tree(&input))
 }
 
 /// [`flatten_tree`](tree::flatten_tree).
@@ -42,9 +42,9 @@ pub fn build_workspace_tree_js(
 #[wasm_bindgen(js_name = flattenTree, unchecked_return_type = "B.WorkspaceTreeNode[]")]
 pub fn flatten_tree_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.WorkspaceTreeNode[]")] nodes: JsValue,
-) -> JsResult<JsValue> {
-    let nodes: Vec<WorkspaceTreeNode> = serde_wasm_bindgen::from_value(nodes)?;
-    to_js(&tree::flatten_tree(&nodes))
+) -> Result<JsValue, JsValue> {
+    let nodes: Vec<WorkspaceTreeNode> = from_js_json(nodes)?;
+    to_js_json(&tree::flatten_tree(&nodes))
 }
 
 /// [`folder_ids_of`](tree::folder_ids_of) as a JS `Set`, filled in sorted order.
@@ -76,11 +76,11 @@ pub fn visible_rows_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.WorkspaceTreeNode[]")] nodes: JsValue,
     #[wasm_bindgen(unchecked_param_type = "ReadonlySet<string>")] expanded: &JsValue,
 ) -> Result<JsValue, JsValue> {
-    let nodes: Vec<WorkspaceTreeNode> = serde_wasm_bindgen::from_value(nodes)?;
+    let nodes: Vec<WorkspaceTreeNode> = from_js_json(nodes)?;
     let expanded: Vec<String> =
         serde_wasm_bindgen::from_value(js_sys::Array::from(expanded).into())?;
     let expanded = expanded.into_iter().collect();
-    Ok(to_js(&tree::visible_rows(&nodes, &expanded))?)
+    to_js_json(&tree::visible_rows(&nodes, &expanded))
 }
 
 /// [`build_lists_tree`](tree::build_lists_tree). `input` is a `ListsTreeInput`.
@@ -109,14 +109,18 @@ pub fn filter_rows_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.VisibleRow[]")] rows: JsValue,
     query: &str,
 ) -> Result<JsValue, JsValue> {
-    let rows: Vec<VisibleRow> = serde_wasm_bindgen::from_value(rows)?;
+    let rows: Vec<VisibleRow> = from_js_json(rows)?;
     let filtered = tree::filter_rows(&rows, query);
     let expand = js_sys::Set::new(&JsValue::UNDEFINED);
     for key in &filtered.expand {
         let _ = expand.add(&JsValue::from_str(key));
     }
     let out = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&out, &JsValue::from_str("rows"), &to_js(&filtered.rows)?)?;
+    let _ = js_sys::Reflect::set(
+        &out,
+        &JsValue::from_str("rows"),
+        &to_js_json(&filtered.rows)?,
+    )?;
     let _ = js_sys::Reflect::set(&out, &JsValue::from_str("expand"), &expand)?;
     Ok(out.into())
 }

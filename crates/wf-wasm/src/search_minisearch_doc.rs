@@ -16,7 +16,7 @@ use wf_core::search::minisearch_doc::{DocRecord, DocStore, SearchHit, SearchOpti
 use wf_core::search::query::{ParsedQuery, SearchKind};
 use wf_core::search::search_settings;
 
-use super::to_js;
+use super::{from_js_json, to_js, to_js_json};
 
 fn encode<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     to_js(value).map_err(|error| JsValue::from_str(&error.to_string()))
@@ -105,7 +105,7 @@ impl MiniSearchDocs {
     ///
     /// Fails when `records` is not an array of stored documents.
     pub fn put(&mut self, records: JsValue) -> Result<(), JsValue> {
-        let records: Vec<DocRecord> = read(records)?;
+        let records: Vec<DocRecord> = from_js_json(records)?;
         for record in records {
             self.inner.put(record);
         }
@@ -157,7 +157,7 @@ impl MiniSearchDocs {
     ///
     /// Fails only if the documents cannot be encoded.
     pub fn entries(&self) -> Result<JsValue, JsValue> {
-        encode(&self.inner.entries())
+        to_js_json(&self.inner.entries())
     }
 
     /// Filter-only hits, best first, up to `limit`. `kinds` is the caller's kind list or `null`.

@@ -5,8 +5,20 @@
  *
  * `WF_FORCE_REBUILD=1` makes every stamp miss.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import path from "node:path";
 
 /**
@@ -75,4 +87,102 @@ export function writeBuildStamp({ stampFile, fingerprint }) {
   const tmp = `${stampFile}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify({ fingerprint, writtenAt: new Date().toISOString() }, null, 2)}\n`);
   renameSync(tmp, stampFile);
+}
+
+const CACHE_MARKER = ".complete";
+
+/**
+ * Default local directory for content-addressed build caches shared across
+ * branches and worktrees. Override with `WF_BUILD_CACHE_DIR` or disable with
+ * `WF_BUILD_CACHE=0`.
+ * @param {string} namespace cache bucket name (e.g. "wasm", "bindings")
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string}
+ */
+export function defaultArtifactCacheDir(namespace, env = process.env) {
+  const base =
+    env.WF_BUILD_CACHE_DIR ||
+    path.join(env.CARGO_HOME || path.join(homedir(), ".cargo"), "wf-build-cache");
+  return path.join(base, namespace);
+}
+
+/**
+ * Restore cached build outputs matching `fingerprint` into `destDir`.
+ * Returns `true` on a complete cache hit, `false` on miss or when caching is
+ * disabled (`WF_BUILD_CACHE=0` or `WF_FORCE_REBUILD=1`).
+ * @param {{ cacheDir: string, fingerprint: string, files: string[], destDir: string }} opts
+ * @returns {boolean}
+ */
+export function restoreCachedArtifacts({ cacheDir, fingerprint, files, destDir }) {
+  if (process.env.WF_FORCE_REBUILD === "1" || process.env.WF_BUILD_CACHE === "0") return false;
+  const entryDir = path.join(cacheDir, fingerprint);
+  if (!existsSync(path.join(entryDir, CACHE_MARKER))) return false;
+  for (const file of files) {
+    if (!existsSync(path.join(entryDir, file))) return false;
+  }
+  try {
+    mkdirSync(destDir, { recursive: true });
+    for (const file of files) {
+      const dest = path.join(destDir, file);
+      const tmp = `${dest}.${process.pid}.tmp`;
+      copyFileSync(path.join(entryDir, file), tmp);
+      renameSync(tmp, dest);
+    }
+    const now = new Date();
+    try {
+      utimesSync(entryDir, now, now);
+    } catch {
+      // Best-effort LRU timestamp refresh.
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Atomically store build outputs under `cacheDir/<fingerprint>/` and prune old
+ * entries beyond `maxEntries` (oldest mtime first). Never throws on cache I/O
+ * errors so builds remain resilient on read-only or restricted filesystems.
+ * @param {{ cacheDir: string, fingerprint: string, files: string[], srcDir: string, maxEntries?: number }} opts
+ */
+export function saveCachedArtifacts({ cacheDir, fingerprint, files, srcDir, maxEntries = 12 }) {
+  if (process.env.WF_BUILD_CACHE === "0") return;
+  const entryDir = path.join(cacheDir, fingerprint);
+  const tmpDir = path.join(cacheDir, `.tmp-${fingerprint}-${process.pid}`);
+  try {
+    mkdirSync(cacheDir, { recursive: true });
+    rmSync(tmpDir, { recursive: true, force: true });
+    mkdirSync(tmpDir, { recursive: true });
+    for (const file of files) {
+      copyFileSync(path.join(srcDir, file), path.join(tmpDir, file));
+    }
+    writeFileSync(path.join(tmpDir, CACHE_MARKER), `${new Date().toISOString()}\n`);
+    if (existsSync(entryDir)) {
+      rmSync(tmpDir, { recursive: true, force: true });
+    } else {
+      renameSync(tmpDir, entryDir);
+    }
+    pruneArtifactCache(cacheDir, maxEntries);
+  } catch {
+    try {
+      rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup failure.
+    }
+  }
+}
+
+function pruneArtifactCache(cacheDir, maxEntries) {
+  if (maxEntries <= 0) return;
+  const entries = readdirSync(cacheDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.name.startsWith(".tmp-"))
+    .map((e) => {
+      const full = path.join(cacheDir, e.name);
+      return { full, mtimeMs: statSync(full).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const stale of entries.slice(maxEntries)) {
+    rmSync(stale.full, { recursive: true, force: true });
+  }
 }

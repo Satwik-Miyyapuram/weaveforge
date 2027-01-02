@@ -4,10 +4,13 @@
 use js_sys::{Object, Reflect, Uint8Array};
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
-use wf_core::search::vector_codec::{self as codec, VectorFileHead};
+use wf_core::search::vector_codec::VectorFileHead;
 
 use super::to_js;
 use super::vector_index::VectorIndex;
+
+/// Bytes of the little-endian head-length prefix (matches `wf_core::search::vector_codec`).
+const LENGTH_BYTES: u32 = 4;
 
 /// [`VectorIndex::to_bytes`] with its model, dimensions and content hashes, as the semantic
 /// index's `serialize()` stores it: `{ model, dimensions, bytes, hashes }`. `hashes` is the
@@ -33,48 +36,89 @@ pub fn pack_vector_index_js(
         &"dimensions".into(),
         &JsValue::from_f64(f64::from(index.dimensions())),
     )?;
-    let _ = Reflect::set(
-        &out,
-        &"bytes".into(),
-        &Uint8Array::from(index.to_bytes().as_slice()),
-    )?;
+    let _ = Reflect::set(&out, &"bytes".into(), &index.to_bytes()?.into())?;
     let _ = Reflect::set(&out, &"hashes".into(), &hashes)?;
     Ok(out.into())
 }
 
-/// [`pack_vectors`](codec::pack_vectors).
+/// Frames `head` and `bytes` using the `wf_core::search::vector_codec` binary layout directly
+/// in JS memory so large vector blobs never enter or grow WASM linear memory.
 ///
 /// # Errors
 ///
-/// Fails if the head argument is not an object with `model`, `dimensions` and `revision`.
+/// Fails if `head` is not a valid `VectorFileHead` or the framed payload exceeds `u32::MAX`.
 #[wasm_bindgen(js_name = packVectors)]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen exports take owned values"
+)]
 pub fn pack_vectors_js(
     #[wasm_bindgen(unchecked_param_type = "B.VectorFileHead")] head: JsValue,
-    bytes: &[u8],
-) -> Result<Vec<u8>, serde_wasm_bindgen::Error> {
+    bytes: Uint8Array,
+) -> Result<Uint8Array, JsValue> {
     let head: VectorFileHead = serde_wasm_bindgen::from_value(head)?;
-    Ok(codec::pack_vectors(&head, bytes))
+    let json = serde_json::to_vec(&head).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    let json_len = u32::try_from(json.len())
+        .map_err(|_| JsValue::from_str("vector file head exceeds u32 length"))?;
+    let prefix_len = LENGTH_BYTES
+        .checked_add(json_len)
+        .ok_or_else(|| JsValue::from_str("vector file head length overflow"))?;
+    let total_len = prefix_len
+        .checked_add(bytes.length())
+        .ok_or_else(|| JsValue::from_str("vector file exceeds Uint8Array limit"))?;
+
+    let mut prefix = Vec::with_capacity(4 + json.len());
+    prefix.extend_from_slice(&json_len.to_le_bytes());
+    prefix.extend_from_slice(&json);
+
+    let out = Uint8Array::new_with_length(total_len);
+    out.subarray(0, prefix_len).copy_from(&prefix);
+    out.set(&bytes, prefix_len);
+    Ok(out)
 }
 
-/// [`unpack_vectors`](codec::unpack_vectors): a file's head with its blob as `bytes`, or `null`
-/// if it is torn or its head is not valid.
+/// Unpacks a stored vector file by reading only its length-prefixed JSON head into WASM and
+/// slicing the raw blob directly in JS memory (`null` if torn or invalid).
 ///
 /// # Errors
 ///
-/// Fails only if the head cannot be serialised.
+/// Fails only if the head cannot be serialised back to JS.
 #[wasm_bindgen(
     js_name = unpackVectors,
     unchecked_return_type = "(B.VectorFileHead & { bytes: Uint8Array }) | null"
 )]
-pub fn unpack_vectors_js(file: &[u8]) -> Result<JsValue, JsValue> {
-    let Some((head, bytes)) = codec::unpack_vectors(file) else {
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "wasm-bindgen exports take owned values"
+)]
+pub fn unpack_vectors_js(file: Uint8Array) -> Result<JsValue, JsValue> {
+    let total_len = file.length();
+    if total_len < LENGTH_BYTES {
+        return Ok(JsValue::NULL);
+    }
+    let mut len_buf = [0_u8; 4];
+    file.subarray(0, LENGTH_BYTES).copy_to(&mut len_buf);
+    let head_len = u32::from_le_bytes(len_buf);
+    let Some(head_end) = LENGTH_BYTES.checked_add(head_len) else {
+        return Ok(JsValue::NULL);
+    };
+    if head_end > total_len {
+        return Ok(JsValue::NULL);
+    }
+    let Ok(head_len_usize) = usize::try_from(head_len) else {
+        return Ok(JsValue::NULL);
+    };
+    let mut head_bytes = vec![0_u8; head_len_usize];
+    file.subarray(LENGTH_BYTES, head_end)
+        .copy_to(&mut head_bytes);
+    let Ok(head) = serde_json::from_slice::<VectorFileHead>(&head_bytes) else {
         return Ok(JsValue::NULL);
     };
     let out = to_js(&head)?;
-    let _ = js_sys::Reflect::set(
+    let _ = Reflect::set(
         &out,
         &JsValue::from_str("bytes"),
-        &js_sys::Uint8Array::from(bytes.as_slice()),
+        &file.slice(head_end, total_len).into(),
     )?;
     Ok(out)
 }

@@ -478,7 +478,8 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
         }
     }
 
-    let mut links: Vec<GraphLink> = Vec::new();
+    let mut links: Vec<GraphLink> =
+        Vec::with_capacity(input.relations.len() + input.experiments.len());
     let mut degree = Degrees::default();
 
     if show_relation_edges(settings) {
@@ -515,40 +516,45 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     let mut tag_use = Tally::default();
     let mut paper_tag_count = Tally::default();
     let mut note_tag_count = Tally::default();
+    let mut tag_meta: HashMap<&str, (String, String)> = HashMap::new();
 
     if show_concepts {
         for p in &input.papers {
             for t in &p.tags {
                 tag_use.add(t);
                 paper_tag_count.add(&p.id);
-                let tag_id = format!("tag:{t}");
+                let (tag_id, tag_color) = tag_meta
+                    .entry(t.as_str())
+                    .or_insert_with(|| (format!("tag:{t}"), graph_colour::tag_colour(t)));
                 links.push(link(
                     format!("pt:{}:{t}", p.id),
                     &p.id,
-                    &tag_id,
-                    graph_colour::tag_colour(t),
+                    tag_id,
+                    tag_color.clone(),
                     0.6 * lt,
                     LinkKind::Tag,
                 ));
                 degree.bump(&p.id);
-                degree.bump(&tag_id);
+                degree.bump(tag_id);
             }
         }
         for (n, tags) in input.notes.iter().zip(&note_tag_lists) {
             for t in tags {
                 tag_use.add(t);
                 note_tag_count.add(&n.id);
-                let tag_id = format!("tag:{t}");
+                let (tag_id, tag_color) = tag_meta
+                    .entry(t.as_str())
+                    .or_insert_with(|| (format!("tag:{t}"), graph_colour::tag_colour(t)));
                 links.push(link(
                     format!("nt:{}:{t}", n.id),
                     &n.id,
-                    &tag_id,
-                    graph_colour::tag_colour(t),
+                    tag_id,
+                    tag_color.clone(),
                     0.6 * lt,
                     LinkKind::Tag,
                 ));
                 degree.bump(&n.id);
-                degree.bump(&tag_id);
+                degree.bump(tag_id);
             }
         }
         if include_lists {
@@ -659,18 +665,20 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     let mut tag_to_notes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for p in &input.papers {
         for t in &p.tags {
-            tag_to_papers
-                .entry(t.clone())
-                .or_default()
-                .push(p.id.clone());
+            if let Some(list) = tag_to_papers.get_mut(t.as_str()) {
+                list.push(p.id.clone());
+            } else {
+                let _ = tag_to_papers.insert(t.clone(), vec![p.id.clone()]);
+            }
         }
     }
     for (n, tags) in input.notes.iter().zip(&note_tag_lists) {
         for t in tags {
-            tag_to_notes
-                .entry(t.clone())
-                .or_default()
-                .push(n.id.clone());
+            if let Some(list) = tag_to_notes.get_mut(t.as_str()) {
+                list.push(n.id.clone());
+            } else {
+                let _ = tag_to_notes.insert(t.clone(), vec![n.id.clone()]);
+            }
         }
     }
     if include_lists {
@@ -698,7 +706,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     }
 
     // Direct [[wikilink]] edges from notes, paper summaries, report sections and run notes.
-    let mut wiki_linked: HashSet<String> = HashSet::new();
+    let mut wiki_linked: HashSet<&str> = HashSet::new();
     {
         let note_by_title: HashMap<String, &str> = input
             .notes
@@ -715,15 +723,15 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             .iter()
             .map(|s| (normalize_title_key(&s.title), s.id.as_str()))
             .collect();
-        let resolve = |key: &str, source: &str| -> Option<String> {
-            if let Some(id) = note_by_title.get(key).filter(|id| **id != source) {
-                return Some((*id).to_owned());
+        let resolve = |key: &str, source: &str| -> Option<&str> {
+            if let Some(&id) = note_by_title.get(key).filter(|id| **id != source) {
+                return Some(id);
             }
-            if let Some(id) = paper_by_title.get(key).filter(|id| **id != source) {
-                return Some((*id).to_owned());
+            if let Some(&id) = paper_by_title.get(key).filter(|id| **id != source) {
+                return Some(id);
             }
-            if let Some(id) = section_by_title.get(key).filter(|id| **id != source) {
-                return Some((*id).to_owned());
+            if let Some(&id) = section_by_title.get(key).filter(|id| **id != source) {
+                return Some(id);
             }
             None
         };
@@ -767,20 +775,26 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 links.push(link(
                     id,
                     source_id,
-                    &target_id,
+                    target_id,
                     palette.wikilink.clone(),
                     1.2 * lt,
                     LinkKind::Wikilink,
                 ));
                 degree.bump(source_id);
-                degree.bump(&target_id);
-                let _ = wiki_linked.insert(source_id.to_owned());
+                degree.bump(target_id);
+                let _ = wiki_linked.insert(source_id);
                 let _ = wiki_linked.insert(target_id);
             }
         }
     }
 
-    let mut nodes: Vec<GraphNode> = Vec::new();
+    let mut nodes: Vec<GraphNode> = Vec::with_capacity(
+        input.papers.len()
+            + input.notes.len()
+            + input.sections.len()
+            + input.experiments.len()
+            + visible.len(),
+    );
 
     for p in &input.papers {
         let tags_on_paper = p
@@ -795,7 +809,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             && orphan
             && tags_on_paper == 0
             && !in_visible_list
-            && !wiki_linked.contains(&p.id)
+            && !wiki_linked.contains(p.id.as_str())
         {
             continue;
         }
@@ -823,7 +837,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             && note_tag_count.get(&n.id) == 0
             && tags_on_note == 0
             && !in_visible_list
-            && !wiki_linked.contains(&n.id)
+            && !wiki_linked.contains(n.id.as_str())
         {
             continue;
         }
@@ -840,7 +854,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     }
 
     for s in &input.sections {
-        if settings.hide_orphans && !wiki_linked.contains(&s.id) {
+        if settings.hide_orphans && !wiki_linked.contains(s.id.as_str()) {
             continue;
         }
         nodes.push(GraphNode {
@@ -888,14 +902,18 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
 
     if show_concepts {
         for t in &visible {
+            let (tag_id, tag_color) = tag_meta
+                .get(t.as_str())
+                .cloned()
+                .unwrap_or_else(|| (format!("tag:{t}"), graph_colour::tag_colour(t)));
             nodes.push(GraphNode {
                 tag_name: Some(t.clone()),
                 ..node(
-                    format!("tag:{t}"),
+                    tag_id,
                     NodeKind::Tag,
                     format!("#{t}"),
                     link_radius(tag_use.get(t) as f64) * ns,
-                    graph_colour::tag_colour(t),
+                    tag_color,
                 )
             });
         }
@@ -952,6 +970,33 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
         })
         .collect();
 
+    apply_recolour(&mut nodes, &filtered_links, input, &note_tag_lists);
+
+    GraphBuildResult {
+        data: GraphData {
+            nodes,
+            links: filtered_links,
+        },
+        neighbors,
+        tag_to_papers,
+        tag_to_notes,
+    }
+}
+
+fn apply_recolour(
+    nodes: &mut [GraphNode],
+    filtered_links: &[GraphLink],
+    input: &GraphBuildInput,
+    note_tag_lists: &[Vec<String>],
+) {
+    let settings = &input.settings;
+    if !matches!(
+        settings.color_by,
+        ColorBy::Year | ColorBy::Degree | ColorBy::Cluster | ColorBy::Groups
+    ) {
+        return;
+    }
+
     let colourable: Vec<ColourableNode> = nodes
         .iter()
         .map(|n| ColourableNode {
@@ -962,14 +1007,45 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             tag_name: n.tag_name.clone(),
         })
         .collect();
-    let ends: Vec<LinkEnds> = filtered_links
-        .iter()
-        .map(|l| LinkEnds {
-            source: l.source.clone(),
-            target: l.target.clone(),
-        })
-        .collect();
-    let ctx = RecolourContext {
+    let ends: Vec<LinkEnds> = if matches!(settings.color_by, ColorBy::Degree | ColorBy::Cluster) {
+        filtered_links
+            .iter()
+            .map(|l| LinkEnds {
+                source: l.source.clone(),
+                target: l.target.clone(),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let ctx = if settings.color_by == ColorBy::Groups {
+        build_recolour_context(input, note_tag_lists)
+    } else {
+        RecolourContext {
+            papers: HashMap::new(),
+            note_tags: HashMap::new(),
+            membership: HashMap::new(),
+            lists: Vec::new(),
+        }
+    };
+    if let Some(colours) = graph_colour::recolour_nodes(
+        &colourable,
+        &ends,
+        color_by_name(settings.color_by),
+        &settings.color_groups,
+        &ctx,
+    ) {
+        for (n, colour) in nodes.iter_mut().zip(colours) {
+            n.color = colour;
+        }
+    }
+}
+
+fn build_recolour_context(
+    input: &GraphBuildInput,
+    note_tag_lists: &[Vec<String>],
+) -> RecolourContext {
+    RecolourContext {
         papers: input
             .papers
             .iter()
@@ -988,7 +1064,7 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
         note_tags: input
             .notes
             .iter()
-            .zip(&note_tag_lists)
+            .zip(note_tag_lists)
             .map(|(n, tags)| (n.id.clone(), tags.clone()))
             .collect(),
         membership: input
@@ -1004,27 +1080,6 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
                 name: l.name.clone(),
             })
             .collect(),
-    };
-    if let Some(colours) = graph_colour::recolour_nodes(
-        &colourable,
-        &ends,
-        color_by_name(settings.color_by),
-        &settings.color_groups,
-        &ctx,
-    ) {
-        for (n, colour) in nodes.iter_mut().zip(colours) {
-            n.color = colour;
-        }
-    }
-
-    GraphBuildResult {
-        data: GraphData {
-            nodes,
-            links: filtered_links,
-        },
-        neighbors,
-        tag_to_papers,
-        tag_to_notes,
     }
 }
 

@@ -9,6 +9,25 @@ export const WASM_PKG_DIR = "packages/wf-wasm/pkg";
 /** Path, under the cargo target directory, of the built module that wasm-bindgen consumes. */
 export const WASM_ARTIFACT = "wasm32-unknown-unknown/wasm-release/wf_wasm.wasm";
 
+/**
+ * Cargo profile for building `wf-wasm`: `wasm-dev` when `WF_WASM_FAST=1`
+ * (skips fat LTO for rapid local iteration), otherwise `wasm-release`.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {"wasm-dev" | "wasm-release"}
+ */
+export function wasmProfile(env = process.env) {
+  return env.WF_WASM_FAST === "1" ? "wasm-dev" : "wasm-release";
+}
+
+/**
+ * Target-relative path to the compiled `wf_wasm.wasm` for `profile`.
+ * @param {string} profile
+ * @returns {string}
+ */
+export function wasmArtifactPath(profile) {
+  return `wasm32-unknown-unknown/${profile}/wf_wasm.wasm`;
+}
+
 /** Feature flags matching Rust's wasm32 output so wasm-opt -Os preserves all emitted instructions. */
 export const WASM_OPT_ARGS = [
   "-Os",

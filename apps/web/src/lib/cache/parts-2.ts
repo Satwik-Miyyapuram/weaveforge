@@ -171,6 +171,7 @@ interface Entry<T> {
 }
 
 const MAX_SCREEN_CACHE_ENTRIES = 40;
+const CROSS_PROJECT_EVICT_THRESHOLD = 16;
 
 const store = new Map<string, Entry<unknown>>();
 
@@ -197,6 +198,16 @@ export function hasScreenCacheData(key: string): boolean {
 export function setScreenCache<T>(key: string, value: T, fetchedAt: number): void {
   store.delete(key);
   store.set(key, { value, fetchedAt });
+  const sep = key.indexOf("|");
+  if (sep > 0 && store.size > CROSS_PROJECT_EVICT_THRESHOLD) {
+    const activePrefix = key.slice(0, sep + 1);
+    for (const existing of store.keys()) {
+      if (store.size <= CROSS_PROJECT_EVICT_THRESHOLD) break;
+      if (!existing.startsWith(activePrefix)) {
+        store.delete(existing);
+      }
+    }
+  }
   while (store.size > MAX_SCREEN_CACHE_ENTRIES) {
     const oldest = store.keys().next().value;
     if (oldest === undefined) break;

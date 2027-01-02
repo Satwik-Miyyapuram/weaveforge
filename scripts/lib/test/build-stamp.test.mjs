@@ -7,7 +7,14 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "../build-stamp.mjs";
+import {
+  buildFingerprint,
+  defaultArtifactCacheDir,
+  isBuildCurrent,
+  restoreCachedArtifacts,
+  saveCachedArtifacts,
+  writeBuildStamp,
+} from "../build-stamp.mjs";
 
 let root;
 let savedForce;
@@ -125,4 +132,50 @@ test("writeBuildStamp creates the parent directory and leaves no temp file", () 
   writeBuildStamp({ stampFile, fingerprint: "abc" });
   assert.equal(JSON.parse(readFileSync(stampFile, "utf8")).fingerprint, "abc");
   assert.equal(existsSync(`${stampFile}.${process.pid}.tmp`), false);
+});
+
+test("saveCachedArtifacts and restoreCachedArtifacts round-trip and respect WF_BUILD_CACHE=0", () => {
+  const cacheDir = path.join(root, "cache");
+  const srcDir = path.join(root, "built");
+  const destDir = path.join(root, "restored");
+  mkdirSync(srcDir, { recursive: true });
+  writeFileSync(path.join(srcDir, "a.wasm"), "wasm-bytes");
+  writeFileSync(path.join(srcDir, "a.js"), "export const x = 1;");
+
+  const fingerprint = "f".repeat(64);
+  assert.equal(
+    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], destDir }),
+    false,
+  );
+
+  saveCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], srcDir, maxEntries: 2 });
+  assert.equal(
+    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], destDir }),
+    true,
+  );
+  assert.equal(readFileSync(path.join(destDir, "a.wasm"), "utf8"), "wasm-bytes");
+  assert.equal(readFileSync(path.join(destDir, "a.js"), "utf8"), "export const x = 1;");
+
+  const prevDisable = process.env.WF_BUILD_CACHE;
+  process.env.WF_BUILD_CACHE = "0";
+  try {
+    assert.equal(
+      restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], destDir }),
+      false,
+    );
+  } finally {
+    if (prevDisable === undefined) delete process.env.WF_BUILD_CACHE;
+    else process.env.WF_BUILD_CACHE = prevDisable;
+  }
+});
+
+test("defaultArtifactCacheDir respects WF_BUILD_CACHE_DIR and CARGO_HOME", () => {
+  assert.equal(
+    defaultArtifactCacheDir("wasm", { WF_BUILD_CACHE_DIR: "/custom/cache" }),
+    path.join("/custom/cache", "wasm"),
+  );
+  assert.equal(
+    defaultArtifactCacheDir("bindings", { CARGO_HOME: "/home/u/.cargo" }),
+    path.join("/home/u/.cargo", "wf-build-cache", "bindings"),
+  );
 });

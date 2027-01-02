@@ -19,7 +19,7 @@ use wf_core::search::tokenizer::{TokenizerOptions, index_terms as core_index_ter
 use wf_core::search::wiki_graph::WikiGraph;
 use wf_core::sync::workspace_snapshot::WorkspaceSnapshot;
 
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+use super::{from_js_json, to_js_json};
 
 /// A `ReadonlyMap<string, V>` (or any entries iterable) read as `Object.fromEntries` reads it.
 ///
@@ -160,11 +160,9 @@ pub fn to_search_docs_js(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let snapshot: WorkspaceSnapshot = serde_wasm_bindgen::from_value(snapshot)?;
+    let snapshot: WorkspaceSnapshot = from_js_json(snapshot)?;
     let degrees: HashMap<String, u32> = optional_map_arg(degrees)?;
-    Ok(serde_wasm_bindgen::to_value(
-        &search_document::to_search_docs(&snapshot, &degrees),
-    )?)
+    to_js_json(&search_document::to_search_docs(&snapshot, &degrees))
 }
 
 /// [`search_revision`](search_document::search_revision).
@@ -178,8 +176,8 @@ pub fn search_revision_js(
         unchecked_param_type = "readonly { readonly id: string; readonly kind: B.SearchKind; readonly entityId: string; readonly title: string; readonly aliases: readonly string[]; readonly headings: readonly string[]; readonly tags: readonly string[]; readonly path: string; readonly body: string; readonly updatedAt: string; readonly href: string; readonly page?: number; readonly degree: number }[]"
     )]
     docs: JsValue,
-) -> JsResult<String> {
-    let docs: Vec<SearchDoc> = serde_wasm_bindgen::from_value(docs)?;
+) -> Result<String, JsValue> {
+    let docs: Vec<SearchDoc> = from_js_json(docs)?;
     Ok(search_document::search_revision(&docs))
 }
 
@@ -198,11 +196,9 @@ pub fn to_pdf_search_docs_js(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let sources: Vec<PdfIndexSource> = serde_wasm_bindgen::from_value(sources)?;
+    let sources: Vec<PdfIndexSource> = from_js_json(sources)?;
     let degrees: HashMap<String, u32> = optional_map_arg(degrees)?;
-    Ok(serde_wasm_bindgen::to_value(
-        &search_document::to_pdf_search_docs(&sources, &degrees),
-    )?)
+    to_js_json(&search_document::to_pdf_search_docs(&sources, &degrees))
 }
 
 /// [`pdf_doc_ids_for`](search_document::pdf_doc_ids_for).
@@ -260,12 +256,12 @@ pub fn project_search_documents_js(
     )]
     pdf_texts: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let snapshot: WorkspaceSnapshot = serde_wasm_bindgen::from_value(snapshot)?;
+    let snapshot: WorkspaceSnapshot = from_js_json(snapshot)?;
     let graph = wire_graph(&graph)?;
-    let pdf_texts: Vec<PdfIndexSource> = serde_wasm_bindgen::from_value(pdf_texts)?;
+    let pdf_texts: Vec<PdfIndexSource> = from_js_json(pdf_texts)?;
     let docs = projection::project_search_documents(&snapshot, graph.as_ref(), &pdf_texts)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    Ok(serde_wasm_bindgen::to_value(&docs)?)
+    to_js_json(&docs)
 }
 
 /// [`project_stored_pdf_texts`](projection::project_stored_pdf_texts): the worker's build.
@@ -281,9 +277,9 @@ pub fn project_stored_pdf_texts_js(
     )]
     stored: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let snapshot: WorkspaceSnapshot = serde_wasm_bindgen::from_value(snapshot)?;
-    let stored: Vec<PdfIndexSource> = serde_wasm_bindgen::from_value(stored)?;
+    let snapshot: WorkspaceSnapshot = from_js_json(snapshot)?;
+    let stored: Vec<PdfIndexSource> = from_js_json(stored)?;
     let projection = projection::project_stored_pdf_texts(&snapshot, &stored)
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
-    Ok(serde_wasm_bindgen::to_value(&projection)?)
+    to_js_json(&projection)
 }

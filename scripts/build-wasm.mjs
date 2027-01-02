@@ -19,8 +19,23 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { WASM_ARTIFACT, WASM_PKG_DIR, cliVersion, lockedVersion, remapFlags, wasmOptArgs } from "./lib/wasm-build.mjs";
-import { buildFingerprint, isBuildCurrent, writeBuildStamp } from "./lib/build-stamp.mjs";
+import {
+  WASM_PKG_DIR,
+  cliVersion,
+  lockedVersion,
+  remapFlags,
+  wasmArtifactPath,
+  wasmOptArgs,
+  wasmProfile,
+} from "./lib/wasm-build.mjs";
+import {
+  buildFingerprint,
+  defaultArtifactCacheDir,
+  isBuildCurrent,
+  restoreCachedArtifacts,
+  saveCachedArtifacts,
+  writeBuildStamp,
+} from "./lib/build-stamp.mjs";
 
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (cmd, args, stdio, env = process.env) =>
@@ -31,8 +46,11 @@ const run = (cmd, args, stdio, env = process.env) =>
 const wantWasmOpt = process.env.WF_WASM_OPT === "1";
 const optProbe = wantWasmOpt ? run("wasm-opt", ["--version"], ["ignore", "pipe", "ignore"]) : null;
 const hasWasmOpt = optProbe !== null && !optProbe.error && optProbe.status === 0;
+const profile = wasmProfile(process.env);
+const artifactRel = wasmArtifactPath(profile);
 const pkgDir = path.join(repoRoot, WASM_PKG_DIR);
 const stampFile = path.join(pkgDir, ".stamp.json");
+const outputFiles = ["wf_wasm_bg.wasm", "wf_wasm.js", "wf_wasm.d.ts"];
 const fingerprint = buildFingerprint({
   root: repoRoot,
   inputs: [
@@ -52,13 +70,20 @@ const fingerprint = buildFingerprint({
   ].map((p) => path.join(repoRoot, p)),
   keys: {
     WF_WASM_OPT: process.env.WF_WASM_OPT ?? "",
-    CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? "",
+    profile,
     wasmOpt: String(hasWasmOpt),
   },
 });
-const outputs = ["wf_wasm_bg.wasm", "wf_wasm.js", "wf_wasm.d.ts"].map((f) => path.join(pkgDir, f));
+const outputs = outputFiles.map((f) => path.join(pkgDir, f));
 if (isBuildCurrent({ stampFile, fingerprint, outputs })) {
-  console.log(`build-wasm: up to date (stamp hit) — ${WASM_PKG_DIR}`);
+  console.log(`build-wasm: up to date (stamp hit, ${profile}) — ${WASM_PKG_DIR}`);
+  process.exit(0);
+}
+
+const cacheDir = defaultArtifactCacheDir("wasm");
+if (restoreCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, destDir: pkgDir })) {
+  writeBuildStamp({ stampFile, fingerprint });
+  console.log(`build-wasm: restored from local cache (${profile}) — ${WASM_PKG_DIR}`);
   process.exit(0);
 }
 
@@ -79,7 +104,7 @@ if (got !== want) {
 
 const cargo = run(
   "cargo",
-  ["build", "-p", "wf-wasm", "--target", "wasm32-unknown-unknown", "--profile", "wasm-release", "--locked"],
+  ["build", "-p", "wf-wasm", "--target", "wasm32-unknown-unknown", "--profile", profile, "--locked"],
   "inherit",
   {
     ...process.env,
@@ -98,7 +123,7 @@ const bindgen = run(
   "wasm-bindgen",
   [
     // CARGO_TARGET_DIR moves cargo's output, so look for the module there.
-    path.join(process.env.CARGO_TARGET_DIR ?? "target", WASM_ARTIFACT),
+    path.join(process.env.CARGO_TARGET_DIR ?? "target", artifactRel),
     "--target",
     "web",
     "--out-dir",
@@ -138,5 +163,6 @@ if (wantWasmOpt) {
   }
 }
 
+saveCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, srcDir: pkgDir });
 writeBuildStamp({ stampFile, fingerprint });
-console.log(`OK: built ${WASM_PKG_DIR} (wasm-bindgen ${want})`);
+console.log(`OK: built ${WASM_PKG_DIR} (${profile}, wasm-bindgen ${want})`);

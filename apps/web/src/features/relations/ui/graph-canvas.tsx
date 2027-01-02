@@ -30,6 +30,8 @@ import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
 import { lastBuild, reuseLast } from "./reuse-last";
 import { filterLocal } from "./local-filter";
+import { registerSessionReset } from "@/lib/cache/parts";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 
 // Wrapper forwards the ref through an `innerRef` prop because next/dynamic's
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
@@ -54,6 +56,10 @@ const SETTLED_START = { alphaDecay: 0.08, cooldownTicks: 90 };
 const COLD_START = { alphaDecay: 0.028, cooldownTicks: 300 };
 /** The last graph build, reused when the graph remounts with the same items. */
 const graphBuild = lastBuild<ReturnType<ReturnType<typeof readyCore>["buildGraphData"]>>();
+registerSessionReset(() => {
+  graphBuild.args = null;
+  graphBuild.result = undefined;
+});
 
 export function GraphCanvas({
   papers,
@@ -106,6 +112,7 @@ export function GraphCanvas({
   onShowUnlinked?: () => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const keepGraph = useHeldWhileHidden();
   const projectIdRef = useRef(projectId ?? "");
   projectIdRef.current = projectId ?? "";
   const fgRef = useRef<FgHandle | null>(null);
@@ -233,6 +240,24 @@ export function GraphCanvas({
 
   // Keep the last settled layout when the canvas unmounts mid-simulation.
   useEffect(() => () => rememberPositions(projectIdRef.current, dataRef.current.nodes), []);
+
+  // When hidden in KeepAliveRoute past the grace window, save positions, drop the cached
+  // graph build, and zero the live force-graph canvas surfaces immediately on detachment.
+  useEffect(() => {
+    if (!keepGraph) {
+      rememberPositions(projectIdRef.current, dataRef.current.nodes);
+      graphBuild.args = null;
+      graphBuild.result = undefined;
+      return;
+    }
+    const canvases = Array.from(wrapRef.current?.querySelectorAll("canvas") ?? []);
+    return () => {
+      for (const canvas of canvases) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, [keepGraph, fgReady]);
 
   // An unmounted force-graph canvas keeps its pixels until GC unless they are dropped here.
   useEffect(() => {
@@ -502,7 +527,7 @@ export function GraphCanvas({
       onPointerDownCapture={stopAutoFit}
       onWheelCapture={stopAutoFit}
     >
-      <FG
+      {keepGraph && <FG
         innerRef={setFgHandle}
         graphData={data}
         nodeId="id"
@@ -640,7 +665,7 @@ export function GraphCanvas({
           }
           ctx.globalAlpha = 1;
         }}
-      />
+      />}
       {rawData.nodes.length === 0 && settings.hideOrphans && onShowUnlinked && (
         <div className="graph-hidden-hint" role="status">
           <p>Items with no links are hidden.</p>

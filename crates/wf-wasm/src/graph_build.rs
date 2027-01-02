@@ -5,17 +5,11 @@
 use std::collections::HashMap;
 
 use js_sys::{Array, Map, Object, Reflect, Set};
-use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wf_core::relations::graph_build::{self, GraphBuildInput};
 
-use super::to_js;
-
-/// The items of an optional array argument; `undefined` is empty.
-fn items<T: DeserializeOwned>(value: Option<JsValue>) -> Result<Vec<T>, serde_wasm_bindgen::Error> {
-    value.map_or_else(|| Ok(Vec::new()), serde_wasm_bindgen::from_value)
-}
+use super::{from_js_json, from_js_json_opt, to_js_json};
 
 /// List id to member ids, from a `Map` of `Set`s; `undefined` is empty.
 fn membership_of(
@@ -80,16 +74,16 @@ pub fn build_graph_data_js(
     >,
 ) -> Result<JsValue, JsValue> {
     let input = GraphBuildInput {
-        papers: serde_wasm_bindgen::from_value(papers)?,
-        relations: serde_wasm_bindgen::from_value(relations)?,
-        settings: serde_wasm_bindgen::from_value(settings)?,
+        papers: from_js_json(papers)?,
+        relations: from_js_json(relations)?,
+        settings: from_js_json(settings)?,
         membership: membership_of(membership)?,
-        lists: items(lists)?,
-        notes: items(notes)?,
-        sections: items(sections)?,
-        experiments: items(experiments)?,
+        lists: from_js_json_opt(lists)?,
+        notes: from_js_json_opt(notes)?,
+        sections: from_js_json_opt(sections)?,
+        experiments: from_js_json_opt(experiments)?,
     };
-    let raw = to_js(&graph_build::build_graph_data(&input))?;
+    let raw = to_js_json(&graph_build::build_graph_data(&input))?;
     let out = Object::new();
     let _ = Reflect::set(
         &out,

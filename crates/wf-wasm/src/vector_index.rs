@@ -6,11 +6,16 @@
     reason = "wasm-bindgen takes arguments by value"
 )]
 
+use js_sys::Uint8Array;
 use serde::Serialize;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::search::semantic_hits;
 use wf_core::search::vector_index::{VectorError, VectorIndex as Core};
+
+/// Chunk size for streaming float bytes across the JS/WASM boundary (64 KiB = 16,384 `f32`s).
+const STREAM_CHUNK_FLOATS: usize = 16_384;
+const STREAM_CHUNK_BYTES: usize = STREAM_CHUNK_FLOATS * 4;
 
 /// Errors cross the boundary as their message; the TS wrapper rethrows them.
 fn js_error(error: &VectorError) -> JsValue {
@@ -109,10 +114,49 @@ impl VectorIndex {
     }
 
     /// The packed bytes; read back with `vectorIndexFromBytes`.
+    ///
+    /// Streams float payloads in 64 KiB chunks directly into a JS `Uint8Array`,
+    /// avoiding a full duplicate byte buffer in WASM linear memory.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the serialized index exceeds the `Uint8Array` length limit.
     #[wasm_bindgen(js_name = toBytes)]
-    #[must_use]
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.inner.to_bytes()
+    pub fn to_bytes(&self) -> Result<Uint8Array, JsValue> {
+        let header = self.inner.header_bytes();
+        let data = self.inner.raw_data();
+        let data_bytes = data
+            .len()
+            .checked_mul(4)
+            .ok_or_else(|| JsValue::from_str("vector index byte length overflow"))?;
+        let total_len = header
+            .len()
+            .checked_add(data_bytes)
+            .ok_or_else(|| JsValue::from_str("vector index byte length overflow"))?;
+        let total_len_u32 = u32::try_from(total_len)
+            .map_err(|_| JsValue::from_str("vector index exceeds Uint8Array limit"))?;
+        let header_len_u32 = u32::try_from(header.len())
+            .map_err(|_| JsValue::from_str("vector index header exceeds Uint8Array limit"))?;
+
+        let out = Uint8Array::new_with_length(total_len_u32);
+        out.subarray(0, header_len_u32).copy_from(&header);
+
+        let mut buf = vec![0_u8; STREAM_CHUNK_BYTES];
+        let mut offset = header_len_u32;
+        for chunk in data.chunks(STREAM_CHUNK_FLOATS) {
+            let byte_len = chunk.len() * 4;
+            for (dst, &value) in buf[..byte_len].as_chunks_mut::<4>().0.iter_mut().zip(chunk) {
+                *dst = value.to_le_bytes();
+            }
+            let byte_len_u32 = u32::try_from(byte_len)
+                .map_err(|_| JsValue::from_str("vector chunk exceeds u32 limit"))?;
+            let end = offset
+                .checked_add(byte_len_u32)
+                .ok_or_else(|| JsValue::from_str("vector index offset overflow"))?;
+            out.subarray(offset, end).copy_from(&buf[..byte_len]);
+            offset = end;
+        }
+        Ok(out)
     }
 
     /// Nearest documents to `query`, one hit per document (wf-core `semantic_hits::search_docs`).
@@ -152,14 +196,89 @@ pub fn create_vector_index(dimensions: u32) -> Result<VectorIndex, JsValue> {
         .map_err(|error| js_error(&error))
 }
 
+/// Reads the header prefix from a JS `Uint8Array` by doubling the read window
+/// until `Core::parse_header` succeeds, avoiding copying the float payload.
+fn read_header(
+    bytes: &Uint8Array,
+    total_len: usize,
+) -> Result<(usize, usize, Vec<String>, usize), JsValue> {
+    let mut prefix_len = total_len.min(STREAM_CHUNK_BYTES);
+    let mut header_buf = vec![0_u8; prefix_len];
+    let mut copied = 0_usize;
+    loop {
+        if prefix_len > copied {
+            let start_u32 = u32::try_from(copied)
+                .map_err(|_| JsValue::from_str("vector header offset overflow"))?;
+            let end_u32 = u32::try_from(prefix_len)
+                .map_err(|_| JsValue::from_str("vector header length overflow"))?;
+            bytes
+                .subarray(start_u32, end_u32)
+                .copy_to(&mut header_buf[copied..prefix_len]);
+            copied = prefix_len;
+        }
+        match Core::parse_header(&header_buf) {
+            Ok(parsed) => return Ok(parsed),
+            Err(VectorError::Malformed(msg))
+                if msg.contains("truncated") && prefix_len < total_len =>
+            {
+                prefix_len = prefix_len.saturating_mul(2).min(total_len);
+                header_buf.resize(prefix_len, 0);
+            }
+            Err(error) => return Err(js_error(&error)),
+        }
+    }
+}
+
 /// Rebuild an index from `VectorIndex.toBytes()` output.
+///
+/// Streams float payloads in 64 KiB chunks from the JS `Uint8Array`,
+/// avoiding a full duplicate byte buffer in WASM linear memory.
 ///
 /// # Errors
 ///
 /// Fails when the bytes are truncated, have trailing data, or repeat an id.
 #[wasm_bindgen(js_name = vectorIndexFromBytes)]
-pub fn vector_index_from_bytes(bytes: Vec<u8>) -> Result<VectorIndex, JsValue> {
-    Core::from_bytes(&bytes)
+pub fn vector_index_from_bytes(bytes: Uint8Array) -> Result<VectorIndex, JsValue> {
+    let total_len = usize::try_from(bytes.length())
+        .map_err(|_| JsValue::from_str("vector index length overflow"))?;
+    let (dimensions, count, ids, header_len) = read_header(&bytes, total_len)?;
+
+    let expected_floats = count
+        .checked_mul(dimensions)
+        .ok_or_else(|| js_error(&VectorError::Malformed("size overflow")))?;
+    let expected_data_bytes = expected_floats
+        .checked_mul(4)
+        .ok_or_else(|| js_error(&VectorError::Malformed("size overflow")))?;
+    let expected_total = header_len
+        .checked_add(expected_data_bytes)
+        .ok_or_else(|| js_error(&VectorError::Malformed("size overflow")))?;
+
+    if total_len < expected_total {
+        return Err(js_error(&VectorError::Malformed("truncated vector data")));
+    }
+    if total_len > expected_total {
+        return Err(js_error(&VectorError::Malformed("trailing bytes")));
+    }
+
+    let mut data = Vec::with_capacity(expected_floats);
+    let mut buf = vec![0_u8; STREAM_CHUNK_BYTES];
+    let mut offset = header_len;
+    while offset < expected_total {
+        let chunk_bytes = (expected_total - offset).min(STREAM_CHUNK_BYTES);
+        let start_u32 =
+            u32::try_from(offset).map_err(|_| JsValue::from_str("vector data offset overflow"))?;
+        let end_u32 = u32::try_from(offset + chunk_bytes)
+            .map_err(|_| JsValue::from_str("vector data offset overflow"))?;
+        bytes
+            .subarray(start_u32, end_u32)
+            .copy_to(&mut buf[..chunk_bytes]);
+        for &raw in buf[..chunk_bytes].as_chunks::<4>().0 {
+            data.push(f32::from_le_bytes(raw));
+        }
+        offset += chunk_bytes;
+    }
+
+    Core::from_parts(dimensions, ids, data)
         .map(|inner| VectorIndex { inner })
         .map_err(|error| js_error(&error))
 }

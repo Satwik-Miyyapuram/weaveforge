@@ -13,8 +13,13 @@ import { PreviewCache, type PaperPreview } from "../application/parts-2";
 import { loadFirstPageThumb, saveFirstPageThumb } from "../infrastructure/first-page-thumbs";
 
 /** Previews already made, by paper id — a page drawn once is not drawn again. */
-const made = new PreviewCache(48, (url) => URL.revokeObjectURL(url));
+const made = new PreviewCache(20, (url) => URL.revokeObjectURL(url));
 registerSessionReset(() => made.clear());
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") made.clear();
+  });
+}
 
 /**
  * The paper's preview, from what is on this device only: opening a paper's

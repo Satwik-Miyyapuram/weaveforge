@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Bound;
+use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
 
@@ -58,13 +59,44 @@ pub struct Ranked {
 
 #[derive(Clone, Copy)]
 struct Posting {
-    doc: usize,
-    field: usize,
-    tf: u32,
+    doc: u32,
+    /// Low 3 bits = field index (`FIELD_COUNT == 6 < 8`), high 29 bits = term frequency.
+    field_tf: u32,
+}
+
+impl Posting {
+    const FIELD_MASK: u32 = 0b111;
+    const MAX_TF: u32 = 0x1FFF_FFFF;
+
+    #[inline]
+    fn new(doc: usize, field: usize, tf: u32) -> Self {
+        let doc = u32::try_from(doc).unwrap_or(u32::MAX);
+        let field = u32::try_from(field).unwrap_or(0) & Self::FIELD_MASK;
+        let tf = tf.min(Self::MAX_TF);
+        Self {
+            doc,
+            field_tf: (tf << 3) | field,
+        }
+    }
+
+    #[inline]
+    fn doc(self) -> usize {
+        self.doc as usize
+    }
+
+    #[inline]
+    fn field(self) -> usize {
+        (self.field_tf & Self::FIELD_MASK) as usize
+    }
+
+    #[inline]
+    fn tf(self) -> u32 {
+        self.field_tf >> 3
+    }
 }
 
 struct TermSlot {
-    name: String,
+    name: Arc<str>,
     postings: Vec<Posting>,
 }
 
@@ -92,7 +124,7 @@ struct Scoring {
 /// through free lists, so churn does not grow them.
 #[derive(Default)]
 pub struct Bm25Index {
-    vocab: BTreeMap<String, usize>,
+    vocab: BTreeMap<Arc<str>, usize>,
     terms: Vec<TermSlot>,
     free_terms: Vec<usize>,
     docs: Vec<Option<DocEntry>>,
@@ -152,7 +184,7 @@ impl Bm25Index {
             lengths[field] = counts.len() + usize::from(has_empty);
             for (term, tf) in counts {
                 let slot = self.term_slot(term);
-                self.terms[slot].postings.push(Posting { doc, field, tf });
+                self.terms[slot].postings.push(Posting::new(doc, field, tf));
                 let _ = doc_terms.insert(slot);
             }
             self.length_sums[field] += lengths[field];
@@ -178,10 +210,10 @@ impl Bm25Index {
         }
         for slot in entry.terms {
             let term = &mut self.terms[slot];
-            term.postings.retain(|posting| posting.doc != doc);
+            term.postings.retain(|posting| posting.doc() != doc);
             if term.postings.is_empty() {
-                let name = std::mem::take(&mut term.name);
-                let _ = self.vocab.remove(&name);
+                let _ = self.vocab.remove(term.name.as_ref());
+                term.name = Arc::from("");
                 self.free_terms.push(slot);
             }
         }
@@ -221,8 +253,9 @@ impl Bm25Index {
         if let Some(&slot) = self.vocab.get(term) {
             return slot;
         }
+        let shared: Arc<str> = Arc::from(term);
         let fresh = TermSlot {
-            name: term.to_owned(),
+            name: Arc::clone(&shared),
             postings: Vec::new(),
         };
         let slot = if let Some(slot) = self.free_terms.pop() {
@@ -232,7 +265,7 @@ impl Bm25Index {
             self.terms.push(fresh);
             self.terms.len() - 1
         };
-        let _ = self.vocab.insert(term.to_owned(), slot);
+        let _ = self.vocab.insert(shared, slot);
         slot
     }
 
@@ -308,7 +341,7 @@ impl Bm25Index {
         let total = self.len() as f64;
         let mut matching = [0_u32; FIELD_COUNT];
         for posting in &term.postings {
-            matching[posting.field] += 1;
+            matching[posting.field()] += 1;
         }
         let mut idf = [0.0; FIELD_COUNT];
         let mut avg = [0.0; FIELD_COUNT];
@@ -318,22 +351,24 @@ impl Bm25Index {
             avg[field] = self.length_sums[field] as f64 / total;
         }
         for posting in &term.postings {
-            let Some(entry) = self.docs[posting.doc].as_ref() else {
+            let doc = posting.doc();
+            let field = posting.field();
+            let Some(entry) = self.docs[doc].as_ref() else {
                 continue;
             };
             let doc_boost = *scoring
                 .boosts
-                .entry(posting.doc)
+                .entry(doc)
                 .or_insert_with(|| (params.doc_boost)(&entry.id));
             if doc_boost == 0.0 || doc_boost.is_nan() {
                 continue;
             }
-            let length = entry.lengths[posting.field] as f64;
-            let tf = f64::from(posting.tf);
-            let raw = idf[posting.field]
-                * (D + tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * length / avg[posting.field])));
-            let field_boost = field_boost(params.boosts, posting.field);
-            let hit = scoring.hits.entry(posting.doc).or_default();
+            let length = entry.lengths[field] as f64;
+            let tf = f64::from(posting.tf());
+            let raw = idf[field]
+                * (D + tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * length / avg[field])));
+            let field_boost = field_boost(params.boosts, field);
+            let hit = scoring.hits.entry(doc).or_default();
             hit.score += weight * field_boost * doc_boost * raw;
             push_unique(&mut hit.terms, &term.name);
             push_unique(&mut hit.query_terms, query);
