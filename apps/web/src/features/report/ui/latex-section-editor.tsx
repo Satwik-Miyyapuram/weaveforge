@@ -5,7 +5,6 @@ import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, placeholder as cmPlaceholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { languages } from "@codemirror/language-data";
 import { createCodeMirrorThemeForSite } from "@/lib/theme/codemirror-theme";
 import { delimitedToLatexTable, looksLikeTabularPaste } from "@/components/markdown/csv-table-convert";
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
@@ -149,15 +148,16 @@ export function LatexSectionEditor({
       return current;
     };
 
-    // Load sTeX / LaTeX syntax highlighting asynchronously
-    const texLang = languages.find((l) => l.name.toLowerCase() === "stex" || l.alias.includes("latex"));
-    if (texLang) {
-      void texLang.load().then((support) => {
+    // Load sTeX / LaTeX syntax highlighting asynchronously (dynamic language-data import).
+    void import("@codemirror/language-data").then(({ languages }) => {
+      const texLang = languages.find((l) => l.name.toLowerCase() === "stex" || l.alias.includes("latex"));
+      if (!texLang || viewRef.current !== view) return;
+      return texLang.load().then((support) => {
         if (viewRef.current === view) {
           view.dispatch({ effects: langCompartment.reconfigure(support) });
         }
       });
-    }
+    });
 
     if (handleRef) {
       const handle: LatexSectionEditorHandle = {

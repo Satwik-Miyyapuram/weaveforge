@@ -78,12 +78,8 @@ export class WorkspaceSearch {
   private graph: WikiGraph | null = null;
   /** Link density of `graph`, for `graphStats`. */
   private density: GraphDensity | null = null;
-  /**
-   * The extracted PDF texts, for re-projecting the semantic corpus. Held only
-   * while that arm uses them: null otherwise, and read back from storage when
-   * it next asks, so a reader who never turns it on keeps no second copy.
-   */
-  private pdfTexts: readonly PdfIndexSource[] | null = null;
+  /** Freshly extracted PDF texts indexed via `indexPdf` since the last build/detach. */
+  private livePdfTexts = new Map<string, PdfIndexSource>();
   private building: Promise<IWorkspaceSearchIndex> | null = null;
   /** The last refresh in line; the next one waits for it. */
   private refreshing: Promise<void> = Promise.resolve();
@@ -178,14 +174,14 @@ export class WorkspaceSearch {
     this.density = typedCore().graphDensity(this.graph);
 
     const pruned = await pruneMissingPaperTexts(projectId, snapshot);
-    if (this.pdfTexts) this.pdfTexts = pruned.texts;
+    this.livePdfTexts.clear();
     this.state.replacePdfPageCounts(pruned.pageCounts);
 
     // Try the cache before building anything. Its revision has to match the
     // corpus, which means projecting to compute one — cheap next to the build,
     // and the check is what stops a stale index answering with deleted rows.
     const core = await loadCore();
-    const docs = this.projectDocuments(snapshot, pruned.texts);
+    let docs: SearchDoc[] | null = this.projectDocuments(snapshot, pruned.texts);
     const revision = core.searchRevision(docs);
     // PDF pages are never refreshed this way (see Rust `search_index_state`).
     this.prints = readyCore().diffRefreshPlan(new Map(), [], docs.filter((doc) => doc.kind !== "pdf")).prints;
@@ -200,6 +196,9 @@ export class WorkspaceSearch {
     }
 
     if (supportsIndexWorker()) {
+      // Release projected docs before the worker posts back the serialized index so
+      // both large copies are not pinned in V8 heap simultaneously; rebuild only on fallback.
+      docs = null;
       try {
         return await this.buildViaWorker(snapshot, projectId);
       } catch (error) {
@@ -211,6 +210,7 @@ export class WorkspaceSearch {
       }
     }
 
+    docs ??= this.projectDocuments(snapshot, pruned.texts);
     this.state.documentCount = docs.length;
     const index = buildSearchIndex(core, docs, revision, this.settings);
     void persistSearchIndex(projectId, () => index.serialize(), docs.length);
@@ -352,7 +352,7 @@ export class WorkspaceSearch {
    */
   setSemanticIndex(semantic: SemanticIndex | null): void {
     this.semantic = semantic;
-    if (!semantic) this.pdfTexts = null;
+    if (!semantic) this.livePdfTexts.clear();
   }
 
   get semanticReady(): boolean {
@@ -365,8 +365,13 @@ export class WorkspaceSearch {
    */
   async projectionForSemantic(): Promise<readonly SearchDoc[]> {
     const snapshot = await this.deps.snapshot();
-    this.pdfTexts ??= (await pruneMissingPaperTexts(this.deps.projectId(), snapshot)).texts;
-    return this.projectDocuments(snapshot, this.pdfTexts);
+    const { texts } = await pruneMissingPaperTexts(this.deps.projectId(), snapshot);
+    if (this.livePdfTexts.size === 0) return this.projectDocuments(snapshot, texts);
+    const merged = [
+      ...texts.filter((s) => !this.livePdfTexts.has(s.paperId)),
+      ...this.livePdfTexts.values(),
+    ];
+    return this.projectDocuments(snapshot, merged);
   }
 
   /**
@@ -555,10 +560,7 @@ export class WorkspaceSearch {
   /** Record a PDF just added to the index, and pass it to the semantic arm. */
   private commitPdf(source: PdfIndexSource, previous: number, docs: SearchDoc[]): void {
     this.state.setPdfPageCount(source.paperId, source.pages.length);
-    // Recorded as well as indexed, while the semantic arm holds texts, so that
-    // a re-projection reproduces what the index holds: without it, text indexed here would be missing from the
-    // semantic arm's corpus until the next full build read it back from storage.
-    if (this.pdfTexts) this.pdfTexts = [...this.pdfTexts.filter((s) => s.paperId !== source.paperId), source];
+    this.livePdfTexts.set(source.paperId, source);
     this.state.documentCount = this.state.documentCount - previous + docs.length;
     // The `#` keeps paper `p1` from claiming the passages of paper `p10`.
     const prefix = `${readyCore().pdfIdPrefix(source.paperId)}#`;
@@ -627,7 +629,7 @@ export class WorkspaceSearch {
     this.index?.dispose?.();
     this.index = null;
     this.builtForProject = undefined;
-    this.pdfTexts = null;
+    this.livePdfTexts.clear();
     this.graph = null;
     this.density = null;
     this.prints = new Map();

@@ -46,6 +46,8 @@ export function FigureSnipOverlay({
     };
   }, []);
 
+  const activeRef = useRef(active);
+  activeRef.current = active;
   useEffect(() => {
     const url = capture?.previewUrl;
     return () => {
@@ -131,7 +133,7 @@ export function FigureSnipOverlay({
       out.toBlob((blob) => {
         out.width = 0;
         out.height = 0;
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !activeRef.current) return;
         if (!blob) {
           showToast("Could not encode snipped figure.");
           return;

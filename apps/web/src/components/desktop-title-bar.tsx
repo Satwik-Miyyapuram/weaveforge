@@ -143,11 +143,21 @@ export function DesktopTitleBar() {
       const ink = toHex(style.color || getComputedStyle(document.body).color);
       if (background && ink) bridge.setTitleBarColors?.({ background, ink });
     };
-    const later = () => requestAnimationFrame(tint);
+    let rafId = 0;
+    const later = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        tint();
+      });
+    };
     later();
     window.addEventListener(THEME_CHANGE_EVENT, later);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, later);
-  }, [groups, pathname]);
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, later);
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
+  }, [groups]);
 
   const run = useCallback(
     (item: DesktopMenuItem) => {

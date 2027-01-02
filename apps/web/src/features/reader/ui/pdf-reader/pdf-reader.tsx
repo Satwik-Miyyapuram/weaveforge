@@ -1161,6 +1161,36 @@ export function PdfReader({
     () => pdfPenPages(visibleRatios, viewport.page, numPages),
     [visibleRatios, viewport.page, numPages],
   );
+  // Mount at most ONE <PdfInkPen> worker (9.2 MB WASM + OffscreenCanvas) on demand
+  // when the pointer enters or presses a page, and release it after 20 s idle or hide.
+  const [activePenPage, setActivePenPage] = useState<number | null>(null);
+  const penIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabShown = usePaneTabShown();
+  const released = !(screenActive && tabShown);
+  const penToolActive = pdfPenMounts(canCreate, Boolean(pageSize), createTool);
+  const touchPenPage = useCallback((pageNum: number) => {
+    setActivePenPage((prev) => (prev === pageNum ? prev : pageNum));
+    if (penIdleRef.current) clearTimeout(penIdleRef.current);
+    penIdleRef.current = setTimeout(() => {
+      penIdleRef.current = null;
+      setActivePenPage(null);
+    }, 20_000);
+  }, []);
+  useEffect(() => {
+    if (!penToolActive || released) {
+      if (penIdleRef.current) {
+        clearTimeout(penIdleRef.current);
+        penIdleRef.current = null;
+      }
+      setActivePenPage(null);
+    }
+    return () => {
+      if (penIdleRef.current) {
+        clearTimeout(penIdleRef.current);
+        penIdleRef.current = null;
+      }
+    };
+  }, [penToolActive, released]);
   // The pages the tracker set, not yet rendered: they follow the scroll, so the
   // page effect must not scroll to them.
   const trackedPages = useRef<number[]>([]);
@@ -1190,8 +1220,6 @@ export function PdfReader({
     [viewport],
   );
 
-  const tabShown = usePaneTabShown();
-  const released = !(screenActive && tabShown);
   usePdfPageWindow({
     rootRef: containerRef,
     pdf,
@@ -1900,8 +1928,12 @@ export function PdfReader({
               // eraser's ring for the tip that rubs out. Set here rather than in
               // CSS because the page's class list cannot carry a data URL.
               style={canCreate && pageCursor ? { cursor: pageCursor } : undefined}
+              onPointerEnter={(e) => {
+                if (penToolActive && e.pointerType !== "touch") touchPenPage(n);
+              }}
               // Two fingers first (a pinch must not also draw), then a placed picture (a mouse drags it).
               onPointerDown={(e) => {
+                if (penToolActive && e.pointerType !== "touch") touchPenPage(n);
                 if (gestures.begin(e)) return;
                 if (pictures.pointerDown(n, e)) return;
                 // A tap on a text box selects it; it does not start another box.
@@ -2010,9 +2042,10 @@ export function PdfReader({
                   />
                 )}
               </div>
-              {/* The notes' pen, over the row (page and margin strip), on the
-                  pages on screen only: each one is a worker and a canvas context. */}
-              {pageSize && screenActive && tabShown && pdfPenMounts(canCreate, true, createTool) && penPages.has(n) && (
+              {/* The notes' pen, over the row (page and margin strip), mounted lazily on
+                  the single active hovered/drawn page so opening a PDF never spawns 3-5
+                  simultaneous WASM ink workers. */}
+              {pageSize && screenActive && tabShown && penToolActive && activePenPage === n && penPages.has(n) && (
                 <PdfInkPen
                   pageNumber={n}
                   scale={scale}

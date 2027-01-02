@@ -171,7 +171,15 @@ export function DashboardGrid({
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || !screenActive) return;
-    const ro = new ResizeObserver(() => measureGridWidth());
+    const ro = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        const w = Math.round(entry.contentRect.width);
+        if (w > 0) setGridWidth(w);
+      } else {
+        measureGridWidth();
+      }
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [measureGridWidth, screenActive]);
@@ -203,10 +211,21 @@ export function DashboardGrid({
         prev.size === next.size && [...next].every(([id, rows]) => prev.get(id) === rows) ? prev : next,
       );
     };
+    let rafId = 0;
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        measure();
+      });
+    };
     measure();
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(scheduleMeasure);
     wrap.querySelectorAll("[data-fit-id]").forEach((fit) => ro.observe(fit));
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
   }, [editing, gridWidth, layout, breakpoint, rowHeight, gridMargin, screenActive]);
 
   const rglLayouts = useMemo<ResponsiveLayouts>(() => {

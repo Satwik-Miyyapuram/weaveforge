@@ -134,14 +134,24 @@ export class RelayYjsProvider {
     try {
       token = await this.opts.token();
     } catch {
-      token = null;
+      if (this.destroyed || this.stopped) return;
+      this.opts.onEvent?.({ type: "offline" });
+      this.scheduleRejoin();
+      return;
     }
     if (this.destroyed || this.stopped) return;
     if (!token) {
       this.opts.onEvent?.({ type: "offline" });
       return;
     }
-    const socket = this.opts.openSocket(this.url(), [SUBPROTOCOL, token]);
+    let socket: RelaySocket;
+    try {
+      socket = this.opts.openSocket(this.url(), [SUBPROTOCOL, token]);
+    } catch {
+      this.opts.onEvent?.({ type: "offline" });
+      this.scheduleRejoin();
+      return;
+    }
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {

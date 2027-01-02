@@ -127,6 +127,7 @@ export function usePdfPageWindow(opts: UsePdfPageWindowOpts): void {
 
 /** Repaints after a zoom run one at a time, so the page in view goes first. */
 function paintNearestFirst(root: HTMLElement, pages: PageExtent[], paint: (n: number) => Promise<void>): void {
+  if (pages.length === 0) return;
   const box = root.getBoundingClientRect();
   for (const n of nearestFirst(pages, (box.top + box.bottom) / 2)) void paint(n);
 }

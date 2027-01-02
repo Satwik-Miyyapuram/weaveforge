@@ -122,7 +122,38 @@ export function CitationTextLayer({
     // is seen either way. The item index is watched too: pdf.js appends the
     // spans first and the renderer numbers them once the layout is done, and
     // it is the numbering, not the append, that makes the layer decoratable.
-    const observer = new MutationObserver(decorate);
+    let scheduled = 0;
+    const touchesTextLayer = (records: MutationRecord[]): boolean => {
+      for (const record of records) {
+        const target = record.target;
+        if (target instanceof Element) {
+          if (target.classList.contains("pdf-reader-textlayer") || target.closest(".pdf-reader-textlayer")) {
+            return true;
+          }
+        }
+        for (const node of record.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.classList.contains("pdf-reader-textlayer") || Boolean(node.querySelector(".pdf-reader-textlayer")))
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const observer = new MutationObserver((records) => {
+      if (decorating || !touchesTextLayer(records)) return;
+      if (typeof requestAnimationFrame === "function") {
+        if (scheduled) return;
+        scheduled = requestAnimationFrame(() => {
+          scheduled = 0;
+          decorate();
+        });
+      } else {
+        decorate();
+      }
+    });
     observer.observe(row, {
       childList: true,
       subtree: true,
@@ -131,6 +162,7 @@ export function CitationTextLayer({
     });
     return () => {
       observer.disconnect();
+      if (scheduled && typeof cancelAnimationFrame === "function") cancelAnimationFrame(scheduled);
       window.clearTimeout(idle);
     };
   }, [host, mentions, items, textLayerOf]);
