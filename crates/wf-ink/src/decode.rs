@@ -180,19 +180,153 @@ struct Chosen {
     others: Vec<String>,
 }
 
-/// True for CamelCase technical identifiers (e.g. `ResNet`, `PyTorch`, `LaTeX`, `dSprites`)
-/// or short all-caps acronyms (2–5 uppercase ASCII letters like `VAE`, `SGD`, `GNN`, `KL`).
-fn is_technical_casing(word: &str) -> bool {
-    let letters: Vec<char> = word.chars().filter(|&c| is_letter(c)).collect();
-    if letters.len() < 2 {
+/// Splits leading and trailing non-alphanumeric punctuation around the word core.
+fn split_surrounding_punct(word: &str) -> (&str, &str, &str) {
+    let is_word = |ch: char| {
+        matches!(
+            ch.general_category_group(),
+            GeneralCategoryGroup::Letter | GeneralCategoryGroup::Number
+        )
+    };
+    let start = word.find(is_word).unwrap_or(word.len());
+    let rest = &word[start..];
+    let end = rest.rfind(is_word).map_or(0, |i| {
+        i + rest[i..].chars().next().map_or(0, char::len_utf8)
+    });
+    (&word[..start], &rest[..end], &rest[end..])
+}
+
+/// Preserves `top`'s leading/trailing non-alphanumeric punctuation when a
+/// dictionary/vocabulary alternate lacks it (e.g. `"lorown,"` -> `"brown,"`).
+fn preserve_surrounding_punct(top: &str, replacement: &str) -> String {
+    let (top_pre, _, top_suf) = split_surrounding_punct(top);
+    if top_pre.is_empty() && top_suf.is_empty() {
+        return replacement.to_owned();
+    }
+    let (rep_pre, _, rep_suf) = split_surrounding_punct(replacement);
+    let pre = if rep_pre.is_empty() { top_pre } else { "" };
+    let suf = if rep_suf.is_empty() { top_suf } else { "" };
+    if pre.is_empty() && suf.is_empty() {
+        return replacement.to_owned();
+    }
+    format!("{pre}{replacement}{suf}")
+}
+
+/// True for short alphanumeric ML/math identifiers mixing letters and digits
+/// strictly as `<letters><digits>` or `<digits><letters>` (e.g. `L2`, `F1`,
+/// `3D`, `x1`, `v2`, `p0`, `GPT4`, `ResNet50`), while returning false for
+/// embedded-digit misreads like `m0del` or `smith2O21`.
+fn is_alphanumeric_token(word: &str) -> bool {
+    let (_, core, _) = split_surrounding_punct(word);
+    if core.len() < 2 || core.len() > 16 || !core.chars().all(|c| c.is_ascii_alphanumeric()) {
         return false;
     }
+    let bytes = core.as_bytes();
+    let letters_prefix = bytes.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    if letters_prefix > 0 && letters_prefix < bytes.len() {
+        return bytes[letters_prefix..].iter().all(u8::is_ascii_digit);
+    }
+    let digits_prefix = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits_prefix > 0 && digits_prefix < bytes.len() {
+        return bytes[digits_prefix..].iter().all(u8::is_ascii_alphabetic);
+    }
+    false
+}
+
+/// Decides whether `top` should be protected as technical casing (`Some(sure)`)
+/// instead of being replaced by spellcheck (`None`).
+///
+/// Protects PascalCase (`ResNet`, `PyTorch`, `LaTeX`), deliberate prefix-lower
+/// CamelCase (`dSprites`, `iPhone`), 2–3 letter ALL-CAPS acronyms (`VAE`, `CNN`,
+/// `RNN`, `API`, `ML`), and 4–5 letter vowel-less acronyms (`LSTM`, `HTML`),
+/// while allowing spellcheck to repair accidental mixed-case misreads
+/// (`loRown` -> `brown`, `wOrld` -> `world`) and 4–5 letter ALL-CAPS typos
+/// that have an edit-distance-1 known alternate (`HELO` -> `HELLO`).
+fn technical_casing_protection(
+    top: &str,
+    eligible: &[&str],
+    is_known: &impl Fn(&str) -> Option<bool>,
+) -> Option<bool> {
+    let letters: Vec<char> = top.chars().filter(|&c| is_letter(c)).collect();
+    if letters.len() < 2 {
+        return None;
+    }
+    let top_folded = fold(top);
+    let case_match = || {
+        eligible
+            .iter()
+            .copied()
+            .any(|c| is_known(c) == Some(true) && fold(c) == top_folded)
+    };
     let has_lower = letters.iter().any(|c| c.is_lowercase());
     let has_internal_upper = letters.iter().skip(1).any(|c| c.is_uppercase());
     if has_lower && has_internal_upper {
-        return true;
+        if letters[0].is_uppercase() {
+            return Some(case_match());
+        }
+        // Lowercase start: only `xY...` (`dSprites`, `iPhone`) is plausible CamelCase;
+        // accidental mid-word capitals like `loRown` fall through to spellcheck.
+        if !letters[1].is_uppercase() {
+            return None;
+        }
+        // If there is a known all-lowercase exact-folded dictionary word (e.g. `wOrld` -> `world`),
+        // let spellcheck normalize it rather than preserving accidental casing.
+        let has_lowercase_word = eligible.iter().copied().any(|c| {
+            is_known(c) == Some(true)
+                && fold(c) == top_folded
+                && c.chars()
+                    .filter(|&ch| is_letter(ch))
+                    .all(char::is_lowercase)
+        });
+        if has_lowercase_word {
+            return None;
+        }
+        return Some(case_match());
     }
-    letters.len() <= 5 && letters.iter().all(char::is_ascii_uppercase)
+    if letters.len() <= 5 && letters.iter().all(char::is_ascii_uppercase) {
+        if letters.len() <= 3 {
+            return Some(case_match());
+        }
+        let has_vowel = letters
+            .iter()
+            .any(|c| matches!(c, 'A' | 'E' | 'I' | 'O' | 'U'));
+        if !has_vowel {
+            return Some(case_match());
+        }
+        let top_u16: Vec<u16> = top_folded.encode_utf16().collect();
+        let has_close_known = eligible.iter().copied().any(|c| {
+            if is_known(c) != Some(true) {
+                return false;
+            }
+            let cand_u16: Vec<u16> = fold(c).encode_utf16().collect();
+            distance_within(&top_u16, &cand_u16, 1)
+        });
+        if has_close_known {
+            return None;
+        }
+        return Some(case_match());
+    }
+    None
+}
+
+fn ranked_others(
+    candidates: &[&str],
+    chosen: &str,
+    min_length: usize,
+    is_known: &impl Fn(&str) -> Option<bool>,
+) -> Vec<String> {
+    let text_folded = fold(chosen);
+    let (mut others, rest): (Vec<String>, Vec<String>) = candidates
+        .iter()
+        .copied()
+        .filter(|&c| {
+            let folded = fold(c);
+            c != chosen && folded != text_folded && utf16_len(&folded) >= min_length
+        })
+        .map(str::to_owned)
+        .partition(|c| is_known(c) == Some(true));
+    others.extend(rest);
+    others
 }
 
 /// The reading to keep for one word; `None` when it has no non-blank reading.
@@ -222,10 +356,11 @@ fn choose_reading(word: &InkWordReadings, vocabulary: &HashSet<String>) -> Optio
         .filter(|c| utf16_len(&fold(c)) >= min_length && (splits_allowed || !c.contains(' ')))
         .collect();
 
-    let displaces = |c: &str| -> bool {
+    let displaces = |c: &str| {
         c == top
             || if known.is_some() {
-                is_known(top) != Some(true) || is_known(c) == Some(false)
+                is_known(top) != Some(true)
+                    || (is_known(c) == Some(false) && utf16_len(&fold(c)) >= 5)
             } else {
                 utf16_len(&fold(c)) >= 5
             }
@@ -234,45 +369,149 @@ fn choose_reading(word: &InkWordReadings, vocabulary: &HashSet<String>) -> Optio
         .iter()
         .copied()
         .find(|c| vocabulary.contains(&fold(c)) && displaces(c));
+    let is_alnum = is_alphanumeric_token(top);
     let (text, sure) = if let Some(term) = in_vocabulary {
-        (term.to_owned(), true)
-    } else if !has_letters(top) || is_known(top) != Some(false) {
+        let kept = if term == top {
+            term.to_owned()
+        } else {
+            preserve_surrounding_punct(top, term)
+        };
+        (kept, true)
+    } else if !has_letters(top) || is_known(top) != Some(false) || is_alnum {
         (top.to_owned(), true)
-    } else if is_technical_casing(top) {
-        // Keep intentional CamelCase (`ResNet`, `PyTorch`) and short ALL-CAPS acronyms
-        // (`VAE`, `SGD`, `GNN`) intact instead of letting spellcheck overwrite them with
-        // an unrelated dictionary word (`Reset`, `VIE`, `SAD`) or flattening their case.
-        let top_folded = fold(top);
-        let case_match = eligible
-            .iter()
-            .copied()
-            .any(|c| is_known(c) == Some(true) && fold(c) == top_folded);
-        (top.to_owned(), case_match)
+    } else if let Some(case_sure) = technical_casing_protection(top, &eligible, &is_known) {
+        (top.to_owned(), case_sure)
+    } else if let Some(word) = eligible.iter().copied().find(|c| is_known(c) == Some(true)) {
+        (preserve_surrounding_punct(top, &unjoined(word, top)), true)
     } else {
-        match eligible.iter().copied().find(|c| is_known(c) == Some(true)) {
-            Some(word) => (unjoined(word, top), true),
-            None => (top.to_owned(), false),
-        }
+        (top.to_owned(), false)
     };
-    let text_folded = fold(&text);
-    // Readings the dictionary knows first, otherwise in the engine's order.
-    let (mut others, rest): (Vec<String>, Vec<String>) = candidates
-        .iter()
-        .copied()
-        .filter(|&c| {
-            let folded = fold(c);
-            c != text && folded != text_folded && utf16_len(&folded) >= min_length
-        })
-        .map(str::to_owned)
-        .partition(|c| is_known(c) == Some(true));
-    others.extend(rest);
-    let doubted = has_letters(top) && is_known(top) == Some(false);
+    let others = ranked_others(&candidates, &text, min_length, &is_known);
+    let doubted = has_letters(top) && is_known(top) == Some(false) && !is_alnum;
     Some(Chosen {
         text,
         sure,
         doubted,
         others,
     })
+}
+
+fn is_closing_punct(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .chars()
+            .all(|c| matches!(c, ',' | '.' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '%'))
+}
+
+fn is_apostrophe(token: &str) -> bool {
+    token == "'" || token == "\u{2019}"
+}
+
+fn is_contraction_tail(token: &str) -> bool {
+    let Some(rest) = token
+        .strip_prefix('\'')
+        .or_else(|| token.strip_prefix('\u{2019}'))
+    else {
+        return false;
+    };
+    !rest.is_empty() && rest.chars().all(is_letter)
+}
+
+fn is_math_func_name(token: &str) -> bool {
+    matches!(
+        token.to_ascii_lowercase().as_str(),
+        "sin" | "cos" | "tan" | "log" | "ln" | "exp" | "sqrt" | "min" | "max" | "argmax" | "argmin"
+    )
+}
+
+fn glued_in_engine(engine_lower: Option<&str>, prev: &str, next: &str) -> bool {
+    let Some(eng) = engine_lower else {
+        return false;
+    };
+    let pair = format!("{}{}", prev.to_lowercase(), next.to_lowercase());
+    eng.contains(&pair)
+}
+
+fn should_omit_space(
+    out: &str,
+    index: usize,
+    prev: &str,
+    next: &str,
+    engine_lower: Option<&str>,
+) -> bool {
+    let prev_last = prev.chars().last();
+    let next_first = next.chars().next();
+    if is_closing_punct(next) {
+        return true;
+    }
+    if matches!(prev_last, Some('(' | '[' | '{')) {
+        return true;
+    }
+    if prev_last == Some('.') {
+        let before_dot = out.strip_suffix('.').and_then(|s| s.chars().last());
+        if before_dot.is_some_and(|c| c.is_ascii_digit())
+            && next_first.is_some_and(|c| c.is_ascii_digit())
+        {
+            return true;
+        }
+        if glued_in_engine(engine_lower, prev, next) {
+            return true;
+        }
+    }
+    if matches!(next, "-" | "/")
+        && prev_last.is_some_and(|c| is_letter(c) || c.is_ascii_digit())
+        && glued_in_engine(engine_lower, prev, next)
+    {
+        return true;
+    }
+    if matches!(prev, "-" | "/") {
+        let is_leading_bullet = index == 1 && prev == "-";
+        let had_space_before = out.ends_with(&format!(" {prev}"));
+        if is_leading_bullet {
+            if next_first.is_some_and(|c| c.is_ascii_digit())
+                && glued_in_engine(engine_lower, prev, next)
+            {
+                return true;
+            }
+        } else if !had_space_before
+            && next_first.is_some_and(|c| is_letter(c) || c.is_ascii_digit())
+            && glued_in_engine(engine_lower, prev, next)
+        {
+            return true;
+        }
+    }
+    if (is_apostrophe(next) || is_contraction_tail(next)) && prev_last.is_some_and(is_letter) {
+        return true;
+    }
+    if is_apostrophe(prev)
+        && !out.ends_with(&format!(" {prev}"))
+        && next_first.is_some_and(is_letter)
+    {
+        return true;
+    }
+    if next_first == Some('(')
+        && prev_last.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        && (glued_in_engine(engine_lower, prev, "(")
+            || (engine_lower.is_none() && is_math_func_name(prev)))
+    {
+        return true;
+    }
+    false
+}
+
+/// Joins word tokens into a line without inserting spurious spaces around
+/// punctuation, brackets, decimals, contractions, hyphens, and function calls.
+fn join_tokens(tokens: &[&str], engine_text: Option<&str>) -> String {
+    let engine_lower = engine_text.map(str::to_lowercase);
+    let engine_ref = engine_lower.as_deref();
+    let mut out = String::new();
+    for (index, &token) in tokens.iter().enumerate() {
+        if index > 0 && !should_omit_space(&out, index, tokens[index - 1], token, engine_ref) {
+            out.push(' ');
+        }
+        out.push_str(token);
+    }
+    out
 }
 
 fn offer(alternatives: &mut Vec<String>, text: &str, line: String) {
@@ -304,11 +543,8 @@ pub fn decode_ink_words(
     }
 
     let (chosen, join_offers) = apply_joins(&read, &known);
-    let text = chosen
-        .iter()
-        .map(|c| c.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ");
+    let tokens: Vec<&str> = chosen.iter().map(|c| c.text.as_str()).collect();
+    let text = join_tokens(&tokens, engine_text);
     let unsure = chosen.iter().filter(|c| !c.sure).count();
     let conf = if unsure == 0 {
         INK_ENGINE_MAX_CONFIDENCE
@@ -379,7 +615,7 @@ fn line_alternatives(
         offer(&mut alternatives, text, js_trim(engine).to_owned());
     }
     for (at, join) in join_offers {
-        let line = chosen
+        let tokens: Vec<&str> = chosen
             .iter()
             .enumerate()
             .filter_map(|(i, w)| match i {
@@ -387,9 +623,8 @@ fn line_alternatives(
                 i if i == at + 1 => None,
                 _ => Some(w.text.as_str()),
             })
-            .collect::<Vec<_>>()
-            .join(" ");
-        offer(&mut alternatives, text, line);
+            .collect();
+        offer(&mut alternatives, text, join_tokens(&tokens, engine_text));
     }
     // Doubtful words first, then left to right: the swap most likely to be the fix.
     let order: Vec<usize> = (0..chosen.len())
@@ -404,7 +639,7 @@ fn line_alternatives(
             let Some(other) = chosen[index].others.get(round) else {
                 continue;
             };
-            let line = chosen
+            let tokens: Vec<&str> = chosen
                 .iter()
                 .enumerate()
                 .map(|(i, w)| {
@@ -414,9 +649,8 @@ fn line_alternatives(
                         w.text.as_str()
                     }
                 })
-                .collect::<Vec<_>>()
-                .join(" ");
-            offer(&mut alternatives, text, line);
+                .collect();
+            offer(&mut alternatives, text, join_tokens(&tokens, engine_text));
             if alternatives.len() >= MAX_LINE_ALTERNATIVES {
                 break;
             }
@@ -460,178 +694,5 @@ pub fn helper_line(line: &HelperLine, vocabulary: &[String]) -> RecognisedLine {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn engine_confidence_is_capped_below_certainty() {
-        assert_eq!(capped_engine_confidence(0.99), INK_ENGINE_MAX_CONFIDENCE);
-        assert_eq!(capped_engine_confidence(0.4), 0.4);
-    }
-
-    fn word(candidates: &[&str], known: Option<&[bool]>, join: Option<&str>) -> InkWordReadings {
-        InkWordReadings {
-            candidates: candidates.iter().map(|s| (*s).to_owned()).collect(),
-            known: known.map(<[bool]>::to_vec),
-            join: join.map(str::to_owned),
-        }
-    }
-
-    #[test]
-    fn prefers_a_dictionary_word_over_the_engines_non_word() {
-        let line = decode_ink_words(
-            &[word(&["lorown", "brown"], Some(&[false, true]), None)],
-            &[],
-            Some("lorown"),
-        );
-        assert_eq!(line.text, "brown");
-        assert_eq!(line.conf, INK_ENGINE_MAX_CONFIDENCE);
-        assert_eq!(line.alternatives, Some(vec!["lorown".to_owned()]));
-    }
-
-    #[test]
-    fn a_vocabulary_term_beats_a_non_word() {
-        let line = decode_ink_words(
-            &[word(&["softrnax", "softmax"], Some(&[false, false]), None)],
-            &["Softmax attention".to_owned()],
-            None,
-        );
-        assert_eq!(line.text, "softmax");
-    }
-
-    #[test]
-    fn an_unsure_word_puts_the_line_under_the_threshold() {
-        let line = decode_ink_words(
-            &[
-                word(&["the"], Some(&[true]), None),
-                word(&["qzx"], Some(&[false]), None),
-            ],
-            &[],
-            None,
-        );
-        assert!(line.conf < INK_UNSURE_CONFIDENCE);
-    }
-
-    #[test]
-    fn a_doubtful_half_takes_the_join() {
-        let line = decode_ink_words(
-            &[
-                word(&["dr"], Some(&[false]), Some("draft")),
-                word(&["aft"], Some(&[true]), None),
-            ],
-            &[],
-            None,
-        );
-        assert_eq!(line.text, "draft");
-        assert_eq!(line.alternatives, Some(vec!["dr aft".to_owned()]));
-    }
-
-    #[test]
-    fn no_readings_falls_back_to_the_engine_text() {
-        let line = decode_ink_words(&[word(&[" "], None, None)], &[], Some("  hi "));
-        assert_eq!(line.text, "hi");
-        assert_eq!(line.conf, 0.0);
-        assert_eq!(line.alternatives, None);
-    }
-
-    #[test]
-    fn edit_distance_stops_past_the_limit() {
-        let a: Vec<u16> = "ablation".encode_utf16().collect();
-        let b: Vec<u16> = "alolation".encode_utf16().collect();
-        assert!(distance_within(&a, &b, 2));
-        assert!(!distance_within(&a, &b, 1));
-    }
-
-    // it: "a helper line with per-word readings is decoded, not scored by its confidence"
-    #[test]
-    fn a_helper_line_with_words_is_decoded() {
-        let line = helper_line(
-            &HelperLine {
-                text: "lorown".to_owned(),
-                confidence: 1.0,
-                words: Some(vec![word(&["lorown", "brown"], Some(&[false, true]), None)]),
-                alternatives: None,
-            },
-            &[],
-        );
-        assert_eq!(line.text, "brown");
-        assert_eq!(line.conf, INK_ENGINE_MAX_CONFIDENCE);
-        assert_eq!(line.alternatives, Some(vec!["lorown".to_owned()]));
-    }
-
-    // it: "a helper line without words keeps its text and caps its confidence under certainty"
-    #[test]
-    fn a_helper_line_without_words_is_capped_and_keeps_its_text() {
-        let line = helper_line(
-            &HelperLine {
-                text: "hello".to_owned(),
-                confidence: 1.0,
-                words: None,
-                alternatives: None,
-            },
-            &[],
-        );
-        assert_eq!(line.text, "hello");
-        assert_eq!(line.conf, INK_ENGINE_MAX_CONFIDENCE);
-        assert_eq!(line.alternatives, None);
-    }
-
-    // it: "an empty word list counts as no words, and empty alternatives are dropped"
-    #[test]
-    fn empty_words_fall_back_and_empty_alternatives_are_omitted() {
-        let line = helper_line(
-            &HelperLine {
-                text: "hi".to_owned(),
-                confidence: 0.5,
-                words: Some(Vec::new()),
-                alternatives: Some(Vec::new()),
-            },
-            &[],
-        );
-        assert_eq!(line.text, "hi");
-        assert!(line.conf < 1.0);
-        assert_eq!(line.alternatives, None);
-
-        let kept = helper_line(
-            &HelperLine {
-                text: "hi".to_owned(),
-                confidence: 0.5,
-                words: None,
-                alternatives: Some(vec!["ho".to_owned()]),
-            },
-            &[],
-        );
-        assert_eq!(kept.alternatives, Some(vec!["ho".to_owned()]));
-    }
-
-    #[test]
-    fn preserves_camelcase_and_short_acronyms_over_unrelated_spellcheck_alternates() {
-        let camel = decode_ink_words(
-            &[word(
-                &["ResNet", "Resnet", "Reset"],
-                Some(&[false, true, true]),
-                None,
-            )],
-            &[],
-            Some("ResNet"),
-        );
-        assert_eq!(camel.text, "ResNet");
-        assert_eq!(camel.conf, INK_ENGINE_MAX_CONFIDENCE);
-
-        let acronym = decode_ink_words(
-            &[word(
-                &["VAE", "ARE", "VIE"],
-                Some(&[false, true, true]),
-                None,
-            )],
-            &[],
-            Some("VAE"),
-        );
-        assert_eq!(acronym.text, "VAE");
-        assert!(acronym.conf < INK_UNSURE_CONFIDENCE);
-        assert_eq!(
-            acronym.alternatives,
-            Some(vec!["ARE".to_owned(), "VIE".to_owned()])
-        );
-    }
-}
+#[path = "decode_tests.rs"]
+mod tests;

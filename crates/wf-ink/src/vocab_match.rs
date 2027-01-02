@@ -49,6 +49,14 @@ pub const INK_SYMBOL_MAP: &[(&str, &str)] = &[
 pub const VOCAB_WORD_DISTANCE: usize = 2;
 /// How far the whole span may be, as a share of the entry's length.
 pub const VOCAB_SPAN_RATIO: f64 = 0.25;
+/// Minimum folded length for a single-word fuzzy (distance >= 1) plain-text
+/// rewrite, so short 4–5 letter words ("less", "note", "form", "later", "brain")
+/// are not corrupted by unrelated vocabulary entries ("loss", "node", "norm",
+/// "layer", "train").
+const SINGLE_WORD_FUZZY_MIN_LEN: usize = 6;
+
+/// Arrows rewritten at the start of a line when followed by whitespace.
+const LEADING_ARROW_MAP: &[(&str, &str)] = &[("-> ", "→ "), ("<- ", "← "), ("=> ", "⇒ ")];
 
 /// Damerau–Levenshtein over pre-encoded UTF-16 slices using reusable row buffers.
 fn damerau_levenshtein_u16(
@@ -169,6 +177,7 @@ pub fn span_distance(words: &[&str], entry_words: &[&str]) -> Option<usize> {
 fn prepped_span_distance(
     words_u16: &[Vec<u16>],
     entry: &PreppedEntry<'_>,
+    in_wikilink: bool,
     scratch: &mut DlScratch,
 ) -> Option<usize> {
     if words_u16.len() != entry.words_u16.len() || words_u16.is_empty() {
@@ -191,6 +200,14 @@ fn prepped_span_distance(
         }
         total += distance;
     }
+    if !in_wikilink
+        && words_u16.len() == 1
+        && total > 0
+        && (entry.total_u16_len < SINGLE_WORD_FUZZY_MIN_LEN
+            || words_u16[0].len() < SINGLE_WORD_FUZZY_MIN_LEN)
+    {
+        return None;
+    }
     let allowed = (entry.total_u16_len as f64 * VOCAB_SPAN_RATIO).floor() as usize;
     (total <= allowed).then_some(total)
 }
@@ -199,6 +216,7 @@ fn prepped_span_distance(
 fn match_span(
     span: &str,
     by_len: &HashMap<usize, Vec<PreppedEntry<'_>>>,
+    in_wikilink: bool,
     scratch: &mut DlScratch,
     matches: &mut Vec<VocabMatch>,
 ) -> String {
@@ -216,7 +234,7 @@ fn match_span(
     let trimmed = words.join(" ");
     let mut best: Option<(&PreppedEntry<'_>, usize)> = None;
     for entry in candidates {
-        let Some(distance) = prepped_span_distance(&words_u16, entry, scratch) else {
+        let Some(distance) = prepped_span_distance(&words_u16, entry, in_wikilink, scratch) else {
             continue;
         };
         if best.is_none_or(|(_, current)| distance < current) {
@@ -310,7 +328,7 @@ fn match_words(
                 continue;
             }
             let before = matches.len();
-            let replaced = match_span(&window.join(" "), by_len, scratch, matches);
+            let replaced = match_span(&window.join(" "), by_len, false, scratch, matches);
             if matches.len() > before {
                 let (leading, _) = surrounding_punctuation(window[0]);
                 let (_, trailing) = surrounding_punctuation(window[length - 1]);
@@ -369,6 +387,7 @@ pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
         let fixed = match_span(
             target.trim_matches(is_js_whitespace),
             &by_len,
+            true,
             &mut scratch,
             &mut matches,
         );
@@ -412,6 +431,14 @@ pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
 
     for (from, to) in INK_SYMBOL_MAP {
         rebuilt = rebuilt.replace(&format!(" {from} "), &format!(" {to} "));
+    }
+    let trimmed_start = rebuilt.trim_start_matches(is_js_whitespace);
+    let indent_len = rebuilt.len() - trimmed_start.len();
+    for (from, to) in LEADING_ARROW_MAP {
+        if let Some(rest) = trimmed_start.strip_prefix(from) {
+            rebuilt = format!("{}{to}{rest}", &rebuilt[..indent_len]);
+            break;
+        }
     }
     VocabMatchResult {
         text: rebuilt,
@@ -509,5 +536,35 @@ mod tests {
     fn an_unclosed_wikilink_is_plain_text() {
         let result = match_vocabulary("[[Graph-prior modlue", &vocab(&["Graph-prior module"]));
         assert_eq!(result.text, "[[Graph-prior modlue");
+    }
+
+    #[test]
+    fn short_single_word_fuzzy_matches_do_not_corrupt_common_english_words() {
+        let result = match_vocabulary(
+            "less mode note form later brain",
+            &vocab(&["loss", "node", "norm", "layer", "train"]),
+        );
+        assert_eq!(result.text, "less mode note form later brain");
+        assert!(result.matches.is_empty());
+
+        // Inside explicit [[wikilinks]], short 4–5 letter near-misses still resolve.
+        let link = match_vocabulary("see [[nlde]] and [[los]]", &vocab(&["node", "loss"]));
+        assert_eq!(link.text, "see [[node]] and [[loss]]");
+    }
+
+    #[test]
+    fn line_start_arrows_are_rewritten() {
+        assert_eq!(
+            match_vocabulary("-> check ablation", &[]).text,
+            "→ check ablation"
+        );
+        assert_eq!(match_vocabulary("<- previous", &[]).text, "← previous");
+        assert_eq!(match_vocabulary("=> converged", &[]).text, "⇒ converged");
+        assert_eq!(
+            match_vocabulary("  -> indented item", &[]).text,
+            "  → indented item"
+        );
+        // Glued arrow at line start without space stays untouched.
+        assert_eq!(match_vocabulary("->glued", &[]).text, "->glued");
     }
 }

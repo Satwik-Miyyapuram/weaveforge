@@ -142,8 +142,8 @@ struct BoxStroke {
 struct Draft {
     /// Body strokes that define the line's baseline and height statistics.
     body: Vec<BoxStroke>,
-    /// All strokes (body + attached diacritics/punctuation) in the line.
-    all: Vec<BoxStroke>,
+    /// Attached diacritics, crossbars, and inline punctuation strokes.
+    marks: Vec<BoxStroke>,
     x_min: f64,
     x_max: f64,
     y_min: f64,
@@ -156,7 +156,7 @@ impl Draft {
     fn from_body(s: BoxStroke) -> Self {
         Self {
             body: vec![s],
-            all: vec![s],
+            marks: Vec::new(),
             x_min: s.x_min,
             x_max: s.x_max,
             y_min: s.y_min,
@@ -167,7 +167,6 @@ impl Draft {
 
     fn push_body(&mut self, s: BoxStroke) {
         self.body.push(s);
-        self.all.push(s);
         self.x_min = js_math::min(self.x_min, s.x_min);
         self.x_max = js_math::max(self.x_max, s.x_max);
         self.y_min = js_math::min(self.y_min, s.y_min);
@@ -176,7 +175,7 @@ impl Draft {
     }
 
     fn push_mark(&mut self, s: BoxStroke) {
-        self.all.push(s);
+        self.marks.push(s);
         self.x_min = js_math::min(self.x_min, s.x_min);
         self.x_max = js_math::max(self.x_max, s.x_max);
         self.y_min = js_math::min(self.y_min, s.y_min);
@@ -186,6 +185,9 @@ impl Draft {
     fn merge_from(&mut self, other: Self) {
         for s in other.body {
             self.push_body(s);
+        }
+        for s in other.marks {
+            self.push_mark(s);
         }
     }
 
@@ -289,16 +291,10 @@ impl Draft {
                 .total_cmp(&b.x_mid)
                 .then(a.order_pos.cmp(&b.order_pos))
         });
-        if self.all.len() == bodies.len() {
+        if self.marks.is_empty() {
             return bodies.iter().map(|s| s.index).collect();
         }
-        let body_positions: Vec<usize> = bodies.iter().map(|s| s.order_pos).collect();
-        let mut marks: Vec<BoxStroke> = self
-            .all
-            .iter()
-            .copied()
-            .filter(|s| !body_positions.contains(&s.order_pos))
-            .collect();
+        let mut marks = self.marks.clone();
         marks.sort_by(|a, b| {
             a.x_mid
                 .total_cmp(&b.x_mid)
@@ -307,13 +303,22 @@ impl Draft {
 
         let mut before_first: Vec<usize> = Vec::new();
         let mut after_body: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+        let line_h = js_math::max(median_of_sorted(&self.heights), 1.0);
         for m in marks {
+            let m_w = m.x_max - m.x_min;
+            // Small horizontal pad for narrow dot marks (i-dots / j-dots over thin vertical
+            // stems) without pulling standalone operators (`=`, `-`) onto neighbouring letters.
+            let pad = if m_w <= 0.25 * line_h {
+                0.15 * line_h
+            } else {
+                0.0
+            };
             let mut best_overlap: Option<(usize, f64)> = None;
             for (bi, b) in bodies.iter().enumerate() {
-                if m.x_mid >= b.x_min && m.x_mid <= b.x_max {
-                    // Mark sits horizontally over `b` (e.g. `i`-dot, `t`-bar, `+` bar):
-                    // attach to the body stroke whose center is closest (avoiding wide
-                    // enclosing boxes/circles).
+                if m.x_max >= b.x_min - pad && m.x_min <= b.x_max + pad {
+                    // Mark overlaps `b` horizontally (e.g. `t`-bar crossing a narrow stem,
+                    // `i`-dot above a thin stem, `+` bar): attach right after the body
+                    // stroke whose center is closest.
                     let dist = (m.x_mid - b.x_mid).abs();
                     if best_overlap.is_none_or(|(_, prev)| dist < prev) {
                         best_overlap = Some((bi, dist));
@@ -335,7 +340,7 @@ impl Draft {
             }
         }
 
-        let mut out = Vec::with_capacity(self.all.len());
+        let mut out = Vec::with_capacity(bodies.len() + self.marks.len());
         out.extend(before_first);
         for (bi, b) in bodies.iter().enumerate() {
             out.push(b.index);
@@ -531,6 +536,36 @@ fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
         .collect()
 }
 
+/// Whether a wide flat horizontal stroke cuts through the vertical middle band
+/// of body strokes in some draft (a strikethrough across a word, which must
+/// stay attached to its line so the recogniser can discard both the strike and
+/// the crossed-out word, rather than being dropped as a standalone divider).
+fn is_strikethrough_of_draft(drafts: &[Draft], m: BoxStroke, typical_h: f64) -> bool {
+    drafts.iter().any(|draft| {
+        let mut crossed = 0usize;
+        for b in &draft.body {
+            let x_ov = js_math::min(m.x_max, b.x_max) - js_math::max(m.x_min, b.x_min);
+            let b_w = b.x_max - b.x_min;
+            let horiz_hit =
+                x_ov > 0.0 || (b_w < 0.3 * typical_h && b.x_mid >= m.x_min && b.x_mid <= m.x_max);
+            if !horiz_hit {
+                continue;
+            }
+            let bh = b.y_max - b.y_min;
+            if bh > 0.0 && m.y_mid >= b.y_min + 0.2 * bh && m.y_mid <= b.y_max - 0.2 * bh {
+                if b_w >= 1.8 * typical_h && b.path_len >= 2.5 * b_w && x_ov >= 0.65 * b_w {
+                    return true;
+                }
+                crossed += 1;
+                if crossed >= 2 {
+                    return true;
+                }
+            }
+        }
+        false
+    })
+}
+
 /// Whether a stroke is a standalone straight horizontal section divider rule
 /// (very wide, nearly flat, near-straight arc length so cursive words are never matched).
 fn is_horizontal_divider(s: BoxStroke, typical_h: f64) -> bool {
@@ -604,11 +639,18 @@ pub fn segment_ink_lines(
     }
     merge_same_line_drafts(&mut drafts, typical_h);
     for m in marks {
+        if has_body
+            && is_horizontal_divider(m, typical_h)
+            && !is_strikethrough_of_draft(&drafts, m, typical_h)
+        {
+            // Standalone horizontal divider rules and wide underlines stay unsegmented
+            // so they never attach to nearby lines as marks or emit `-`.
+            continue;
+        }
         if let Some(target) = match_mark_draft(&drafts, m, typical_h) {
             drafts[target].push_mark(m);
-        } else if m.is_single_point || (has_body && is_horizontal_divider(m, typical_h)) {
-            // Standalone 1-point stray taps and page-wide horizontal divider rules
-            // between paragraphs stay unsegmented so they never emit `-` or `(unreadable)`.
+        } else if m.is_single_point {
+            // Standalone 1-point stray taps stay unsegmented so they never emit `(unreadable)`.
             continue;
         } else if let Some(target) = match_body_draft(&drafts, m, typical_h, band_ratio) {
             drafts[target].push_body(m);
@@ -729,191 +771,5 @@ pub fn ink_line_records(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pen(points: &[f64], t0: f64) -> SegmentStroke {
-        SegmentStroke {
-            points: points.to_vec(),
-            tool: "pen".into(),
-            t0: Some(t0),
-        }
-    }
-
-    #[test]
-    fn strokes_on_one_line_written_quickly_group_together() {
-        let strokes = [
-            pen(&[0.0, 100.0, 10.0, 140.0], 0.0),
-            pen(&[20.0, 105.0, 30.0, 138.0], 300.0),
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 1);
-        assert_eq!(s.lines[0].stroke_indices, vec![0, 1]);
-        assert_eq!(s.lines[0].y_band, [100.0, 140.0]);
-        assert_eq!(s.line_of_stroke, vec![0, 0]);
-    }
-
-    #[test]
-    fn separate_heights_sort_top_down_and_pauses_keep_a_line_whole() {
-        let strokes = [
-            pen(&[0.0, 500.0, 10.0, 540.0], 0.0),
-            pen(&[0.0, 100.0, 10.0, 140.0], 100.0),
-            // Same line after a 5 s pause stays on line 0 rather than shattering it.
-            pen(&[40.0, 105.0, 50.0, 135.0], 5_000.0),
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 2);
-        assert_eq!(s.line_of_stroke, vec![1, 0, 0]);
-        assert_eq!(s.lines[0].stroke_indices, vec![1, 2]);
-        assert_eq!(s.lines[1].stroke_indices, vec![0]);
-    }
-
-    #[test]
-    fn diacritics_crossbars_and_delayed_edits_stay_attached_to_their_line() {
-        let strokes = [
-            // Line 0: stem of 'i', dot of 'i', stem of 't', next letter 's'
-            pen(&[100.0, 220.0, 100.0, 260.0], 0.0),
-            pen(&[100.0, 202.0, 102.0, 204.0], 100.0),
-            pen(&[130.0, 195.0, 130.0, 260.0], 200.0),
-            pen(&[160.0, 220.0, 180.0, 260.0], 300.0),
-            // Line 1 below
-            pen(&[100.0, 340.0, 120.0, 380.0], 500.0),
-            // Delayed crossbar on line 0's 't' added after writing line 1
-            pen(&[118.0, 215.0, 144.0, 215.0], 900.0),
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 2);
-        // Delayed crossbar (5) is placed immediately after its 't' stem (2), before 's' (3).
-        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2, 5, 3]);
-        assert_eq!(s.lines[1].stroke_indices, vec![4]);
-    }
-
-    #[test]
-    fn gentle_slanted_line_stays_intact_across_a_page() {
-        // 15 letters sloping down by 4 units each (60 units total > 1 letter height)
-        let strokes: Vec<SegmentStroke> = (0..15)
-            .map(|i| {
-                let x = 100.0 + (i as f64) * 50.0;
-                let y = 200.0 + (i as f64) * 4.0;
-                pen(&[x, y, x + 25.0, y + 40.0], (i * 150) as f64)
-            })
-            .collect();
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 1);
-        assert_eq!(s.lines[0].stroke_indices.len(), 15);
-    }
-
-    #[test]
-    fn non_pen_short_and_pointless_strokes_are_not_segmented() {
-        let mut highlighter = pen(&[0.0, 1.0, 2.0, 3.0], 0.0);
-        highlighter.tool = "highlighter".into();
-        let strokes = [highlighter, pen(&[0.0, 1.0], 0.0), pen(&[f64::NAN; 4], 0.0)];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert!(s.lines.is_empty());
-        assert_eq!(s.line_of_stroke, vec![-1, -1, -1]);
-    }
-
-    #[test]
-    fn single_point_taps_attach_to_written_line_and_dividers_stay_unsegmented() {
-        let strokes = [
-            // Line 0 body + 1-point period tap
-            pen(&[100.0, 200.0, 110.0, 250.0], 0.0),
-            pen(&[150.0, 200.0, 160.0, 250.0], 100.0),
-            pen(&[180.0, 248.0], 200.0),
-            // Standalone horizontal divider rule between paragraphs
-            pen(&[100.0, 310.0, 800.0, 310.0], 400.0),
-            // Line 1 body below divider
-            pen(&[100.0, 380.0, 110.0, 430.0], 600.0),
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 2);
-        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2]);
-        assert_eq!(s.lines[1].stroke_indices, vec![4]);
-        assert_eq!(s.line_of_stroke[3], -1);
-    }
-
-    #[test]
-    fn narrow_ruled_descenders_and_ascenders_and_far_margin_notes_stay_separate() {
-        let strokes = [
-            // Line 0: x-height 214..249 plus deep descender 'g' down to 275
-            pen(&[120.0, 214.0, 130.0, 249.0], 0.0),
-            pen(&[174.0, 214.0, 174.0, 275.0], 100.0),
-            pen(&[220.0, 214.0, 230.0, 249.0], 200.0),
-            // Line 1 (7mm below): ascender 't' reaching 252.5..319 plus 'h', 'e'
-            pen(&[174.0, 252.5, 174.0, 319.0], 500.0),
-            pen(&[210.0, 252.5, 210.0, 319.0], 600.0),
-            pen(&[250.0, 284.0, 260.0, 319.0], 700.0),
-            // Far right margin note on Line 0 (> 8x letter height away)
-            pen(&[1400.0, 214.0, 1420.0, 249.0], 900.0),
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 3);
-        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2]);
-        assert_eq!(s.lines[1].stroke_indices, vec![6]);
-        assert_eq!(s.lines[2].stroke_indices, vec![3, 4, 5]);
-    }
-
-    #[test]
-    fn records_run_on_from_each_other_and_round_their_band() {
-        let recognised = [Some(RecognisedLineText {
-            text: Some("hi".into()),
-            confidence: Some(0.5),
-        })];
-        let r = ink_line_records(&[(2, [10.5, 20.4]), (3, [-2.5, 1.0])], &recognised);
-        assert_eq!((r[0].stroke_start, r[0].stroke_count), (0, 2));
-        assert_eq!((r[0].y_min, r[0].y_max), (11.0, 20.0));
-        assert_eq!((r[0].text.as_str(), r[0].confidence), ("hi", 0.5));
-        assert_eq!((r[1].stroke_start, r[1].y_min), (2, -2.0));
-        assert_eq!((r[1].text.as_str(), r[1].confidence), ("", 0.0));
-    }
-
-    #[test]
-    fn slanted_unruled_line_and_capitalized_big_heading_stay_intact() {
-        // 7-degree uphill slanted sentence across 1500 units with ascender jumps
-        let slope = -0.123_f64;
-        let mut strokes = Vec::new();
-        for i in 0..18 {
-            let x = 150.0 + (i as f64) * 75.0;
-            let base = 500.0 + (x - 150.0) * slope;
-            let top = if i % 5 == 0 { base - 65.0 } else { base - 33.0 };
-            strokes.push(pen(&[x, top, x + 20.0, base], (i * 100) as f64));
-        }
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 1);
-        assert_eq!(s.lines[0].stroke_indices.len(), 18);
-
-        // Capitalized 12mm heading ("Results") over 5mm body: R(tall) + e,s,u(short) + l,t(tall)
-        let heading_and_body = [
-            pen(&[150.0, 140.0, 180.0, 298.0], 0.0),   // R
-            pen(&[230.0, 212.0, 260.0, 298.0], 100.0), // e
-            pen(&[310.0, 212.0, 340.0, 298.0], 200.0), // s
-            pen(&[390.0, 212.0, 420.0, 298.0], 300.0), // u
-            pen(&[470.0, 140.0, 490.0, 298.0], 400.0), // l
-            pen(&[550.0, 140.0, 580.0, 298.0], 500.0), // t
-            pen(&[630.0, 212.0, 660.0, 298.0], 600.0), // s
-            // 5mm body below
-            pen(&[150.0, 345.0, 170.0, 378.0], 1000.0),
-            pen(&[200.0, 345.0, 220.0, 378.0], 1100.0),
-            pen(&[250.0, 345.0, 270.0, 378.0], 1200.0),
-        ];
-        let hb = segment_ink_lines(&heading_and_body, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(hb.lines.len(), 2);
-        assert_eq!(hb.lines[0].stroke_indices, vec![0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!(hb.lines[1].stroke_indices, vec![7, 8, 9]);
-    }
-
-    #[test]
-    fn standalone_inline_operators_stay_in_left_to_right_order() {
-        // `y` at x=160..180, `=` bars at x=235..258 (closer to `m` than `y`!), `m` at x=280..320.
-        // The `=` bars must remain between `y` and `m`, never teleported after `m`.
-        let strokes = [
-            pen(&[160.0, 316.0, 180.0, 370.0], 0.0),   // y
-            pen(&[235.0, 325.0, 258.0, 325.0], 100.0), // = top
-            pen(&[235.0, 340.0, 258.0, 340.0], 200.0), // = bottom
-            pen(&[280.0, 316.0, 320.0, 350.0], 300.0), // m
-        ];
-        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 1);
-        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2, 3]);
-    }
-}
+#[path = "segment_tests.rs"]
+mod tests;
