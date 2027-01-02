@@ -355,8 +355,10 @@ impl VectorIndex {
         }
         self.data.truncate(last * dims);
         let _removed = self.ids.swap_remove(slot);
-        if let Some(moved) = self.ids.get(slot) {
-            let _previous = self.slots.insert(moved.clone(), slot);
+        if let Some(moved) = self.ids.get(slot)
+            && let Some(entry) = self.slots.get_mut(moved.as_str())
+        {
+            *entry = slot;
         }
     }
 

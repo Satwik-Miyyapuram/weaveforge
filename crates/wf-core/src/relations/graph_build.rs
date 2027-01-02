@@ -933,15 +933,24 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             .collect()
     };
 
-    let mut neighbors: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut neighbor_sets: BTreeMap<&str, indexmap::IndexSet<&str>> = BTreeMap::new();
     for l in &filtered_links {
-        for (from, to) in [(&l.source, &l.target), (&l.target, &l.source)] {
-            let list = neighbors.entry(from.clone()).or_default();
-            if !list.contains(to) {
-                list.push(to.clone());
-            }
+        for (from, to) in [
+            (l.source.as_str(), l.target.as_str()),
+            (l.target.as_str(), l.source.as_str()),
+        ] {
+            let _ = neighbor_sets.entry(from).or_default().insert(to);
         }
     }
+    let neighbors: BTreeMap<String, Vec<String>> = neighbor_sets
+        .into_iter()
+        .map(|(from, tos)| {
+            (
+                from.to_owned(),
+                tos.into_iter().map(str::to_owned).collect(),
+            )
+        })
+        .collect();
 
     let colourable: Vec<ColourableNode> = nodes
         .iter()

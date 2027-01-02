@@ -1,13 +1,28 @@
 /** The page straddling the scroll host's top edge, and how far into it we are. */
 export function topPageAnchor(host: HTMLElement): { page: number; offset: number } | null {
+  const pages = host.querySelectorAll<HTMLElement>("[data-page]");
+  if (pages.length === 0) return null;
   const top = host.getBoundingClientRect().top;
-  let anchor: { page: number; offset: number } | null = null;
-  for (const page of host.querySelectorAll<HTMLElement>("[data-page]")) {
+  let lo = 0;
+  let hi = pages.length - 1;
+  let matchIdx = -1;
+  let matchRel = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const page = pages[mid];
+    if (!page) break;
     const rel = page.getBoundingClientRect().top - top;
-    if (rel > 0) break;
-    anchor = { page: Number(page.dataset.page), offset: -rel };
+    if (rel <= 0) {
+      matchIdx = mid;
+      matchRel = rel;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return anchor;
+  const matched = matchIdx >= 0 ? pages[matchIdx] : undefined;
+  if (!matched) return null;
+  return { page: Number(matched.dataset.page), offset: matchRel === 0 ? 0 : -matchRel };
 }
 
 /**

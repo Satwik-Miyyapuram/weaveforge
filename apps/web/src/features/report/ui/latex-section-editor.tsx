@@ -118,9 +118,10 @@ export function LatexSectionEditor({
           if (!update.docChanged || readOnly || syncingExternalRef.current) return;
           dirtyRef.current = true;
           if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-          const next = update.state.doc.toString();
           saveTimerRef.current = setTimeout(() => {
             saveTimerRef.current = null;
+            if (viewRef.current !== view) return;
+            const next = view.state.doc.toString();
             dirtyRef.current = false;
             lastSavedRef.current = next;
             void onSaveRef.current(next);

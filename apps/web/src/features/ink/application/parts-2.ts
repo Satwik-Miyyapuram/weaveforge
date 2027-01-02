@@ -416,11 +416,16 @@ export async function figureImageFromFile(
   const image = await createImageBitmap(file);
   try {
     const canvas = createCanvas(image.width, image.height);
-    const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
-    if (!context) throw new Error("A 2D context could not be created for the image.");
-    context.drawImage(image, 0, 0);
-    const { blob, type } = await toWebpBlob(canvas);
-    return { blob, ext: type === "image/webp" ? "webp" : "png" };
+    try {
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
+      if (!context) throw new Error("A 2D context could not be created for the image.");
+      context.drawImage(image, 0, 0);
+      const { blob, type } = await toWebpBlob(canvas);
+      return { blob, ext: type === "image/webp" ? "webp" : "png" };
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     image.close();
   }
@@ -444,13 +449,18 @@ export async function composeOnPage(
   const bitmap = await createImageBitmap(image);
   try {
     const canvas = createCanvas(Math.round(pageWidth * scale), Math.round(pageHeight * scale));
-    const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
-    if (!context) throw new Error("A 2D context could not be created for the page.");
-    // OneNote printouts are small rasters scaled up a lot; smooth them well.
-    context.imageSmoothingQuality = "high";
-    context.drawImage(bitmap, box.x * scale, box.y * scale, box.width * scale, box.height * scale);
-    const { blob, type } = await toWebpBlob(canvas);
-    return { blob, ext: type === "image/webp" ? "webp" : "png" };
+    try {
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D | null;
+      if (!context) throw new Error("A 2D context could not be created for the page.");
+      // OneNote printouts are small rasters scaled up a lot; smooth them well.
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, box.x * scale, box.y * scale, box.width * scale, box.height * scale);
+      const { blob, type } = await toWebpBlob(canvas);
+      return { blob, ext: type === "image/webp" ? "webp" : "png" };
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     bitmap.close();
   }
@@ -476,13 +486,18 @@ async function composeOnSheet(
   height: number,
 ): Promise<Blob> {
   const sheet = createCanvas(A4_RASTER_WIDTH, A4_RASTER_HEIGHT);
-  const context = sheet.getContext("2d") as CanvasRenderingContext2D | null;
-  if (!context) throw new Error("A 2D context could not be created for the page.");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, A4_RASTER_WIDTH, A4_RASTER_HEIGHT);
-  const box = readyCore().placeOnSheet(width, height, A4_RASTER_WIDTH, A4_RASTER_HEIGHT);
-  context.drawImage(source, box.x, box.y, box.width, box.height);
-  return toPngBlob(sheet);
+  try {
+    const context = sheet.getContext("2d") as CanvasRenderingContext2D | null;
+    if (!context) throw new Error("A 2D context could not be created for the page.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, A4_RASTER_WIDTH, A4_RASTER_HEIGHT);
+    const box = readyCore().placeOnSheet(width, height, A4_RASTER_WIDTH, A4_RASTER_HEIGHT);
+    context.drawImage(source, box.x, box.y, box.width, box.height);
+    return await toPngBlob(sheet);
+  } finally {
+    sheet.width = 0;
+    sheet.height = 0;
+  }
 }
 
 /* -------------------------------------------------------------------------

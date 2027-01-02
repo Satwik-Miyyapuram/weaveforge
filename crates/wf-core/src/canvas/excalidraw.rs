@@ -97,11 +97,21 @@ pub fn import_excalidraw(text: &str) -> Result<ExcalidrawImport, String> {
 /// elements, other nodes text elements, edges arrows and strokes freedraw elements.
 #[must_use]
 pub fn export_excalidraw(canvas: &Canvas, images: &[ExcalidrawImage]) -> ExcalidrawExport {
+    let mut images_by_node: HashMap<&str, &ExcalidrawImage> = HashMap::with_capacity(images.len());
+    for image in images {
+        let _ = images_by_node
+            .entry(image.node_id.as_str())
+            .or_insert(image);
+    }
+    let mut nodes_by_id: HashMap<&str, &CanvasNode> = HashMap::with_capacity(canvas.nodes.len());
+    for node in &canvas.nodes {
+        let _ = nodes_by_id.entry(node.id.as_str()).or_insert(node);
+    }
     let mut elements = Vec::new();
     let mut files = Map::new();
     let mut warnings = Vec::new();
     for node in &canvas.nodes {
-        match node_element(node, images, &mut files) {
+        match node_element(node, &images_by_node, &mut files) {
             Some(element) => elements.push(element),
             None => warnings.push(format!(
                 "skipped {} node {}: nothing to show",
@@ -110,7 +120,7 @@ pub fn export_excalidraw(canvas: &Canvas, images: &[ExcalidrawImage]) -> Excalid
         }
     }
     for edge in &canvas.edges {
-        match edge_element(canvas, edge) {
+        match edge_element(&nodes_by_id, edge) {
             Ok(element) => elements.push(element),
             Err(warning) => warnings.push(warning),
         }
@@ -686,11 +696,11 @@ fn arrow_head(points: &[(f64, f64)]) -> Option<Vec<(f64, f64)>> {
 /// listed in `images` also adds its data to `files`.
 fn node_element(
     node: &CanvasNode,
-    images: &[ExcalidrawImage],
+    images_by_node: &HashMap<&str, &ExcalidrawImage>,
     files: &mut Map<String, Value>,
 ) -> Option<Value> {
     if node.kind == "file"
-        && let Some(image) = images.iter().find(|image| image.node_id == node.id)
+        && let Some(image) = images_by_node.get(node.id.as_str()).copied()
     {
         let _ = files.insert(
             node.id.clone(),
@@ -738,9 +748,14 @@ fn image_element(node: &CanvasNode) -> Value {
 }
 
 /// An unbound arrow from the side of one node to the side of the other, with the edge's ends.
-fn edge_element(canvas: &Canvas, edge: &CanvasEdge) -> Result<Value, String> {
-    let find = |id: &str| canvas.nodes.iter().find(|node| node.id == id);
-    let (Some(from), Some(to)) = (find(&edge.from_node), find(&edge.to_node)) else {
+fn edge_element(
+    nodes_by_id: &HashMap<&str, &CanvasNode>,
+    edge: &CanvasEdge,
+) -> Result<Value, String> {
+    let (Some(&from), Some(&to)) = (
+        nodes_by_id.get(edge.from_node.as_str()),
+        nodes_by_id.get(edge.to_node.as_str()),
+    ) else {
         return Err(format!(
             "skipped edge {}: a node it joins is missing",
             edge.id

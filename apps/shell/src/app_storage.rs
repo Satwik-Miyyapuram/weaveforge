@@ -107,8 +107,8 @@ fn shown(id: &str, usage: Usage) -> StorageArea {
     }
 }
 
-fn log_usage(log: &AppLog) -> Usage {
-    fs::metadata(log.path()).map_or_else(
+fn log_usage(path: &Path) -> Usage {
+    fs::metadata(path).map_or_else(
         |_| Usage::default(),
         |m| Usage {
             bytes: m.len(),
@@ -127,17 +127,22 @@ pub async fn app_storage_usage(
     app: tauri::AppHandle,
     log: tauri::State<'_, AppLog>,
 ) -> Result<Vec<StorageArea>, ShellError> {
-    let areas = AREAS
+    let log_path = log.path().to_path_buf();
+    let folders: Vec<(&'static str, Option<PathBuf>)> = AREAS
         .into_iter()
-        .map(|id| match id {
-            "log" => shown(id, log_usage(log.inner())),
-            id => shown(
-                id,
-                folder(&app, id).map(|d| dir_usage(&d)).unwrap_or_default(),
-            ),
-        })
+        .map(|id| (id, if id == "log" { None } else { folder(&app, id) }))
         .collect();
-    Ok(areas)
+    tokio::task::spawn_blocking(move || {
+        folders
+            .into_iter()
+            .map(|(id, dir)| match id {
+                "log" => shown(id, log_usage(&log_path)),
+                id => shown(id, dir.map(|d| dir_usage(&d)).unwrap_or_default()),
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| ShellError::from(format!("Storage usage task failed: {e}")))
 }
 
 /// Empties one of the app's folders, named by id.
@@ -158,7 +163,12 @@ pub async fn app_storage_clear(
     };
     let done = match area {
         "log" => log.clear(),
-        id => folder(&app, id).map_or(Ok(()), |d| clear_dir(&d)),
+        id => match folder(&app, id) {
+            Some(dir) => tokio::task::spawn_blocking(move || clear_dir(&dir))
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e))),
+            None => Ok(()),
+        },
     };
     done.map_err(|e| {
         log.record(
@@ -181,5 +191,10 @@ pub async fn local_artifacts_delete(
     let Some(root) = folder(&app, "artifacts") else {
         return Ok(());
     };
-    crate::local_artifacts::delete_local_artifacts(&root, &experiment_id).map_err(ShellError::from)
+    tokio::task::spawn_blocking(move || {
+        crate::local_artifacts::delete_local_artifacts(&root, &experiment_id)
+    })
+    .await
+    .map_err(|e| ShellError::from(format!("Delete local artifacts task failed: {e}")))?
+    .map_err(ShellError::from)
 }

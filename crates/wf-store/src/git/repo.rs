@@ -334,14 +334,8 @@ impl FolderRepo {
         message: Option<&str>,
         author: Author<'_>,
     ) -> Result<Option<Commit>, RepoError> {
-        match self.stage_and_commit(message, author) {
-            Ok(None) => Ok(None),
-            Ok(Some(oid)) => {
-                let repo = self.open()?;
-                Ok(Some(to_commit(&repo.find_commit(oid)?)))
-            }
-            Err(error) => Err(self.explain_failure(error)),
-        }
+        self.stage_and_commit(message, author)
+            .map_err(|error| self.explain_failure(error))
     }
 
     /// Commits from HEAD, newest first, optionally limited and filtered to one path.
@@ -370,7 +364,7 @@ impl FolderRepo {
         &self,
         message: Option<&str>,
         author: Author<'_>,
-    ) -> Result<Option<Oid>, RepoError> {
+    ) -> Result<Option<Commit>, RepoError> {
         let repo = self.open()?;
         write_excludes(&repo)?;
         let mut index = repo.index()?;
@@ -436,7 +430,7 @@ impl FolderRepo {
         };
         let parents: Vec<&git2::Commit<'_>> = parent.iter().collect();
         let oid = repo.commit(Some("HEAD"), &sig, &sig, &message, &tree, &parents)?;
-        Ok(Some(oid))
+        Ok(Some(to_commit(&repo.find_commit(oid)?)))
     }
 
     /// Mirror-style message for what `tree` changes against `parent`, renames counted once.

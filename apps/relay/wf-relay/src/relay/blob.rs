@@ -6,7 +6,7 @@ use std::time::Duration;
 use reqwest::Url;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap};
 
-use super::shared::{Answer, RelayRequest, refuse, upstream_failed};
+use super::shared::{Answer, RelayRequest, read_capped, refuse, upstream_failed};
 
 /// Path prefix of the blob routes.
 pub const BLOB_PROXY_PREFIX: &str = "/api/blobs/";
@@ -14,6 +14,8 @@ pub const BLOB_PROXY_PREFIX: &str = "/api/blobs/";
 pub const BLOB_UPSTREAM: &str = "https://app.weaveforge.org";
 /// How long one blob request may take.
 pub const BLOB_TIMEOUT: Duration = Duration::from_secs(120);
+/// Hard cap on a relayed response body, in bytes (26 MiB: 25 MiB blob limit plus overhead).
+pub const MAX_BLOB_RELAY_BYTES: usize = 26 * 1024 * 1024;
 
 /// Whether the request path is under the blob prefix.
 #[must_use]
@@ -93,8 +95,12 @@ pub async fn relay_to_hosted_app(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let body = match response.bytes().await {
-        Ok(bytes) => bytes.to_vec(),
+    let body = match read_capped(response, MAX_BLOB_RELAY_BYTES).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            eprintln!("[proxy:{proxy}] Upstream response exceeded {MAX_BLOB_RELAY_BYTES} bytes");
+            return Answer::from(refuse(502, "Upstream response too large"));
+        }
         Err(e) => return upstream_refusal(proxy, &e),
     };
     Answer {

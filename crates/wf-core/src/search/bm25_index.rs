@@ -139,12 +139,17 @@ impl Bm25Index {
         let mut doc_terms: IndexSet<usize> = IndexSet::new();
         for (field, text) in fields.iter().enumerate() {
             let terms = index_terms(text, &INDEX_TOKENIZER);
-            // MiniSearch's field length: distinct tokens, empty ones included.
-            lengths[field] = terms.iter().collect::<HashSet<_>>().len();
+            let mut has_empty = false;
             let mut counts: IndexMap<&str, u32> = IndexMap::new();
-            for term in terms.iter().filter(|term| !term.is_empty()) {
-                *counts.entry(term.as_str()).or_insert(0) += 1;
+            for term in &terms {
+                if term.is_empty() {
+                    has_empty = true;
+                } else {
+                    *counts.entry(term.as_str()).or_insert(0) += 1;
+                }
             }
+            // MiniSearch's field length: distinct tokens, empty ones included.
+            lengths[field] = counts.len() + usize::from(has_empty);
             for (term, tf) in counts {
                 let slot = self.term_slot(term);
                 self.terms[slot].postings.push(Posting { doc, field, tf });
@@ -272,6 +277,8 @@ impl Bm25Index {
     fn fuzzy_matches(&self, query: &str, max_edits: usize) -> Vec<(usize, usize)> {
         let query: Vec<u16> = query.encode_utf16().collect();
         let mut units: Vec<u16> = Vec::new();
+        let mut prev: Vec<usize> = Vec::new();
+        let mut cur: Vec<usize> = Vec::new();
         let mut out = Vec::new();
         for (term, &slot) in &self.vocab {
             if utf16_len(term).abs_diff(query.len()) > max_edits {
@@ -279,7 +286,9 @@ impl Bm25Index {
             }
             units.clear();
             units.extend(term.encode_utf16());
-            if let Some(distance) = bounded_levenshtein(&query, &units, max_edits) {
+            if let Some(distance) =
+                bounded_levenshtein(&query, &units, max_edits, &mut prev, &mut cur)
+            {
                 out.push((slot, distance));
             }
         }
@@ -301,6 +310,13 @@ impl Bm25Index {
         for posting in &term.postings {
             matching[posting.field] += 1;
         }
+        let mut idf = [0.0; FIELD_COUNT];
+        let mut avg = [0.0; FIELD_COUNT];
+        for field in 0..FIELD_COUNT {
+            let n = f64::from(matching[field]);
+            idf[field] = (1.0 + (total - n + 0.5) / (n + 0.5)).ln();
+            avg[field] = self.length_sums[field] as f64 / total;
+        }
         for posting in &term.postings {
             let Some(entry) = self.docs[posting.doc].as_ref() else {
                 continue;
@@ -312,12 +328,10 @@ impl Bm25Index {
             if doc_boost == 0.0 || doc_boost.is_nan() {
                 continue;
             }
-            let n = f64::from(matching[posting.field]);
-            let idf = (1.0 + (total - n + 0.5) / (n + 0.5)).ln();
-            let avg = self.length_sums[posting.field] as f64 / total;
             let length = entry.lengths[posting.field] as f64;
             let tf = f64::from(posting.tf);
-            let raw = idf * (D + tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * length / avg)));
+            let raw = idf[posting.field]
+                * (D + tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * length / avg[posting.field])));
             let field_boost = field_boost(params.boosts, posting.field);
             let hit = scoring.hits.entry(posting.doc).or_default();
             hit.score += weight * field_boost * doc_boost * raw;
@@ -363,26 +377,51 @@ fn max_edits(fuzzy: f64, len: usize) -> usize {
 }
 
 /// Levenshtein distance between `a` and `b`, or `None` once it must exceed `max`.
-fn bounded_levenshtein(a: &[u16], b: &[u16], max: usize) -> Option<usize> {
+fn bounded_levenshtein(
+    a: &[u16],
+    b: &[u16],
+    max: usize,
+    prev: &mut Vec<usize>,
+    cur: &mut Vec<usize>,
+) -> Option<usize> {
     if a.len().abs_diff(b.len()) > max {
         return None;
     }
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut cur = vec![0; b.len() + 1];
+    if a.is_empty() {
+        return Some(b.len());
+    }
+    if b.is_empty() {
+        return Some(a.len());
+    }
+    if max == 0 {
+        return (a == b).then_some(0);
+    }
+    let b_len = b.len();
+    prev.clear();
+    prev.extend(0..=b_len);
+    cur.resize(b_len + 1, 0);
     for (i, &ca) in a.iter().enumerate() {
-        cur[0] = i + 1;
-        let mut row_min = cur[0];
-        for (j, &cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
-            row_min = row_min.min(cur[j + 1]);
+        let j_start = i.saturating_sub(max);
+        let j_end = (i + max).min(b_len - 1);
+        cur[j_start] = if j_start == 0 { i + 1 } else { max + 1 };
+        let mut row_min = cur[j_start];
+        for j in j_start..=j_end {
+            let cost = usize::from(ca != b[j]);
+            let up = if j < i + max {
+                prev[j + 1] + 1
+            } else {
+                max + 1
+            };
+            let val = (prev[j] + cost).min(up).min(cur[j] + 1);
+            cur[j + 1] = val;
+            row_min = row_min.min(val);
         }
         if row_min > max {
             return None;
         }
-        std::mem::swap(&mut prev, &mut cur);
+        std::mem::swap(prev, cur);
     }
-    let distance = prev[b.len()];
+    let distance = prev[b_len];
     (distance <= max).then_some(distance)
 }
 

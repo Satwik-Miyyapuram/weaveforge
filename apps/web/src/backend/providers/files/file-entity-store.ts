@@ -113,7 +113,10 @@ export class FileEntityStore<T extends { id: string }> {
     const core = readyCore();
     const dir = core.entityDir(this.kind, this.root());
     const held: HeldFile[] = [];
-    if (!(await this.fs.stat(dir))) return { found: [], held };
+    if (!(await this.fs.stat(dir))) {
+      this.parsed.clear();
+      return { found: [], held };
+    }
     const found: FoundEntity<T>[] = [];
     const paths: string[] = [];
     // A conflict copy is the user's text kept beside the item, never an item of its own (it has no id to tell it apart).

@@ -31,6 +31,15 @@ export function resolveTargetHighlightRects(
   const scale = pageRect.height > 0 ? pageRect.height / (pageHeight || 792) : 1;
   const expectedY = typeof target.y === "number" ? (pageHeight - target.y) * scale : 0;
   let matchedSpans: HTMLElement[] = [];
+  const rectCache = new Map<HTMLElement, DOMRect>();
+  const getRect = (el: HTMLElement): DOMRect => {
+    let rect = rectCache.get(el);
+    if (!rect) {
+      rect = el.getBoundingClientRect();
+      rectCache.set(el, rect);
+    }
+    return rect;
+  };
 
   // 1. Caption matching for Figure / Table / Algorithm / Section / Equation
   if (target.label) {
@@ -42,8 +51,8 @@ export function resolveTargetHighlightRects(
       const pattern = new RegExp(`^${kind}\\.?\\s*${num}\\b`, "i");
       const found = spans.find((s) => s.textContent && pattern.test(s.textContent.trim()));
       if (found) {
-        const foundTop = found.getBoundingClientRect().top;
-        matchedSpans = spans.filter((s) => Math.abs(s.getBoundingClientRect().top - foundTop) <= 4);
+        const foundTop = getRect(found).top;
+        matchedSpans = spans.filter((s) => Math.abs(getRect(s).top - foundTop) <= 4);
       }
     }
   }
@@ -51,7 +60,7 @@ export function resolveTargetHighlightRects(
   // 2. Footnote or destination coordinate matching near expectedY
   if (matchedSpans.length === 0 && typeof target.y === "number") {
     const nearby = spans.filter((s) => {
-      const topRel = s.getBoundingClientRect().top - pageRect.top;
+      const topRel = getRect(s).top - pageRect.top;
       return Math.abs(topRel - expectedY) < 48;
     });
 
@@ -60,8 +69,8 @@ export function resolveTargetHighlightRects(
       if (label && /^\d+$/.test(label.trim())) {
         const marker = nearby.find((s) => s.textContent?.trim() === label.trim());
         if (marker) {
-          const markerTop = marker.getBoundingClientRect().top;
-          matchedSpans = nearby.filter((s) => Math.abs(s.getBoundingClientRect().top - markerTop) <= 6);
+          const markerTop = getRect(marker).top;
+          matchedSpans = nearby.filter((s) => Math.abs(getRect(s).top - markerTop) <= 6);
         }
       }
 
@@ -69,7 +78,7 @@ export function resolveTargetHighlightRects(
       if (matchedSpans.length === 0) {
         const lines = new Map<number, HTMLElement[]>();
         for (const s of nearby) {
-          const topRel = s.getBoundingClientRect().top - pageRect.top;
+          const topRel = getRect(s).top - pageRect.top;
           const roundedTop = Math.round(topRel / 5) * 5;
           if (!lines.has(roundedTop)) lines.set(roundedTop, []);
           lines.get(roundedTop)!.push(s);
@@ -92,7 +101,7 @@ export function resolveTargetHighlightRects(
 
   // Convert matched spans into page-relative client rects
   const rawRects = matchedSpans.map((s) => {
-    const r = s.getBoundingClientRect();
+    const r = getRect(s);
     return {
       left: r.left - pageRect.left,
       top: r.top - pageRect.top,

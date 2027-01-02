@@ -235,25 +235,20 @@ export class ManageReadingListUseCase {
     const directHolders = memberships.filter(
       (m) => m.listId !== listId && m.inheritedFromListId === undefined,
     );
+    const holderAncestors = new Map<string, Set<string>>();
+    for (const c of directHolders) {
+      if (!holderAncestors.has(c.listId)) {
+        holderAncestors.set(c.listId, new Set(await this.ancestorListIds(c.listId)));
+      }
+    }
     for (const item of inherited) {
-      const holder = await this.firstDescendant(item.listId, directHolders);
+      const holder = directHolders.find((c) => holderAncestors.get(c.listId)?.has(item.listId));
       if (holder) {
         await this.deps.items.add({ ...item, inheritedFromListId: holder.listId });
       } else {
         await this.deps.items.remove(item.id);
       }
     }
-  }
-
-  /** First candidate whose list sits below ancestorId. */
-  private async firstDescendant(
-    ancestorId: string,
-    candidates: readonly ReadingListItem[],
-  ): Promise<ReadingListItem | undefined> {
-    for (const c of candidates) {
-      if ((await this.ancestorListIds(c.listId)).includes(ancestorId)) return c;
-    }
-    return undefined;
   }
 
   private async addToListOne(

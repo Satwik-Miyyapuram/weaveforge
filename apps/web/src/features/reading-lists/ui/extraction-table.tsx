@@ -2,7 +2,7 @@
 
 import { readyCore } from "@/lib/rust-core";
 import { paperHref } from "@/features/papers";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
 import type { Paper, PaperFieldDef, PaperFieldValueData, ReadingListTreeNode } from "@weaveforge/core";
@@ -129,23 +129,28 @@ export function ExtractionTable({
     return pending.filter((p) => paperIds.has(p.paperId)).length;
   }, [pending, rows]);
 
-  async function saveCell(paperId: string, fieldId: string, value: PaperFieldValueData | null) {
-    const key = readyCore().pendingKey(paperId, fieldId);
-    setSaving((prev) => new Set(prev).add(key));
-    setError(null);
-    try {
-      await getContainer().paperFields.setPaperFieldValue(paperId, fieldId, value);
-      await reload();
-    } catch (err) {
-      setError(formatError(err));
-    } finally {
-      setSaving((prev) => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
-    }
-  }
+  const defById = useMemo(() => new Map(defs.map((d) => [d.id, d])), [defs]);
+
+  const saveCell = useCallback(
+    async (paperId: string, fieldId: string, value: PaperFieldValueData | null) => {
+      const key = readyCore().pendingKey(paperId, fieldId);
+      setSaving((prev) => new Set(prev).add(key));
+      setError(null);
+      try {
+        await getContainer().paperFields.setPaperFieldValue(paperId, fieldId, value);
+        await reload();
+      } catch (err) {
+        setError(formatError(err));
+      } finally {
+        setSaving((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [reload],
+  );
 
   async function copy(kind: "md" | "csv" | "latex") {
     const text =
@@ -332,7 +337,7 @@ export function ExtractionTable({
                         <ExtractionCell
                           row={row}
                           column={column}
-                          defs={defs}
+                          def={fieldId ? defById.get(fieldId) : undefined}
                           titleById={titleById}
                           disabled={readOnly || (cellKey !== null && saving.has(cellKey))}
                           onSave={saveCell}
@@ -348,17 +353,17 @@ export function ExtractionTable({
   );
 }
 
-function ExtractionCell({
+const ExtractionCell = memo(function ExtractionCell({
   row,
   column,
-  defs,
+  def,
   titleById,
   disabled,
   onSave,
 }: {
   row: ExtractionRow;
   column: MatrixColumnId;
-  defs: PaperFieldDef[];
+  def: PaperFieldDef | undefined;
   titleById: ReadonlyMap<string, string>;
   disabled: boolean;
   onSave: (paperId: string, fieldId: string, value: PaperFieldValueData | null) => void;
@@ -376,7 +381,6 @@ function ExtractionCell({
   if (column === "status") return <span>{readyCore().enumLabel("paperStatus", row.paper.status)}</span>;
 
   const fieldId = column.slice("field:".length);
-  const def = defs.find((d) => d.id === fieldId);
   const value = row.values.get(fieldId);
   if (!def) return <span>—</span>;
 
@@ -444,7 +448,7 @@ function ExtractionCell({
       onCommit={(next) => onSave(row.paper.id, fieldId, next)}
     />
   );
-}
+});
 
 function ExtractionTextCell({
   kind,

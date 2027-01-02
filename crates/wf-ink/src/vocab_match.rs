@@ -7,9 +7,11 @@
 //! and on their own; the symbol map then rewrites arrows and comparisons that
 //! sit between spaces.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 
-use crate::js_text::{is_js_whitespace, utf16_len};
+use crate::js_text::is_js_whitespace;
 
 /// One rewrite: the words as the engine wrote them, and the entry they became.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -48,12 +50,14 @@ pub const VOCAB_WORD_DISTANCE: usize = 2;
 /// How far the whole span may be, as a share of the entry's length.
 pub const VOCAB_SPAN_RATIO: f64 = 0.25;
 
-/// Damerau–Levenshtein with adjacent transpositions (the restricted form), which
-/// is the edit an engine most often makes. Counts UTF-16 units, as JS does.
-#[must_use]
-pub fn damerau_levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<u16> = a.encode_utf16().collect();
-    let b: Vec<u16> = b.encode_utf16().collect();
+/// Damerau–Levenshtein over pre-encoded UTF-16 slices using reusable row buffers.
+fn damerau_levenshtein_u16(
+    a: &[u16],
+    b: &[u16],
+    prev2: &mut Vec<usize>,
+    prev: &mut Vec<usize>,
+    curr: &mut Vec<usize>,
+) -> usize {
     let (m, n) = (a.len(), b.len());
     if m == 0 {
         return n;
@@ -61,24 +65,36 @@ pub fn damerau_levenshtein(a: &str, b: &str) -> usize {
     if n == 0 {
         return m;
     }
-    let mut previous2: Vec<usize> = Vec::new();
-    let mut previous: Vec<usize> = (0..=n).collect();
+    prev2.resize(n + 1, 0);
+    prev.clear();
+    prev.extend(0..=n);
+    curr.resize(n + 1, 0);
     for i in 1..=m {
-        let mut current = vec![i];
+        curr[0] = i;
         for j in 1..=n {
             let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut value = (previous[j] + 1)
-                .min(current[j - 1] + 1)
-                .min(previous[j - 1] + cost);
+            let mut value = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                value = value.min(previous2[j - 2] + 1);
+                value = value.min(prev2[j - 2] + 1);
             }
-            current.push(value);
+            curr[j] = value;
         }
-        previous2 = previous;
-        previous = current;
+        std::mem::swap(prev2, prev);
+        std::mem::swap(prev, curr);
     }
-    previous[n]
+    prev[n]
+}
+
+/// Damerau–Levenshtein with adjacent transpositions (the restricted form), which
+/// is the edit an engine most often makes. Counts UTF-16 units, as JS does.
+#[must_use]
+pub fn damerau_levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<u16> = a.encode_utf16().collect();
+    let b: Vec<u16> = b.encode_utf16().collect();
+    let mut prev2 = Vec::new();
+    let mut prev = Vec::new();
+    let mut curr = Vec::new();
+    damerau_levenshtein_u16(&a, &b, &mut prev2, &mut prev, &mut curr)
 }
 
 /// Lower-case, keeping only letters and numbers (the TS `fold`).
@@ -100,6 +116,22 @@ fn split_words(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Pre-split and pre-folded vocabulary entry for fast matching.
+struct PreppedEntry<'a> {
+    raw: &'a str,
+    folded_full: String,
+    words_u16: Vec<Vec<u16>>,
+    total_u16_len: usize,
+}
+
+/// Scratch row buffers reused across `damerau_levenshtein_u16` calls.
+#[derive(Default)]
+struct DlScratch {
+    prev2: Vec<usize>,
+    prev: Vec<usize>,
+    curr: Vec<usize>,
+}
+
 /// The distance between a run of recognised words and an entry, or `None` when
 /// any word is further than [`VOCAB_WORD_DISTANCE`] or the total is over
 /// [`VOCAB_SPAN_RATIO`] of the entry (the TS `Infinity`).
@@ -108,33 +140,83 @@ pub fn span_distance(words: &[&str], entry_words: &[&str]) -> Option<usize> {
     if words.len() != entry_words.len() || words.is_empty() {
         return None;
     }
+    let mut scratch = DlScratch::default();
     let mut total = 0;
     let mut length = 0;
     for (word, entry_word) in words.iter().zip(entry_words) {
-        let a = fold(word);
-        let b = fold(entry_word);
-        let distance = damerau_levenshtein(&a, &b);
+        let a: Vec<u16> = fold(word).encode_utf16().collect();
+        let b: Vec<u16> = fold(entry_word).encode_utf16().collect();
+        if a.len().abs_diff(b.len()) > VOCAB_WORD_DISTANCE {
+            return None;
+        }
+        let distance = damerau_levenshtein_u16(
+            &a,
+            &b,
+            &mut scratch.prev2,
+            &mut scratch.prev,
+            &mut scratch.curr,
+        );
         if distance > VOCAB_WORD_DISTANCE {
             return None;
         }
         total += distance;
-        length += utf16_len(&b);
+        length += b.len();
     }
     let allowed = (length as f64 * VOCAB_SPAN_RATIO).floor() as usize;
     (total <= allowed).then_some(total)
 }
 
+fn prepped_span_distance(
+    words_u16: &[Vec<u16>],
+    entry: &PreppedEntry<'_>,
+    scratch: &mut DlScratch,
+) -> Option<usize> {
+    if words_u16.len() != entry.words_u16.len() || words_u16.is_empty() {
+        return None;
+    }
+    let mut total = 0;
+    for (a, b) in words_u16.iter().zip(&entry.words_u16) {
+        if a.len().abs_diff(b.len()) > VOCAB_WORD_DISTANCE {
+            return None;
+        }
+        let distance = damerau_levenshtein_u16(
+            a,
+            b,
+            &mut scratch.prev2,
+            &mut scratch.prev,
+            &mut scratch.curr,
+        );
+        if distance > VOCAB_WORD_DISTANCE {
+            return None;
+        }
+        total += distance;
+    }
+    let allowed = (entry.total_u16_len as f64 * VOCAB_SPAN_RATIO).floor() as usize;
+    (total <= allowed).then_some(total)
+}
+
 /// Rewrite one span of words to the closest entry, if one is close enough.
-fn match_span(span: &str, vocabulary: &[&str], matches: &mut Vec<VocabMatch>) -> String {
+fn match_span(
+    span: &str,
+    by_len: &HashMap<usize, Vec<PreppedEntry<'_>>>,
+    scratch: &mut DlScratch,
+    matches: &mut Vec<VocabMatch>,
+) -> String {
     let words = split_words(span);
     if words.is_empty() {
         return span.to_owned();
     }
+    let Some(candidates) = by_len.get(&words.len()) else {
+        return span.to_owned();
+    };
+    let words_u16: Vec<Vec<u16>> = words
+        .iter()
+        .map(|word| fold(word).encode_utf16().collect())
+        .collect();
     let trimmed = words.join(" ");
-    let mut best: Option<(&str, usize)> = None;
-    for &entry in vocabulary {
-        let entry_words = split_words(entry);
-        let Some(distance) = span_distance(&words, &entry_words) else {
+    let mut best: Option<(&PreppedEntry<'_>, usize)> = None;
+    for entry in candidates {
+        let Some(distance) = prepped_span_distance(&words_u16, entry, scratch) else {
             continue;
         };
         if best.is_none_or(|(_, current)| distance < current) {
@@ -142,12 +224,12 @@ fn match_span(span: &str, vocabulary: &[&str], matches: &mut Vec<VocabMatch>) ->
         }
     }
     match best {
-        Some((entry, _)) if fold(entry) != fold(&trimmed) => {
+        Some((entry, _)) if entry.folded_full != fold(&trimmed) => {
             matches.push(VocabMatch {
                 from: trimmed,
-                to: entry.to_owned(),
+                to: entry.raw.to_owned(),
             });
-            entry.to_owned()
+            entry.raw.to_owned()
         }
         _ => span.to_owned(),
     }
@@ -214,7 +296,8 @@ fn surrounding_punctuation(word: &str) -> (&str, &str) {
 fn match_words(
     part: &str,
     lengths: &[usize],
-    entries: &[&str],
+    by_len: &HashMap<usize, Vec<PreppedEntry<'_>>>,
+    scratch: &mut DlScratch,
     matches: &mut Vec<VocabMatch>,
 ) -> String {
     let mut tokens = split_keep_space(part);
@@ -227,7 +310,7 @@ fn match_words(
                 continue;
             }
             let before = matches.len();
-            let replaced = match_span(&window.join(" "), entries, matches);
+            let replaced = match_span(&window.join(" "), by_len, scratch, matches);
             if matches.len() > before {
                 let (leading, _) = surrounding_punctuation(window[0]);
                 let (_, trailing) = surrounding_punctuation(window[length - 1]);
@@ -240,6 +323,31 @@ fn match_words(
     tokens.concat()
 }
 
+fn bucket_vocabulary(vocabulary: &[String]) -> HashMap<usize, Vec<PreppedEntry<'_>>> {
+    let mut by_len: HashMap<usize, Vec<PreppedEntry<'_>>> = HashMap::new();
+    for entry in vocabulary {
+        let raw = entry.trim_matches(is_js_whitespace);
+        if raw.is_empty() {
+            continue;
+        }
+        let words_u16: Vec<Vec<u16>> = split_words(raw)
+            .into_iter()
+            .map(|word| fold(word).encode_utf16().collect())
+            .collect();
+        let total_u16_len = words_u16.iter().map(Vec::len).sum();
+        by_len
+            .entry(words_u16.len())
+            .or_default()
+            .push(PreppedEntry {
+                raw,
+                folded_full: fold(raw),
+                words_u16,
+                total_u16_len,
+            });
+    }
+    by_len
+}
+
 /// Rewrite the near-misses in one line, then the symbols.
 ///
 /// Wikilinks first, whole; then every window of the line's remaining words the
@@ -248,11 +356,8 @@ fn match_words(
 #[must_use]
 pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
     let mut matches = Vec::new();
-    let entries: Vec<&str> = vocabulary
-        .iter()
-        .map(|entry| entry.trim_matches(is_js_whitespace))
-        .filter(|entry| !entry.is_empty())
-        .collect();
+    let by_len = bucket_vocabulary(vocabulary);
+    let mut scratch = DlScratch::default();
 
     let mut out = String::new();
     let mut pos = 0;
@@ -263,7 +368,8 @@ pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
         let target = parts.next().unwrap_or_default();
         let fixed = match_span(
             target.trim_matches(is_js_whitespace),
-            &entries,
+            &by_len,
+            &mut scratch,
             &mut matches,
         );
         match parts.next() {
@@ -276,9 +382,8 @@ pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
 
     // Outside the links: the plain words, with the links masked so they are
     // neither matched twice nor split by the window.
-    let mut lengths: Vec<usize> = entries.iter().map(|e| split_words(e).len()).collect();
+    let mut lengths: Vec<usize> = by_len.keys().copied().collect();
     lengths.sort_unstable_by(|a, b| b.cmp(a));
-    lengths.dedup();
 
     let mut parts: Vec<&str> = Vec::new();
     let mut cursor = 0;
@@ -295,7 +400,13 @@ pub fn match_vocabulary(text: &str, vocabulary: &[String]) -> VocabMatchResult {
         if part.starts_with("[[") {
             rebuilt.push_str(part);
         } else {
-            rebuilt.push_str(&match_words(part, &lengths, &entries, &mut matches));
+            rebuilt.push_str(&match_words(
+                part,
+                &lengths,
+                &by_len,
+                &mut scratch,
+                &mut matches,
+            ));
         }
     }
 

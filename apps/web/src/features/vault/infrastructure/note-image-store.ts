@@ -93,14 +93,28 @@ export class NoteImageAssetStore implements IVaultAssetStore {
   /** A picture that cannot be read is left out, as the bucket store does. */
   async fetchBlobs(paths: readonly string[]): Promise<Map<string, Blob>> {
     const out = new Map<string, Blob>();
-    const theirs = paths.filter((path) => !noteImagePathOf(path));
-    if (theirs.length) for (const [path, blob] of await this.bucket.fetchBlobs(theirs)) out.set(path, blob);
+    const theirs: string[] = [];
+    const local: string[] = [];
     for (const path of paths) {
-      if (theirs.includes(path)) continue;
-      try {
-        out.set(path, await this.fetchBlob(path));
-      } catch (error) {
-        if (!(error instanceof BlobNotFoundError)) console.warn(`picture ${path} could not be read`, error);
+      if (noteImagePathOf(path)) local.push(path);
+      else theirs.push(path);
+    }
+    if (theirs.length) {
+      for (const [path, blob] of await this.bucket.fetchBlobs(theirs)) out.set(path, blob);
+    }
+    if (local.length) {
+      const results = await Promise.all(
+        local.map(async (path): Promise<readonly [string, Blob] | null> => {
+          try {
+            return [path, await this.fetchBlob(path)] as const;
+          } catch (error) {
+            if (!(error instanceof BlobNotFoundError)) console.warn(`picture ${path} could not be read`, error);
+            return null;
+          }
+        }),
+      );
+      for (const entry of results) {
+        if (entry) out.set(entry[0], entry[1]);
       }
     }
     return out;

@@ -568,10 +568,15 @@ pub async fn persist_all(state: &CollabState) {
 
 /// Replays every update log at startup. Returns how many docs were recovered.
 pub async fn recover(state: &CollabState) -> usize {
-    let ids = match list_logs(&state.config.log_dir) {
-        Ok(ids) => ids,
-        Err(err) => {
+    let log_dir = state.config.log_dir.clone();
+    let ids = match tokio::task::spawn_blocking(move || list_logs(&log_dir)).await {
+        Ok(Ok(ids)) => ids,
+        Ok(Err(err)) => {
             eprintln!("list update logs: {err}");
+            return 0;
+        }
+        Err(err) => {
+            eprintln!("list update logs task failed: {err}");
             return 0;
         }
     };
@@ -589,7 +594,11 @@ pub async fn recover(state: &CollabState) -> usize {
 /// Recovers one logged doc; `false` when its row is gone and the log was deleted.
 async fn recover_one(state: &CollabState, item_id: &str) -> Result<bool, String> {
     let Some(row) = state.store.load(item_id).await? else {
-        remove_log(&state.config.log_dir, item_id)?;
+        let log_dir = state.config.log_dir.clone();
+        let id = item_id.to_owned();
+        tokio::task::spawn_blocking(move || remove_log(&log_dir, &id))
+            .await
+            .map_err(|err| err.to_string())??;
         return Ok(false);
     };
     let closing = row.status == DocStatus::Closing;
@@ -649,7 +658,11 @@ fn spawn_persist_task(
 /// Deletes a shared doc: its row, its log and its open room. Open clients are told it closed.
 pub async fn close_doc(state: &CollabState, item_id: &str) -> Result<(), String> {
     state.store.delete(item_id).await?;
-    remove_log(&state.config.log_dir, item_id)?;
+    let log_dir = state.config.log_dir.clone();
+    let id = item_id.to_owned();
+    tokio::task::spawn_blocking(move || remove_log(&log_dir, &id))
+        .await
+        .map_err(|err| err.to_string())??;
     if let Some(room) = state.hub.remove(item_id) {
         room.send(Event::Close(event_json("closed")));
     }

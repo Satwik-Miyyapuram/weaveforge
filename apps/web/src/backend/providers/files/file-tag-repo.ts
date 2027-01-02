@@ -43,6 +43,7 @@ export interface TaggedPapers {
 }
 
 const TAGS = "tags";
+const TAG_DELETE_CONCURRENCY = 6;
 
 function normalize(names: readonly string[]): string[] {
   return readyCore().normalizeTags([...names]);
@@ -111,9 +112,17 @@ export class FileTagRepository implements ITagRepository, ITagManager {
   }
 
   async delete(id: string): Promise<void> {
-    for (const paperId of await this.listPapersForTag(id)) {
-      await editTags(this.papers, paperId, (tags) => tags.filter((t) => t !== id));
-    }
+    const paperIds = await this.listPapersForTag(id);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < paperIds.length) {
+        const paperId = paperIds[cursor++]!;
+        await editTags(this.papers, paperId, (tags) => tags.filter((t) => t !== id));
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(TAG_DELETE_CONCURRENCY, paperIds.length) }, () => worker()),
+    );
     await this.settings.set([TAGS, id], undefined);
   }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { paperKey, removePaper } from "./remove-paper";
@@ -19,7 +19,7 @@ import { getPaperPriority, readPaperLastPage, setPaperPriority, type ReadingPrio
 import { useRouter } from "next/navigation";
 
 /** Compact paper card in the grid; clicking opens the full note page. */
-export function PaperCard({
+export const PaperCard = memo(function PaperCard({
   paper,
   readOnly = false,
   isPinned = false,
@@ -39,12 +39,13 @@ export function PaperCard({
   readOnly?: boolean;
   isPinned?: boolean;
   sharedByName?: string;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
   onReplace: (p: Paper) => void;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  const handleOpen = useCallback(() => onOpen(paper.id), [onOpen, paper.id]);
 
   function changeStatus(status: PaperStatus) {
     void runStatusChange(
@@ -104,7 +105,7 @@ export function PaperCard({
     <EntityCard
       className="paper-card"
       tone={paper.status}
-      onActivate={onOpen}
+      onActivate={handleOpen}
       // Rows imported before titles were cleaned still carry the filename.
       title={readyCore().titleFromFileName(paper.title)}
       badge={readOnly ? <PinnedPaperBadge ownerName={sharedByName} /> : undefined}
@@ -135,7 +136,7 @@ export function PaperCard({
             extraItems={[
               ...paperRowMenuItems({
                 hasReader: rowHasRemoteReader(paper),
-                openNote: onOpen,
+                openNote: handleOpen,
                 openReader: () => router.push(readyCore().buildLocusLink({ paperId: paper.id })),
                 copyReference: () => void copyPaperAs("reference", paper, getContainer().papers),
                 copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
@@ -159,4 +160,4 @@ export function PaperCard({
       </div>
     </EntityCard>
   );
-}
+});

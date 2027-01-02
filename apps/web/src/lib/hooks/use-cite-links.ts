@@ -107,18 +107,24 @@ export function loadCiteLinkCatalog(): Promise<CiteLinkCatalog> {
   const key = cacheProjectId() ?? "";
   let catalog = sharedCatalog.get(key) as Promise<CiteLinkCatalog> | undefined;
   if (!catalog) {
-    catalog = loadFreshCatalog(c);
+    catalog = loadFreshCatalog(c, key);
     sharedCatalog.set(key, catalog);
   }
   return catalog;
 }
 
-async function loadFreshCatalog(c: ReturnType<typeof getContainer>): Promise<CiteLinkCatalog> {
+async function loadFreshCatalog(c: ReturnType<typeof getContainer>, key: string): Promise<CiteLinkCatalog> {
+  let hadError = false;
+  const onError = () => {
+    hadError = true;
+    return null;
+  };
   const [papersData, vaultData, reportData] = await Promise.all([
-    c.papers.loadScreenData().catch(() => null),
-    c.vault.loadScreenData().catch(() => null),
-    c.report.loadScreenData().catch(() => null),
+    c.papers.loadScreenData().catch(onError),
+    c.vault.loadScreenData().catch(onError),
+    c.report.loadScreenData().catch(onError),
   ]);
+  if (hadError) sharedCatalog.delete(key);
   return citeCatalogFrom(papersData?.papers ?? [], vaultData?.flat ?? [], reportData?.flat ?? []);
 }
 

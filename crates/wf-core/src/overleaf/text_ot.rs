@@ -72,7 +72,7 @@ pub fn apply_op(text: &str, op: &[TextComponent]) -> Result<String, String> {
                 // JS `slice` clamps both ends, so an empty delete past the end is a no-op.
                 let units: Vec<u16> = d.encode_utf16().collect();
                 let start = (*p).min(out.len());
-                let end = (p + units.len()).min(out.len());
+                let end = p.saturating_add(units.len()).min(out.len());
                 if out[start..end] != units[..] {
                     return Err("Delete does not match the document.".to_owned());
                 }
@@ -106,7 +106,7 @@ fn transform_position(pos: usize, c: &TextComponent, insert_after: bool) -> usiz
     match c {
         TextComponent::Insert { p, i } => {
             if *p < pos || (*p == pos && insert_after) {
-                pos + utf16_len(i)
+                pos.saturating_add(utf16_len(i))
             } else {
                 pos
             }
@@ -115,7 +115,7 @@ fn transform_position(pos: usize, c: &TextComponent, insert_after: bool) -> usiz
             let len = utf16_len(d);
             if pos <= *p {
                 pos
-            } else if pos <= p + len {
+            } else if pos <= p.saturating_add(len) {
                 *p
             } else {
                 pos - len
@@ -137,7 +137,9 @@ fn transform_delete_over_delete(
 ) -> Result<(), String> {
     let cd_len = utf16_len(d);
     let od_len = utf16_len(od);
-    if p >= op + od_len {
+    let cd_end = p.saturating_add(cd_len);
+    let od_end = op.saturating_add(od_len);
+    if p >= od_end {
         append(
             dest,
             TextComponent::Delete {
@@ -145,18 +147,18 @@ fn transform_delete_over_delete(
                 d: d.to_owned(),
             },
         );
-    } else if p + cd_len <= op {
+    } else if cd_end <= op {
         append(dest, c.clone());
     } else {
         let mut kept = String::new();
         if p < op {
             kept = slice16(d, 0, op - p);
         }
-        if p + cd_len > op + od_len {
-            kept.push_str(&slice16(d, op + od_len - p, cd_len));
+        if cd_end > od_end {
+            kept.push_str(&slice16(d, od_end - p, cd_len));
         }
         let start = p.max(op);
-        let end = (p + cd_len).min(op + od_len);
+        let end = cd_end.min(od_end);
         if slice16(d, start - p, end - p) != slice16(od, start - op, end - op) {
             return Err("Overlapping deletes do not match.".to_owned());
         }
@@ -418,5 +420,15 @@ mod tests {
             let theirs = random_op(doc, &mut rng);
             let _ = converges(doc, &ours, &theirs);
         }
+    }
+
+    #[test]
+    fn delete_at_usize_max_does_not_panic() {
+        let op = [TextComponent::Delete {
+            p: usize::MAX,
+            d: "x".into(),
+        }];
+        assert!(apply_op("abc", &op).is_err());
+        assert!(transform_x(&op, &op).is_ok());
     }
 }

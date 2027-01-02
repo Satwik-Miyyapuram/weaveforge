@@ -282,14 +282,18 @@ fn store_grouped(
 ) -> Result<Vec<ChunkWrite>, String> {
     // (experiment folder, run) -> rows, so each chunk holds one run.
     let mut groups: Vec<((&str, String), Vec<CsvMetric>)> = Vec::new();
+    let mut index_by_key: HashMap<(&str, String), usize> = HashMap::new();
     for point in points {
         let experiment = point.get("experiment_id").and_then(Value::as_str);
         let dir = experiment_dir(dirs, experiment)?;
         let row = to_metric(point).ok_or_else(|| format!("bad point {point}"))?;
         let key = (dir, row.run.clone());
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, rows)) => rows.push(row),
-            None => groups.push((key, vec![row])),
+        if let Some(&idx) = index_by_key.get(&key) {
+            groups[idx].1.push(row);
+        } else {
+            let idx = groups.len();
+            let _ = index_by_key.insert(key.clone(), idx);
+            groups.push((key, vec![row]));
         }
     }
     // Check every name first, so a row is stored whole or not at all.

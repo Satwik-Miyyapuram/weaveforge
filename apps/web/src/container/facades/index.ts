@@ -54,7 +54,6 @@ import type {
   Milestone,
   ParsedReference,
 } from "@weaveforge/core";
-import { MattermostNotifier } from "../../features/sync/infrastructure/parts";
 
 export * from "./papers";
 export * from "./paper-fields";
@@ -186,6 +185,7 @@ export class DashboardFacade {
 /** Posts one test message per distinct channel the switched-on events route to. */
 export async function postMattermostTest(integration: Integration): Promise<string[]> {
   const posts = readyCore().mattermostTestPosts(integration);
+  const { MattermostNotifier } = await import("../../features/sync/infrastructure/parts");
   const notifier = new MattermostNotifier();
   for (const p of posts) {
     await notifier.post(integration, p.message, p.channel);

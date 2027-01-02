@@ -27,13 +27,21 @@ export function useReadingPlace({
   useEffect(() => {
     const host = containerRef.current;
     if (!host || !screenActive) return;
+    let rafId = 0;
     const onScroll = () => {
-      if (!host.getClientRects().length) return;
-      const anchor = topPageAnchor(host);
-      if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        if (!host.getClientRects().length) return;
+        const anchor = topPageAnchor(host);
+        if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
+      });
     };
     host.addEventListener("scroll", onScroll, { passive: true });
-    return () => host.removeEventListener("scroll", onScroll);
+    return () => {
+      host.removeEventListener("scroll", onScroll);
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
   }, [containerRef, screenActive, safeUrl]);
 
   // After the reopen lays the pages out, or on show after a short hide that

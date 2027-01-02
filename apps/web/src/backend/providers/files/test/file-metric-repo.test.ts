@@ -132,3 +132,26 @@ test("reads the exporter's chunk shape", async () => {
     { experimentId: "e1", metric: "loss", step: 3, value: 0.25, wallTime: "2026-01-01T00:00:03Z" },
   ]);
 });
+
+test("latestActivityAt resolves many experiments in one pass with bounded concurrency", async () => {
+  const { fs, repo, experiment } = await setup();
+  const ids: string[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    ids.push(await experiment());
+  }
+  await repo.append(
+    ids.map((id, i) => pt(id, { step: 1, wallTime: `2026-01-01T1${i}:00:00.000Z` })),
+  );
+  let experimentWalks = 0;
+  const origWalk = fs.walk.bind(fs);
+  fs.walk = function (dir: string) {
+    if (dir === "thesis/experiments") experimentWalks += 1;
+    return origWalk(dir);
+  };
+  const activity = await repo.latestActivityAt(ids);
+  assert.equal(experimentWalks, 1);
+  assert.equal(activity.size, 8);
+  for (let i = 0; i < ids.length; i += 1) {
+    assert.equal(activity.get(ids[i]!), Date.parse(`2026-01-01T1${i}:00:00.000Z`));
+  }
+});

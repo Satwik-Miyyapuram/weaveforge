@@ -33,10 +33,18 @@ export function FigureSnipOverlay({
   onClose: () => void;
 }) {
   const overlayRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragNow, setDragNow] = useState<{ x: number; y: number } | null>(null);
   const [capture, setCapture] = useState<SnipCapture | null>(null);
   const [caption, setCaption] = useState("");
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const url = capture?.previewUrl;
@@ -123,6 +131,7 @@ export function FigureSnipOverlay({
       out.toBlob((blob) => {
         out.width = 0;
         out.height = 0;
+        if (!mountedRef.current) return;
         if (!blob) {
           showToast("Could not encode snipped figure.");
           return;

@@ -60,10 +60,15 @@ async function makeThumbnail(blob: Blob): Promise<Blob | null> {
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
       canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return null;
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.76));
+      try {
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.76));
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     } finally {
       bitmap.close();
     }

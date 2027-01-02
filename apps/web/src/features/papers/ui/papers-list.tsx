@@ -723,7 +723,7 @@ export function PapersScreen() {
               readOnly={isReadOnlyPaper(p.id)}
               isPinned={pinnedSharedBy.has(p.id)}
               sharedByName={sharedOwnerName(p.id)}
-              onOpen={() => openPaperById(p.id)}
+              onOpen={openPaperById}
               onReplace={replace}
               onChanged={refresh}
             />

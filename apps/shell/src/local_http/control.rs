@@ -515,7 +515,11 @@ impl LocalApiControl {
         self.write_tokens(&kept).await?;
         // A revoked token in the file would only make clients fail with a 401.
         if saved.is_some_and(|s| s.token_id == id) {
-            remove_mcp_connection(&self.deps.paths.file).map_err(|e| e.to_string())?;
+            let file = self.deps.paths.file.clone();
+            tokio::task::spawn_blocking(move || remove_mcp_connection(&file))
+                .await
+                .map_err(|e| format!("Remove MCP connection task failed: {e}"))?
+                .map_err(|e| e.to_string())?;
         }
         Ok(self.snapshot(state, None).await)
     }
@@ -557,9 +561,13 @@ impl LocalApiControl {
             api_url,
             ..connection
         };
-        if let Err(error) =
-            write_mcp_connection(&self.deps.paths, &connection, &(self.deps.tools)())
-        {
+        let paths = self.deps.paths.clone();
+        let tools = (self.deps.tools)();
+        let write_result =
+            tokio::task::spawn_blocking(move || write_mcp_connection(&paths, &connection, &tools))
+                .await
+                .map_err(|e| format!("Write MCP connection task failed: {e}"))?;
+        if let Err(error) = write_result {
             let mut message = format!(
                 "Could not write {}: {error}",
                 self.deps.paths.file.display()
@@ -580,14 +588,22 @@ impl LocalApiControl {
 
     async fn disconnect(&self, state: &State) -> Reply {
         let tokens = self.read_tokens().await;
-        if let Some(saved) = read_mcp_connection(&self.deps.paths.file) {
+        let read_file = self.deps.paths.file.clone();
+        let saved = tokio::task::spawn_blocking(move || read_mcp_connection(&read_file))
+            .await
+            .map_err(|e| format!("Read MCP connection task failed: {e}"))?;
+        if let Some(saved) = saved {
             let kept: Vec<TokenRecord> = tokens
                 .into_iter()
                 .filter(|t| t.id != saved.token_id)
                 .collect();
             self.write_tokens(&kept).await?;
         }
-        remove_mcp_connection(&self.deps.paths.file).map_err(|e| e.to_string())?;
+        let remove_file = self.deps.paths.file.clone();
+        tokio::task::spawn_blocking(move || remove_mcp_connection(&remove_file))
+            .await
+            .map_err(|e| format!("Remove MCP connection task failed: {e}"))?
+            .map_err(|e| e.to_string())?;
         Ok(self.snapshot(state, None).await)
     }
 

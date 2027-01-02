@@ -8,7 +8,7 @@ import type { ReadingList } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { ScreenLoading } from "@/components/screen-loading";
 import { FileDropZone } from "@/components/file-drop-zone";
-import { loadPinnedOwnerNames } from "@/features/sharing/application/parts";
+import { usePinnedOwnerNames } from "@/features/sharing";
 import {
   createNoteFromLink as createOrReuseNote,
   importNotesFromFiles,
@@ -81,11 +81,12 @@ export function VaultScreen() {
 
   const loadScreen = useCallback(async (): Promise<VaultViewData> => {
     const data = await getContainer().vault.loadScreenData();
-    const ownerNames = await loadPinnedOwnerNames(data.pinnedSharedBy);
-    return { ...data, ownerNames };
+    // Owner labels arrive separately — see usePinnedOwnerNames.
+    return { ...data, ownerNames: emptyMap<string, string>() };
   }, []);
 
   const { data, loading, error: loadError, reload: load, setData } = useScreenData("vault", loadScreen);
+  usePinnedOwnerNames(data, setData);
 
   // Paper and report titles feed only `[[link]]` completion: they load beside the list, not before it.
   const [links, setLinks] = useState<LinkTargets | null>(null);

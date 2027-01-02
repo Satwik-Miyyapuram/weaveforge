@@ -166,6 +166,7 @@ fn corner_mask(points: &[[f64; 2]], corner_span: f64) -> Vec<bool> {
         while ahead < n - 1 && apart(points[ahead], q) < corner_span {
             ahead += 1;
         }
+        // Keep `CORNER_SPAN` on `back` to preserve bit-exact golden parity with the TS reference (`freedraw_golden`).
         if apart(points[back], q) < CORNER_SPAN || apart(points[ahead], q) < corner_span {
             continue;
         }
@@ -762,22 +763,86 @@ pub fn js_number(x: f64) -> String {
     format!("{x}")
 }
 
+/// Fixed-size stack buffer for zero-allocation number formatting.
+struct StackBuf {
+    buf: [u8; 64],
+    len: usize,
+}
+
+impl StackBuf {
+    fn new() -> Self {
+        Self {
+            buf: [0; 64],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.buf[..self.len]).unwrap_or_default()
+    }
+}
+
+impl std::fmt::Write for StackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let end = self.len.saturating_add(bytes.len());
+        if end > self.buf.len() {
+            return Err(std::fmt::Error);
+        }
+        self.buf[self.len..end].copy_from_slice(bytes);
+        self.len = end;
+        Ok(())
+    }
+}
+
+/// Formats `x` identically to [`js_number`] into a stack buffer with no heap allocation.
+fn format_js_number_stack(x: f64) -> StackBuf {
+    use std::fmt::Write as _;
+
+    let mut buf = StackBuf::new();
+    if x.is_nan() {
+        let _ = buf.write_str("NaN");
+        return buf;
+    }
+    if x.is_infinite() {
+        let _ = buf.write_str(if x > 0.0 { "Infinity" } else { "-Infinity" });
+        return buf;
+    }
+    let x = x + 0.0;
+    let a = x.abs();
+    if x != 0.0 && (a < 1e-6 || a >= 1e21) {
+        let mut raw = StackBuf::new();
+        let _ = write!(raw, "{x:e}");
+        let s = raw.as_str();
+        if let Some(e) = s.find('e')
+            && !s[e + 1..].starts_with('-')
+        {
+            let _ = buf.write_str(&s[..e]);
+            let _ = buf.write_str("e+");
+            let _ = buf.write_str(&s[e + 1..]);
+            return buf;
+        }
+        return raw;
+    }
+    let _ = write!(buf, "{x}");
+    buf
+}
+
 /// Excalidraw's `TO_FIXED_PRECISION` replace: keeps at most two digits after
 /// each decimal point and drops the rest of that number (digits, `e`, `-`).
-fn to_fixed_precision(s: &str) -> String {
+fn write_fixed_precision(s: &str, out: &mut impl std::fmt::Write) {
     let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i];
-        out.push(c as char);
+        let _ = out.write_char(c as char);
         i += 1;
         if c != b'.' {
             continue;
         }
         let mut kept = 0;
         while kept < 2 && i < bytes.len() && bytes[i].is_ascii_digit() {
-            out.push(bytes[i] as char);
+            let _ = out.write_char(bytes[i] as char);
             i += 1;
             kept += 1;
         }
@@ -786,37 +851,48 @@ fn to_fixed_precision(s: &str) -> String {
             i += 1;
         }
     }
-    out
 }
 
 fn svg_path_from_stroke(points: &[[f64; 2]]) -> String {
     if points.is_empty() {
         return String::new();
     }
-    let pt = |p: [f64; 2]| format!("{},{}", js_number(p[0]), js_number(p[1]));
+    let push_pt = |out: &mut String, p: [f64; 2]| {
+        write_fixed_precision(format_js_number_stack(p[0]).as_str(), out);
+        out.push(',');
+        write_fixed_precision(format_js_number_stack(p[1]).as_str(), out);
+    };
     let med = |a: [f64; 2], b: [f64; 2]| [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
     let max = points.len() - 1;
-    let mut parts: Vec<String> = vec!["M".to_owned(), pt(points[0]), "Q".to_owned()];
+    let mut out = String::with_capacity(points.len() * 32);
+    out.push_str("M ");
+    push_pt(&mut out, points[0]);
+    out.push_str(" Q ");
     for (i, &p) in points.iter().enumerate() {
-        parts.push(pt(p));
+        if i > 0 {
+            out.push(' ');
+        }
+        push_pt(&mut out, p);
+        out.push(' ');
         if i == max {
-            parts.push(pt(med(p, points[0])));
-            parts.push("L".to_owned());
-            parts.push(pt(points[0]));
-            parts.push("Z".to_owned());
+            push_pt(&mut out, med(p, points[0]));
+            out.push_str(" L ");
+            push_pt(&mut out, points[0]);
+            out.push_str(" Z");
         } else {
-            parts.push(pt(med(p, points[i + 1])));
+            push_pt(&mut out, med(p, points[i + 1]));
         }
     }
-    to_fixed_precision(&parts.join(" "))
+    out
 }
 
 /// A number as it reads back from [`svg_path_from_stroke`]'s text: `String(x)`
 /// cut to two decimals, so the curves trace the same geometry as the path.
 fn path_number(x: f64) -> f64 {
-    to_fixed_precision(&js_number(x))
-        .parse()
-        .unwrap_or(f64::NAN)
+    let raw = format_js_number_stack(x);
+    let mut fixed = StackBuf::new();
+    write_fixed_precision(raw.as_str(), &mut fixed);
+    fixed.as_str().parse().unwrap_or(f64::NAN)
 }
 
 /// [`svg_path_from_stroke`] as numbers: the start, then a control and an end
