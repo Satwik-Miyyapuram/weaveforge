@@ -23,6 +23,7 @@ import {
   type Project,
 } from "@weaveforge/core";
 import { typedCore } from "@/lib/rust-core";
+import { tempPathFor } from "@/lib/temp-path";
 
 /** The subfolders a new project starts with; the Rust `ENTITY_DIRS`. */
 export const PROJECT_FOLDERS = ["notes", "papers", "reading-lists", "report", "experiments", "plan", "logbook"] as const;
@@ -50,6 +51,8 @@ export function projectFolderName(raw: string): string {
 
 export class FileProjectRepository implements IProjectRepository, IProjectManager {
   private renamed: Promise<void> | null = null;
+  /** Per-folder FIFO queue so concurrent `writeExtras` updates never collide or lose edits. */
+  private readonly extrasQueue = new Map<string, Promise<void>>();
 
   /**
    * `onFolderMoved` re-keys what is kept by path outside the project's own settings (share keys, paper keys,
@@ -151,22 +154,32 @@ export class FileProjectRepository implements IProjectRepository, IProjectManage
    * Merges into the existing file, so keys this app does not know survive; temp file then rename.
    * A file that cannot be parsed is refused rather than replaced, so a hand-edit with a typo keeps its keys.
    */
-  private async writeExtras(folder: string, extras: Record<string, unknown>): Promise<void> {
-    const path = `${folder}/${EXTRAS}`;
-    let current: Record<string, unknown>;
-    try {
-      current = await this.readJsonStrict(path);
-    } catch {
-      throw new ProjectValidationError(`${path} cannot be read as JSON; fix or remove it, then try again.`);
-    }
-    const next = { ...current };
-    for (const [key, value] of Object.entries(extras)) {
-      if (value === undefined) delete next[key];
-      else next[key] = value;
-    }
-    await this.fs.mkdirp(`${folder}/.weaveforge`);
-    await this.fs.writeFile(`${path}.tmp`, JSON.stringify(next, null, 2) + "\n");
-    await this.fs.rename(`${path}.tmp`, path);
+  private writeExtras(folder: string, extras: Record<string, unknown>): Promise<void> {
+    const prior = this.extrasQueue.get(folder) ?? Promise.resolve();
+    const run = prior.then(async () => {
+      const path = `${folder}/${EXTRAS}`;
+      let current: Record<string, unknown>;
+      try {
+        current = await this.readJsonStrict(path);
+      } catch {
+        throw new ProjectValidationError(`${path} cannot be read as JSON; fix or remove it, then try again.`);
+      }
+      const next = { ...current };
+      for (const [key, value] of Object.entries(extras)) {
+        if (value === undefined) delete next[key];
+        else next[key] = value;
+      }
+      await this.fs.mkdirp(`${folder}/.weaveforge`);
+      const tmp = tempPathFor(path);
+      await this.fs.writeFile(tmp, JSON.stringify(next, null, 2) + "\n");
+      await this.fs.rename(tmp, path);
+    });
+    const tail = run.catch(() => undefined);
+    this.extrasQueue.set(folder, tail);
+    void tail.then(() => {
+      if (this.extrasQueue.get(folder) === tail) this.extrasQueue.delete(folder);
+    });
+    return run;
   }
 
   /**

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot};
 
-use crate::relay::shared::Answer;
+use crate::relay::shared::{Answer, read_capped};
 
 /// How long a reply to one emitted event is awaited.
 const ACK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -27,6 +27,10 @@ const MAX_POLL_FAILURES: u32 = 3;
 const ROOM_IDLE: Duration = Duration::from_secs(90);
 /// Events kept for the page; past this the page is told to reload the document.
 const MAX_EVENTS: usize = 1000;
+/// Largest socket.io handshake body we accept (a real handshake is ~40 bytes).
+const MAX_HANDSHAKE_BYTES: usize = 64 * 1024;
+/// Largest xhr-polling payload we buffer before treating the poll as failed.
+const MAX_POLL_BYTES: usize = 16 * 1024 * 1024;
 
 /// One socket.io 0.9 frame, `type:id:endpoint:data`.
 #[derive(Debug, PartialEq)]
@@ -214,13 +218,14 @@ impl Room {
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
         let status = reply.status().as_u16();
-        let body = reply
-            .text()
-            .await
-            .map_err(|e| crate::overleaf_workshop::unreached(&e))?;
         if status != 200 {
             return Err(format!("Overleaf refused the live connection ({status})."));
         }
+        let bytes = read_capped(reply, MAX_HANDSHAKE_BYTES)
+            .await
+            .map_err(|e| crate::overleaf_workshop::unreached(&e))?
+            .ok_or_else(|| "Overleaf returned an unexpectedly large handshake.".to_owned())?;
+        let body = String::from_utf8_lossy(&bytes);
         let sid = handshake_sid(&body)?;
         let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
         let room = Arc::new(Self {
@@ -264,7 +269,13 @@ impl Room {
                 Ok(r) if r.status().is_success() => tokio::select! {
                     biased;
                     _ = shutdown.changed() => break,
-                    text = r.text() => text.ok(),
+                    capped = read_capped(r, MAX_POLL_BYTES) => match capped {
+                        Ok(Some(bytes)) => Some(
+                            String::from_utf8(bytes)
+                                .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+                        ),
+                        _ => None,
+                    },
                 },
                 _ => None,
             };
@@ -1215,5 +1226,29 @@ mod tests {
         )
         .await;
         assert_eq!(no_room.status, 410);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_oversized_handshake_is_rejected() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut sock).await;
+            let oversized = "a".repeat(MAX_HANDSHAKE_BYTES + 128);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                oversized.len()
+            );
+            let _ = sock.write_all(head.as_bytes()).await;
+            let _ = sock.write_all(oversized.as_bytes()).await;
+        }));
+        let client = reqwest::Client::new();
+        let base = format!("http://{addr}/");
+        let err = Room::open(&client, &base, "c=1", PROJECT)
+            .await
+            .err()
+            .expect("oversized handshake should fail");
+        assert!(err.contains("large handshake"), "unexpected error: {err}");
     }
 }

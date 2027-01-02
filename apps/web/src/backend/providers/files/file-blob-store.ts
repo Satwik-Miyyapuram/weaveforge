@@ -178,7 +178,22 @@ export class FileBlobStore implements IBlobFetcher {
     fallbackContentType?: string,
   ): Promise<Map<string, Blob>> {
     const blobs = new Map<string, Blob>();
-    for (const path of paths) blobs.set(path, await this.fetchBlob(bucket, path, fallbackContentType));
+    if (paths.length === 0) return blobs;
+    // Bounded concurrency avoids N sequential IPC + SHA-256 stalls while capping peak buffer RAM.
+    const concurrency = Math.min(8, paths.length);
+    const results: (Blob | undefined)[] = new Array(paths.length);
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < paths.length) {
+        const index = cursor;
+        cursor += 1;
+        results[index] = await this.fetchBlob(bucket, paths[index]!, fallbackContentType);
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    for (let i = 0; i < paths.length; i += 1) {
+      blobs.set(paths[i]!, results[i]!);
+    }
     return blobs;
   }
 }
