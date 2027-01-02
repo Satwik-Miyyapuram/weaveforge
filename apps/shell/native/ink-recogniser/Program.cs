@@ -320,10 +320,21 @@ internal static class Program
                 var maxX = double.NegativeInfinity;
                 var minY = double.PositiveInfinity;
                 var maxY = double.NegativeInfinity;
+                var pathLen = 0.0;
+                var prevX = 0.0;
+                var prevY = 0.0;
                 for (var at = 0; at + Stride <= flat.Length && points.Count < MaxPointsPerStroke; at += Stride)
                 {
                     var x = (flat[at] - originX) * scale + 16.0;
                     var y = (flat[at + 1] - originY) * scale + 16.0;
+                    if (points.Count > 0)
+                    {
+                        var dx = x - prevX;
+                        var dy = y - prevY;
+                        pathLen += Math.Sqrt(dx * dx + dy * dy);
+                    }
+                    prevX = x;
+                    prevY = y;
                     if (x < minX) minX = x;
                     if (x > maxX) maxX = x;
                     if (y < minY) minY = y;
@@ -345,15 +356,21 @@ internal static class Program
                 strokes.Add(stroke);
                 ownerOfStroke[stroke.Id] = index;
                 strokeBoxes.Add((stroke.Id, minX, maxX, minY, maxY, points[0].Position, points[^1].Position));
-                // Long flat horizontal strokes (underlines, section dividers) confuse InkAnalyzer
-                // if forced to Writing; mark them Drawing so underlined headings recognise cleanly.
+                // Long straight flat horizontal strokes (underlines, section dividers) confuse
+                // InkAnalyzer if forced to Writing; require near-straight path length
+                // (pathLen <= 1.25 * spanX) so continuous cursive words like "minimum" are never dropped.
                 var spanX = maxX - minX;
                 var spanY = maxY - minY;
-                var isUnderline = medianBodyDip > 1.0
+                var isStraightHorizontal = spanX > 1.0 && pathLen <= 1.25 * spanX;
+                var isUnderline = isStraightHorizontal
+                    && medianBodyDip > 1.0
                     && spanX > 3.5 * medianBodyDip
                     && spanY < 0.30 * medianBodyDip
                     && spanX > 8.0 * Math.Max(spanY, 0.5);
-                var isStandaloneRule = spanX >= 85.0 && spanY < 0.15 * spanX;
+                var isStandaloneRule = isStraightHorizontal
+                    && spanX >= 85.0
+                    && spanY <= 12.0
+                    && spanY < 0.12 * spanX;
                 if (isUnderline || isStandaloneRule)
                 {
                     drawingIds.Add(stroke.Id);

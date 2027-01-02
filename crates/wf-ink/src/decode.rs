@@ -180,6 +180,21 @@ struct Chosen {
     others: Vec<String>,
 }
 
+/// True for CamelCase technical identifiers (e.g. `ResNet`, `PyTorch`, `LaTeX`, `dSprites`)
+/// or short all-caps acronyms (2–5 uppercase ASCII letters like `VAE`, `SGD`, `GNN`, `KL`).
+fn is_technical_casing(word: &str) -> bool {
+    let letters: Vec<char> = word.chars().filter(|&c| is_letter(c)).collect();
+    if letters.len() < 2 {
+        return false;
+    }
+    let has_lower = letters.iter().any(|c| c.is_lowercase());
+    let has_internal_upper = letters.iter().skip(1).any(|c| c.is_uppercase());
+    if has_lower && has_internal_upper {
+        return true;
+    }
+    letters.len() <= 5 && letters.iter().all(char::is_ascii_uppercase)
+}
+
 /// The reading to keep for one word; `None` when it has no non-blank reading.
 fn choose_reading(word: &InkWordReadings, vocabulary: &HashSet<String>) -> Option<Chosen> {
     let candidates: Vec<&str> = word
@@ -223,6 +238,16 @@ fn choose_reading(word: &InkWordReadings, vocabulary: &HashSet<String>) -> Optio
         (term.to_owned(), true)
     } else if !has_letters(top) || is_known(top) != Some(false) {
         (top.to_owned(), true)
+    } else if is_technical_casing(top) {
+        // Keep intentional CamelCase (`ResNet`, `PyTorch`) and short ALL-CAPS acronyms
+        // (`VAE`, `SGD`, `GNN`) intact instead of letting spellcheck overwrite them with
+        // an unrelated dictionary word (`Reset`, `VIE`, `SAD`) or flattening their case.
+        let top_folded = fold(top);
+        let case_match = eligible
+            .iter()
+            .copied()
+            .any(|c| is_known(c) == Some(true) && fold(c) == top_folded);
+        (top.to_owned(), case_match)
     } else {
         match eligible.iter().copied().find(|c| is_known(c) == Some(true)) {
             Some(word) => (unjoined(word, top), true),
@@ -577,5 +602,36 @@ mod tests {
             &[],
         );
         assert_eq!(kept.alternatives, Some(vec!["ho".to_owned()]));
+    }
+
+    #[test]
+    fn preserves_camelcase_and_short_acronyms_over_unrelated_spellcheck_alternates() {
+        let camel = decode_ink_words(
+            &[word(
+                &["ResNet", "Resnet", "Reset"],
+                Some(&[false, true, true]),
+                None,
+            )],
+            &[],
+            Some("ResNet"),
+        );
+        assert_eq!(camel.text, "ResNet");
+        assert_eq!(camel.conf, INK_ENGINE_MAX_CONFIDENCE);
+
+        let acronym = decode_ink_words(
+            &[word(
+                &["VAE", "ARE", "VIE"],
+                Some(&[false, true, true]),
+                None,
+            )],
+            &[],
+            Some("VAE"),
+        );
+        assert_eq!(acronym.text, "VAE");
+        assert!(acronym.conf < INK_UNSURE_CONFIDENCE);
+        assert_eq!(
+            acronym.alternatives,
+            Some(vec!["ARE".to_owned(), "VIE".to_owned()])
+        );
     }
 }

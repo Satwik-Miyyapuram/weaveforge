@@ -73,17 +73,23 @@ pub fn ink_stroke_band(points: &[f64]) -> Option<(f64, f64)> {
     y_min.is_finite().then_some((y_min, y_max))
 }
 
-/// A stroke's 2D bounding box over finite `(x, y)` pairs.
-fn stroke_bounds(points: &[f64]) -> Option<(f64, f64, f64, f64)> {
+/// A stroke's 2D bounding box and polyline arc length over finite `(x, y)` pairs.
+fn stroke_bounds(points: &[f64]) -> Option<(f64, f64, f64, f64, f64)> {
     let mut x_min = f64::INFINITY;
     let mut x_max = f64::NEG_INFINITY;
     let mut y_min = f64::INFINITY;
     let mut y_max = f64::NEG_INFINITY;
+    let mut path_len = 0.0;
+    let mut prev: Option<(f64, f64)> = None;
     for pair in points.as_chunks::<2>().0 {
         let (x, y) = (pair[0], pair[1]);
         if !x.is_finite() || !y.is_finite() {
             continue;
         }
+        if let Some((px, py)) = prev {
+            path_len += (x - px).hypot(y - py);
+        }
+        prev = Some((x, y));
         if x < x_min {
             x_min = x;
         }
@@ -97,7 +103,7 @@ fn stroke_bounds(points: &[f64]) -> Option<(f64, f64, f64, f64)> {
             y_max = y;
         }
     }
-    (x_min.is_finite() && y_min.is_finite()).then_some((x_min, x_max, y_min, y_max))
+    (x_min.is_finite() && y_min.is_finite()).then_some((x_min, x_max, y_min, y_max, path_len))
 }
 
 fn start_time(stroke: &SegmentStroke, index: usize) -> f64 {
@@ -129,6 +135,7 @@ struct BoxStroke {
     x_mid: f64,
     y_mid: f64,
     height: f64,
+    path_len: f64,
     is_single_point: bool,
 }
 
@@ -182,9 +189,9 @@ impl Draft {
         }
     }
 
-    /// Local `(y_mid, y_min, y_max)` of this line near horizontal position `x`,
-    /// computed from up to 5 horizontally nearest body strokes so a gentle
-    /// handwriting slant stays one line across the width of a page.
+    /// Local `(y_mid, y_min, y_max)` of this line extrapolated to horizontal
+    /// position `x`, computed from nearby body strokes plus a bounded linear
+    /// slope so uphill/downhill handwriting on unruled pages stays one line.
     fn local_band(&self, x: f64, typical_h: f64) -> (f64, f64, f64) {
         let mut nearest: Vec<(f64, &BoxStroke)> = self
             .body
@@ -223,7 +230,50 @@ impl Draft {
         let mut maxs: Vec<f64> = picked.iter().map(|b| b.y_max).collect();
         maxs.sort_by(f64::total_cmp);
         let y_max = median_of_sorted(&maxs);
-        (y_mid, y_min, y_max)
+
+        let slope = self.baseline_slope(typical_h);
+        if slope == 0.0 {
+            return (y_mid, y_min, y_max);
+        }
+        let mut xs: Vec<f64> = picked.iter().map(|b| b.x_mid).collect();
+        xs.sort_by(f64::total_cmp);
+        let x_anchor = median_of_sorted(&xs);
+        // Cap extrapolation distance so distant margin notes are not dragged vertically.
+        let max_extrap = js_math::max(6.0 * typical_h, 1.0);
+        let dx = (x - x_anchor).clamp(-max_extrap, max_extrap);
+        let shift = slope * dx;
+        (y_mid + shift, y_min + shift, y_max + shift)
+    }
+
+    /// Robust Theil–Sen median pairwise slope `dy/dx` (clamped to `±0.25`, ~±14°)
+    /// computed on stroke baselines (`y_max`) across pairs separated by at least
+    /// `2 × line_h`. Using `y_max` rather than `y_mid` makes the estimate invariant
+    /// to capitals and ascenders (`R`, `l`, `t`, `h`), while the median resists
+    /// occasional descenders (`g`, `y`, `p`, `q`).
+    fn baseline_slope(&self, typical_h: f64) -> f64 {
+        let line_h = js_math::max(median_of_sorted(&self.heights), typical_h);
+        if self.body.len() < 4 || (self.x_max - self.x_min) < 3.0 * line_h {
+            return 0.0;
+        }
+        // Subsample up to 16 evenly spaced strokes so slope stays O(1) even on dense lines.
+        let step = (self.body.len() / 16).max(1);
+        let sample: Vec<&BoxStroke> = self.body.iter().step_by(step).collect();
+        let min_dx = js_math::max(2.0 * line_h, 1.0);
+        let mut slopes: Vec<f64> = Vec::new();
+        for i in 0..sample.len() {
+            for j in (i + 1)..sample.len() {
+                let dx = sample[j].x_mid - sample[i].x_mid;
+                if dx.abs() < min_dx {
+                    continue;
+                }
+                slopes.push((sample[j].y_max - sample[i].y_max) / dx);
+            }
+        }
+        if slopes.is_empty() {
+            return 0.0;
+        }
+        slopes.sort_by(f64::total_cmp);
+        median_of_sorted(&slopes).clamp(-0.25, 0.25)
     }
 
     /// Orders a line's strokes left-to-right for online handwriting recognisers:
@@ -463,7 +513,7 @@ fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
         .into_iter()
         .enumerate()
         .filter_map(|(order_pos, index)| {
-            let (x_min, x_max, y_min, y_max) = stroke_bounds(&strokes[index].points)?;
+            let (x_min, x_max, y_min, y_max, path_len) = stroke_bounds(&strokes[index].points)?;
             Some(BoxStroke {
                 index,
                 order_pos,
@@ -474,17 +524,21 @@ fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
                 x_mid: (x_min + x_max) / 2.0,
                 y_mid: (y_min + y_max) / 2.0,
                 height: y_max - y_min,
+                path_len,
                 is_single_point: strokes[index].points.len() < 4,
             })
         })
         .collect()
 }
 
-/// Whether a stroke is a standalone horizontal section divider rule (very wide,
-/// nearly flat, never a hyphen or short dash).
+/// Whether a stroke is a standalone straight horizontal section divider rule
+/// (very wide, nearly flat, near-straight arc length so cursive words are never matched).
 fn is_horizontal_divider(s: BoxStroke, typical_h: f64) -> bool {
     let span_x = s.x_max - s.x_min;
-    span_x >= 4.5 * typical_h && s.height < 0.18 * typical_h && span_x > 12.0 * s.height.max(0.5)
+    span_x >= 4.5 * typical_h
+        && s.height < 0.18 * typical_h
+        && span_x > 12.0 * s.height.max(0.5)
+        && s.path_len <= 1.25 * span_x.max(1.0)
 }
 
 /// Sorts line drafts top-to-bottom, breaking ties on the same visual row
@@ -811,5 +865,40 @@ mod tests {
         assert_eq!((r[0].text.as_str(), r[0].confidence), ("hi", 0.5));
         assert_eq!((r[1].stroke_start, r[1].y_min), (2, -2.0));
         assert_eq!((r[1].text.as_str(), r[1].confidence), ("", 0.0));
+    }
+
+    #[test]
+    fn slanted_unruled_line_and_capitalized_big_heading_stay_intact() {
+        // 7-degree uphill slanted sentence across 1500 units with ascender jumps
+        let slope = -0.123_f64;
+        let mut strokes = Vec::new();
+        for i in 0..18 {
+            let x = 150.0 + (i as f64) * 75.0;
+            let base = 500.0 + (x - 150.0) * slope;
+            let top = if i % 5 == 0 { base - 65.0 } else { base - 33.0 };
+            strokes.push(pen(&[x, top, x + 20.0, base], (i * 100) as f64));
+        }
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.lines[0].stroke_indices.len(), 18);
+
+        // Capitalized 12mm heading ("Results") over 5mm body: R(tall) + e,s,u(short) + l,t(tall)
+        let heading_and_body = [
+            pen(&[150.0, 140.0, 180.0, 298.0], 0.0),   // R
+            pen(&[230.0, 212.0, 260.0, 298.0], 100.0), // e
+            pen(&[310.0, 212.0, 340.0, 298.0], 200.0), // s
+            pen(&[390.0, 212.0, 420.0, 298.0], 300.0), // u
+            pen(&[470.0, 140.0, 490.0, 298.0], 400.0), // l
+            pen(&[550.0, 140.0, 580.0, 298.0], 500.0), // t
+            pen(&[630.0, 212.0, 660.0, 298.0], 600.0), // s
+            // 5mm body below
+            pen(&[150.0, 345.0, 170.0, 378.0], 1000.0),
+            pen(&[200.0, 345.0, 220.0, 378.0], 1100.0),
+            pen(&[250.0, 345.0, 270.0, 378.0], 1200.0),
+        ];
+        let hb = segment_ink_lines(&heading_and_body, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(hb.lines.len(), 2);
+        assert_eq!(hb.lines[0].stroke_indices, vec![0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(hb.lines[1].stroke_indices, vec![7, 8, 9]);
     }
 }
