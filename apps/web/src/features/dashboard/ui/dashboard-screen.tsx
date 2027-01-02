@@ -6,8 +6,6 @@ import dynamic from "next/dynamic";
 import { getContainer } from "@/bootstrap";
 import { useProfile, useSupervisees } from "@/features/org/profile";
 import { useProject } from "@/features/projects";
-import { AddPaperForm, paperHref } from "@/features/papers";
-import { AddLogEntryForm } from "@/features/logbook";
 import { Modal } from "@/components/modal";
 import { formatError } from "@/lib/format-error";
 
@@ -33,6 +31,8 @@ import {
 import { useModuleRegistry } from "@/lib/hooks/parts";
 import { ContributedHomeCards } from "@/components/contributed-ui";
 const DashboardGrid = dynamic(() => import("./dashboard-grid").then((m) => m.DashboardGrid), { ssr: false });
+const AddPaperForm = dynamic(() => import("@/features/papers").then((m) => m.AddPaperForm), { ssr: false });
+const AddLogEntryForm = dynamic(() => import("@/features/logbook").then((m) => m.AddLogEntryForm), { ssr: false });
 import { DashboardEditBar } from "./dashboard-edit-bar";
 import { ContinueCard } from "./continue-card";
 import { GettingStartedCard } from "./getting-started-card";
@@ -419,7 +419,7 @@ export function DashboardScreen() {
             onAdded={(paper, created) => {
               setQuickModal(null);
               showToast(created ? "Paper added" : "Already in library");
-              router.push(paperHref(paper.id));
+              router.push(`/papers?paper=${encodeURIComponent(paper.id)}`);
             }}
           />
         </Modal>

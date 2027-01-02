@@ -134,11 +134,36 @@ export class FileReadingListItemRepository implements IReadingListItemRepository
   }
 
   async listsForPaper(paperId: string): Promise<ReadingListItem[]> {
-    return (await this.memberships()).items.filter((i) => i.paperId === paperId);
+    return this.listsForTarget({ paperId });
   }
 
   async listsForNote(vaultPageId: string): Promise<ReadingListItem[]> {
-    return (await this.memberships()).items.filter((i) => i.vaultPageId === vaultPageId);
+    return this.listsForTarget({ vaultPageId });
+  }
+
+  private async listsForTarget(target: LinkTarget): Promise<ReadingListItem[]> {
+    await this.migrate();
+    const [files, snapshot] = await Promise.all([this.lists.readAll(), this.links.snapshot()]);
+    const path = snapshot.pathFor(target);
+    if (!path) return [];
+    const listIdByLink = new Map(files.map((f) => [listLinkFor(f.path), f.row.id]));
+    let fields: MemberFields;
+    try {
+      fields = readMemberFields(await this.fs.readText(path));
+    } catch {
+      return [];
+    }
+    const { lists, listNotes } = fields;
+    const out: ReadingListItem[] = [];
+    for (const link of new Set(lists)) {
+      const listId = listIdByLink.get(link);
+      if (!listId) continue;
+      const item: ReadingListItem = { id: itemIdOf(listId, target), listId, ...target, sortOrder: 0 };
+      const note = listNotes[link];
+      if (note) item.note = note;
+      out.push(item);
+    }
+    return out;
   }
 
   /** The workspace paths whose membership values could not be read; those papers and notes are left out of the lists. */
@@ -213,22 +238,38 @@ export class FileReadingListItemRepository implements IReadingListItemRepository
     const byList = new Map<string, ReadingListItem[]>();
     // A file the link scan could not read may hold memberships too: report it, never drop it silently.
     const unreadable: string[] = snapshot.unreadable.map((u) => u.path);
-    for (const { target, path } of snapshot.all().sort(byPath)) {
-      let fields: MemberFields;
-      try {
-        fields = readMemberFields(await this.fs.readText(path));
-      } catch {
-        unreadable.push(path);
-        continue;
-      }
-      const { lists, listNotes } = fields;
-      for (const link of new Set(lists)) {
-        const listId = listIdByLink.get(link);
-        if (!listId) continue;
-        const item: ReadingListItem = { id: itemIdOf(listId, target), listId, ...target, sortOrder: 0 };
-        const note = listNotes[link];
-        if (note) item.note = note;
-        byList.set(listId, [...(byList.get(listId) ?? []), item]);
+    const sorted = snapshot.all().sort(byPath);
+    const BATCH_SIZE = 16;
+    for (let i = 0; i < sorted.length; i += BATCH_SIZE) {
+      const batch = sorted.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(async ({ target, path }) => {
+          try {
+            return { target, path, fields: readMemberFields(await this.fs.readText(path)) };
+          } catch {
+            return { target, path, fields: null };
+          }
+        }),
+      );
+      for (const { target, path, fields } of results) {
+        if (!fields) {
+          unreadable.push(path);
+          continue;
+        }
+        const { lists, listNotes } = fields;
+        for (const link of new Set(lists)) {
+          const listId = listIdByLink.get(link);
+          if (!listId) continue;
+          const item: ReadingListItem = { id: itemIdOf(listId, target), listId, ...target, sortOrder: 0 };
+          const note = listNotes[link];
+          if (note) item.note = note;
+          let bucket = byList.get(listId);
+          if (!bucket) {
+            bucket = [];
+            byList.set(listId, bucket);
+          }
+          bucket.push(item);
+        }
       }
     }
     const leftovers: ReadingListLegacyLeftover[] = [];

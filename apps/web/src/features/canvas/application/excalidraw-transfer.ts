@@ -47,12 +47,15 @@ export async function importDrawing(page: CanvasFile, text: string, store: (file
   const drawing = parseCanvasFile(read.canvasText);
   const prefix = core.vaultImagePrefix();
 
-  const pictures = new Map<string, string>();
-  for (const image of read.images) {
-    const { mime, bytes } = dataUrlBytes(image.dataUrl);
-    const ext = mime.split("/")[1] ?? "png";
-    pictures.set(image.nodeId, await store(new File([bytes], `${image.nodeId}.${ext}`, { type: mime })));
-  }
+  const storedEntries = await Promise.all(
+    read.images.map(async (image) => {
+      const { mime, bytes } = dataUrlBytes(image.dataUrl);
+      const ext = mime.split("/")[1] ?? "png";
+      const path = await store(new File([bytes], `${image.nodeId}.${ext}`, { type: mime }));
+      return [image.nodeId, path] as const;
+    }),
+  );
+  const pictures = new Map<string, string>(storedEntries);
 
   const taken = new Set([...page.nodes.map((node) => node.id), ...page.edges.map((edge) => edge.id), ...strokesOf(page).map((s) => s.id)]);
   const renamed = new Map<string, string>();
@@ -89,17 +92,24 @@ export async function importDrawing(page: CanvasFile, text: string, store: (file
 export async function exportDrawing(page: CanvasFile, fetchPicture: (path: string) => Promise<Blob>): Promise<DrawingExport> {
   const core = readyCore();
   const prefix = core.vaultImagePrefix();
+  const pictureNodes = page.nodes
+    .map((node) => ({ node, path: pictureOf(node, prefix) }))
+    .filter((entry): entry is { node: (typeof page.nodes)[number]; path: string } => entry.path !== undefined);
+  const settled = await Promise.all(
+    pictureNodes.map(async ({ node, path }) => {
+      try {
+        const blob = await fetchPicture(path);
+        return { ok: true as const, image: { nodeId: node.id, mime: blob.type, dataUrl: await blobDataUrl(blob) } };
+      } catch {
+        return { ok: false as const, warning: `Picture ${path} could not be read and was left out` };
+      }
+    }),
+  );
   const images = [];
   const missing: string[] = [];
-  for (const node of page.nodes) {
-    const path = pictureOf(node, prefix);
-    if (path === undefined) continue;
-    try {
-      const blob = await fetchPicture(path);
-      images.push({ nodeId: node.id, mime: blob.type, dataUrl: await blobDataUrl(blob) });
-    } catch {
-      missing.push(`Picture ${path} could not be read and was left out`);
-    }
+  for (const result of settled) {
+    if (result.ok) images.push(result.image);
+    else missing.push(result.warning);
   }
   const written = core.exportExcalidraw(JSON.stringify(page), images);
   return { json: written.json, warnings: [...missing, ...written.warnings] };

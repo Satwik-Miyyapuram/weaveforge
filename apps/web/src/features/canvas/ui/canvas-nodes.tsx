@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Markdown } from "@/components/markdown/markdown";
 import { MarkdownFieldEditor } from "@/components/markdown/markdown-field-editor";
 import type { ImagePasteConfig } from "@/components/markdown/markdown-image-paste";
@@ -23,11 +23,11 @@ export interface CanvasCardProps {
   paste: ImagePasteConfig;
   openFile: (path: string) => boolean;
   /** Changes fields of this node (text, label, height). */
-  onChange: (patch: Partial<RawCanvasNode>) => void;
-  onEditStart: () => void;
+  onChange: (patch: Partial<RawCanvasNode>, id: string) => void;
+  onEditStart: (id: string) => void;
   onEditEnd: () => void;
   /** Makes this card the selection (when it gets focus from the keyboard). */
-  onSelect: () => void;
+  onSelect: (id: string) => void;
 }
 
 /**
@@ -36,7 +36,7 @@ export interface CanvasCardProps {
  */
 const RESIZE_HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const;
 
-export function CanvasCard(props: CanvasCardProps) {
+export const CanvasCard = memo(function CanvasCard(props: CanvasCardProps) {
   const { raw, selected } = props;
   const kind = nodeKind(raw);
   const box = nodeBox(raw);
@@ -52,7 +52,7 @@ export function CanvasCard(props: CanvasCardProps) {
       aria-label={nodeLabel(raw)}
       onFocus={(event) => {
         // Keyboard focus only: a click selects through the surface, with Shift for more than one.
-        if (event.target === event.currentTarget && event.currentTarget.matches(":focus-visible")) props.onSelect();
+        if (event.target === event.currentTarget && event.currentTarget.matches(":focus-visible")) props.onSelect(raw.id);
       }}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget || event.key !== "Enter") return;
@@ -73,13 +73,13 @@ export function CanvasCard(props: CanvasCardProps) {
         : null}
     </div>
   );
-}
+});
 
 /** What Enter on a focused card does: edit a text card or a group's label, open a file, follow a link. */
 function openCard({ raw, openFile, onEditStart }: CanvasCardProps, card: HTMLElement) {
   switch (nodeKind(raw)) {
     case "text":
-      onEditStart();
+      onEditStart(raw.id);
       return;
     case "file":
       openFile(raw.file ?? "");
@@ -123,12 +123,12 @@ function TextBody({ raw, editing, paste, onChange, onEditStart, onEditEnd }: Can
     const el = bodyRef.current;
     if (!editing || !el) return;
     const fit = Math.ceil(el.scrollHeight);
-    if (fit > raw.height) onChange({ height: fit });
-  }, [editing, raw.text, raw.height, onChange]);
+    if (fit > raw.height) onChange({ height: fit }, raw.id);
+  }, [editing, raw.id, raw.text, raw.height, onChange]);
 
   if (!editing) {
     return (
-      <div className="canvas-node__body" onDoubleClick={onEditStart} title="Double-click to edit">
+      <div className="canvas-node__body" onDoubleClick={() => onEditStart(raw.id)} title="Double-click to edit">
         {raw.text ? <Markdown>{raw.text}</Markdown> : <p className="muted">Double-click to write.</p>}
       </div>
     );
@@ -143,7 +143,7 @@ function TextBody({ raw, editing, paste, onChange, onEditStart, onEditEnd }: Can
         if (event.key === "Escape") onEditEnd();
       }}
     >
-      <MarkdownFieldEditor value={raw.text ?? ""} onChange={(text) => onChange({ text })} placeholder="Write markdown…" imagePaste={paste} />
+      <MarkdownFieldEditor value={raw.text ?? ""} onChange={(text) => onChange({ text }, raw.id)} placeholder="Write markdown…" imagePaste={paste} />
     </div>
   );
 }
@@ -186,7 +186,7 @@ function GroupBody({ raw, onChange, onEditStart, onEditEnd }: CanvasCardProps) {
       aria-label="Group label"
       value={raw.label ?? ""}
       placeholder="Group"
-      onFocus={onEditStart}
+      onFocus={() => onEditStart(raw.id)}
       onBlur={onEditEnd}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -195,7 +195,7 @@ function GroupBody({ raw, onChange, onEditStart, onEditEnd }: CanvasCardProps) {
           event.currentTarget.blur();
         }
       }}
-      onChange={(event) => onChange({ label: event.target.value })}
+      onChange={(event) => onChange({ label: event.target.value }, raw.id)}
     />
   );
 }

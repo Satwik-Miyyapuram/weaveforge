@@ -15,7 +15,7 @@
  *     npm run build:wasm
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -111,6 +111,15 @@ const bindgen = run(
 if (bindgen.error || bindgen.status !== 0) {
   console.error("FAIL: wasm-bindgen failed.");
   process.exit(1);
+}
+
+// Strip line-anchored JSDoc block comments from wf_wasm.js (wf_wasm.d.ts keeps
+// all TypeScript docs) to save ~90 KB gzipped of generated glue overhead.
+const jsFile = path.join(repoRoot, WASM_PKG_DIR, "wf_wasm.js");
+const rawJs = readFileSync(jsFile, "utf8");
+const strippedJs = rawJs.replace(/^[ \t]*\/\*\*[\s\S]*?\*\/[ \t]*\r?\n/gm, "");
+if (strippedJs.length < rawJs.length) {
+  writeFileSync(jsFile, strippedJs);
 }
 
 const wasmFile = path.join(repoRoot, WASM_PKG_DIR, "wf_wasm_bg.wasm");

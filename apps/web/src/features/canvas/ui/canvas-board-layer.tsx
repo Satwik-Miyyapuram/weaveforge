@@ -6,7 +6,7 @@
  * only takes the Text tool's drag (a new box) and, with the select tool, a
  * card's click (open it), drag (move it) and corner drag (resize it).
  */
-import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { ImagePasteConfig } from "@/components/markdown/markdown-image-paste";
 import type { InkBoardView } from "@/features/ink";
 
@@ -169,6 +169,17 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
     }
   };
 
+  const orderedNodes = useMemo(
+    () => [...file.nodes.filter((n) => n.type === "group"), ...file.nodes.filter((n) => n.type !== "group")],
+    [file.nodes],
+  );
+  const handleNodeChange = useCallback(
+    (patch: Partial<RawCanvasNode>, id: string) => actions.preview((f) => patchNode(f, id, patch)),
+    [actions],
+  );
+  const handleNodeEditStart = useCallback((id: string) => actions.beginEdit(id), [actions]);
+  const handleNodeSelect = useCallback((id: string) => actions.select(new Set([id])), [actions]);
+
   return (
     <div
       className="canvas-board"
@@ -191,7 +202,7 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
         }
       >
         <EdgeLayer nodes={file.nodes} edges={file.edges} />
-        {[...file.nodes.filter((n) => n.type === "group"), ...file.nodes.filter((n) => n.type !== "group")].map((raw: RawCanvasNode) => {
+        {orderedNodes.map((raw: RawCanvasNode) => {
           const picture = pictureOf(raw, props.prefix);
           return (
             <CanvasCard
@@ -202,10 +213,10 @@ export function CanvasBoardLayer(props: CanvasBoardLayerProps) {
               pictureUrl={picture ? props.pictureUrls.get(picture) : undefined}
               paste={props.paste}
               openFile={props.openFile}
-              onChange={(patch) => actions.preview((f) => patchNode(f, raw.id, patch))}
-              onEditStart={() => actions.beginEdit(raw.id)}
+              onChange={handleNodeChange}
+              onEditStart={handleNodeEditStart}
               onEditEnd={actions.endEdit}
-              onSelect={() => actions.select(new Set([raw.id]))}
+              onSelect={handleNodeSelect}
             />
           );
         })}

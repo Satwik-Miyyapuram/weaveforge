@@ -403,24 +403,31 @@ function reportFolderChanges(paths: readonly string[]): void {
     if (!fs) return;
     const outside: string[] = [];
     let removed = false;
-    for (const path of candidates) {
-      // Stat before reading so Windows directory watcher events never hit
-      // `ERROR_ACCESS_DENIED (os error 5)` in `readVaultFile`.
-      const info = await fs.stat(path).catch(() => null);
-      if (info?.kind === "dir") continue;
-      if (info === null) {
-        // A removal, nothing to announce. The shell keeps quiet about the
-        // app's own removals, so this one came from outside.
-        removed = true;
-        continue;
+    const BATCH_SIZE = 8;
+    for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+      if (activeFs !== fs) return;
+      const batch = candidates.slice(i, i + BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(async (path): Promise<"skip" | "removed" | "outside"> => {
+          // Stat before reading so Windows directory watcher events never hit
+          // `ERROR_ACCESS_DENIED (os error 5)` in `readVaultFile`.
+          const info = await fs.stat(path).catch(() => null);
+          if (info?.kind === "dir") return "skip";
+          if (info === null) {
+            // A removal, nothing to announce. The shell keeps quiet about the
+            // app's own removals, so this one came from outside.
+            return "removed";
+          }
+          const text = await fs.readText(path).catch(() => null);
+          if (text === null) return "removed";
+          if (isOwnWrite(recordedAs(path), text)) return "skip";
+          return "outside";
+        }),
+      );
+      for (let j = 0; j < batch.length; j += 1) {
+        if (results[j] === "removed") removed = true;
+        else if (results[j] === "outside") outside.push(batch[j]!);
       }
-      const text = await fs.readText(path).catch(() => null);
-      if (text === null) {
-        removed = true;
-        continue;
-      }
-      if (isOwnWrite(recordedAs(path), text)) continue;
-      outside.push(path);
     }
     // Folder closed meanwhile: these belong to a folder no longer shown.
     if (activeFs !== fs) return;
