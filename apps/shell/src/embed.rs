@@ -399,7 +399,7 @@ pub async fn embed_load(
         slot.models
             .store_returning_evicted(model, Mutex::new(encoder), dimensions, Instant::now());
     if !evicted.is_empty() {
-        let _ = tauri::async_runtime::spawn_blocking(move || drop(evicted));
+        drop(tauri::async_runtime::spawn_blocking(move || drop(evicted)));
     }
     if start_watcher {
         watch(slot.models.clone());

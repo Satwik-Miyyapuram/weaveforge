@@ -169,7 +169,10 @@ const screenLines = selectedFeatures.flatMap(([id]) => {
   const entry = routeComponents[id];
   if (!entry || id === "settings") return [];
   const [, source, exportName] = routesOf(entry)[0];
-  return [`  ${JSON.stringify(id)}: () => import(${JSON.stringify(source)}).then((m) => m.${exportName}),`];
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(exportName)) {
+    throw new Error(`Invalid exportName: ${exportName}`);
+  }
+  return [`  ${JSON.stringify(id)}: () => import(${JSON.stringify(source)}).then((m) => m[${JSON.stringify(exportName)}]),`];
 });
 writeIfChanged(
   SCREENS_OUTPUT,

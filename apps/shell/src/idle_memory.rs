@@ -152,6 +152,7 @@ pub fn set_input_idle(window: tauri::WebviewWindow<tauri::Wry>, idle: bool) {
 pub fn watch(_window: &tauri::WebviewWindow) {}
 
 /// Put a lightweight auxiliary window (such as the static plan widget) into low-memory mode.
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub(crate) fn set_low_memory(window: &tauri::WebviewWindow) {
     set_target(window, true);
 }

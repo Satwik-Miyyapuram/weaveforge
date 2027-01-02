@@ -151,7 +151,7 @@ export function PaperWatchlistModal({
     <Modal title="Paper watchlist" onClose={onClose}>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }} data-testid="paper-watchlist-modal">
         <p className="muted" style={{ margin: 0 }}>
-          Save topics or author names to check OpenAlex for newly published papers not yet in your library.
+          Save topics or author names to check OpenAlex for newly published papers not yet in your library. Saved on this device.
         </p>
         <form
           style={{ display: "flex", gap: 8 }}

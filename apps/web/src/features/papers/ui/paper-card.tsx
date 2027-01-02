@@ -144,7 +144,7 @@ export const PaperCard = memo(function PaperCard({
               ...(readOnly ? [] : [
                 {
                   id: "priority",
-                  label: priority === "high" ? "Remove high priority" : "Mark high priority",
+                  label: priority === "high" ? "Remove high priority (this device)" : "Mark high priority (this device)",
                   onSelect: togglePriority,
                 },
                 { id: "list", label: "Add to list", onSelect: () => {}, submenu: () => <ListPicker target={{ kind: "paper", id: paper.id }} /> },

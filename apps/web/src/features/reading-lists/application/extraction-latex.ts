@@ -75,7 +75,7 @@ export function matrixMarkdown(
   defs: readonly PaperFieldDef[],
   columns: readonly MatrixColumnId[],
 ): string {
-  const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
   const head = `| ${columns.map((c) => esc(matrixColumnLabel(c, defs))).join(" | ")} |`;
   const sep = `| ${columns.map(() => "---").join(" | ")} |`;
   const body = rows.map(
