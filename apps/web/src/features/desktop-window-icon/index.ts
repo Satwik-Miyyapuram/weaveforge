@@ -44,12 +44,17 @@ async function rasterise(svg: string): Promise<string> {
     const canvas = document.createElement("canvas");
     canvas.width = ICON_SIZE;
     canvas.height = ICON_SIZE;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("No 2D canvas for the window icon.");
-    context.drawImage(image, 0, 0, ICON_SIZE, ICON_SIZE);
-    const dataUrl = canvas.toDataURL("image/png");
-    if (!dataUrl.startsWith(PNG_PREFIX)) throw new Error("The window icon was not a PNG.");
-    return dataUrl.slice(PNG_PREFIX.length);
+    try {
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("No 2D canvas for the window icon.");
+      context.drawImage(image, 0, 0, ICON_SIZE, ICON_SIZE);
+      const dataUrl = canvas.toDataURL("image/png");
+      if (!dataUrl.startsWith(PNG_PREFIX)) throw new Error("The window icon was not a PNG.");
+      return dataUrl.slice(PNG_PREFIX.length);
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     URL.revokeObjectURL(url);
   }

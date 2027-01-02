@@ -137,3 +137,17 @@ test("adopt moves only the draft's pictures: another page's, a bucket ref, and a
   assert.equal(await store.adopt(gone, DRAFT, "n-1"), gone);
   assert.equal(await make(null).store.adopt(gone, DRAFT, "n-1"), gone);
 });
+
+test("concurrent uploads to the same page serialize and claim distinct image-<n> names without read-back failure", async () => {
+  const fs = new MemoryWorkspaceFs();
+  const { store } = make(fs, async () => NOTE);
+  const [a, b, c] = await Promise.all([
+    store.upload("n-1", blob("first-payload"), "png"),
+    store.upload("n-1", blob("second-payload"), "png"),
+    store.upload("n-1", blob("third-payload"), "png"),
+  ]);
+  assert.equal(new Set([a, b, c]).size, 3, "each concurrent upload gets a distinct path");
+  assert.equal(await fs.readText(`${DIR}/image-1.png`), "first-payload");
+  assert.equal(await fs.readText(`${DIR}/image-2.png`), "second-payload");
+  assert.equal(await fs.readText(`${DIR}/image-3.png`), "third-payload");
+});

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fromBase64, toBase64 } from "../bridge";
+import { tauriCore, type TauriInternals } from "../tauri-core";
 
 test("toBase64 and fromBase64 convert known bytes", () => {
   assert.equal(toBase64(new Uint8Array([0, 1, 2, 255])), "AAEC/w==");
@@ -36,4 +37,42 @@ test("no shell bridge source names the removed local database members", () => {
     const source = readFileSync(new URL(file, bridgeDir), "utf8");
     assert.doesNotMatch(source, removed, file);
   }
+});
+
+test("listen unregisters callback id on unlisten and on listen failure", async () => {
+  const unregistered: number[] = [];
+  const invokes: { cmd: string; args: unknown }[] = [];
+  let nextHandler = 100;
+  let shouldFailListen = false;
+  const internals: TauriInternals = {
+    async invoke(cmd, args) {
+      invokes.push({ cmd, args });
+      if (cmd === "plugin:event|listen") {
+        if (shouldFailListen) throw new Error("listen denied");
+        return 42;
+      }
+      if (cmd === "plugin:event|unlisten") {
+        throw new Error("window closing");
+      }
+      return null;
+    },
+    transformCallback() {
+      return ++nextHandler;
+    },
+    unregisterCallback(id) {
+      unregistered.push(id);
+    },
+  };
+
+  const { listen } = tauriCore(internals);
+  const stop = await listen("vault-changed", () => {});
+  stop();
+  stop(); // idempotent
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(unregistered, [101]);
+  assert.equal(invokes.filter((c) => c.cmd === "plugin:event|unlisten").length, 1);
+
+  shouldFailListen = true;
+  await assert.rejects(() => listen("vault-changed", () => {}), /listen denied/);
+  assert.deepEqual(unregistered, [101, 102]);
 });

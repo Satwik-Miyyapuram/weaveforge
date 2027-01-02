@@ -5,7 +5,7 @@ covers:
   - apps/relay/server/src/credential_crypto.rs
   - apps/relay/server/src/overleaf_workshop.rs
   - apps/shell/src/settings_secrets.rs
-checked: 2026-12-25
+checked: 2027-01-02
 ---
 
 # Upgrading from 0.9.x to 1.0.0 (and 0.9.8)

@@ -651,3 +651,29 @@ test("0.9.8: entity files are parsed only when their text changed since the last
   assert.match(src, /structuredClone\(row\)/);
   assert.match(src, /if \(!seen\.has\(path\)\) this\.parsed\.delete\(path\)/, "deleted files leave the cache");
 });
+
+test("concurrent creates with the same title claim distinct numbered paths without failing", async () => {
+  const { fs, store } = setup();
+  const [p1, p2, p3] = await Promise.all([
+    store.save(row({ id: "tmp-1", name: "Same Title" })),
+    store.save(row({ id: "tmp-2", name: "Same Title" })),
+    store.save(row({ id: "tmp-3", name: "Same Title" })),
+  ]);
+  assert.equal(new Set([p1, p2, p3]).size, 3, "each concurrent create receives a unique path");
+  assert.equal((await files(fs)).length, 3);
+});
+
+test("find/get fast-path reads known entity directly without walking the whole folder", async () => {
+  const { fs, store } = setup();
+  const id = await store.save(row({ id: "tmp-fast", name: "Fast Lookup" }));
+  await store.save(row({ id: "tmp-other", name: "Other" }));
+  let walks = 0;
+  const origWalk = fs.walk.bind(fs);
+  fs.walk = async function* (dir) {
+    walks += 1;
+    yield* origWalk(dir);
+  };
+  const got = await store.get(id);
+  assert.equal(got?.name, "Fast Lookup");
+  assert.equal(walks, 0, "indexed get avoids full-folder walk");
+});

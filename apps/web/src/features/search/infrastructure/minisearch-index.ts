@@ -59,6 +59,7 @@ function recordOf(id: string, fields: StoredFields): DocRecordInput {
 class MiniSearchWorkspaceIndex implements IWorkspaceSearchIndex {
   /** User ranking preferences; defaults apply when unset. */
   settings: SearchSettings | undefined;
+  private disposed = false;
 
   constructor(
     private readonly core: SearchCore,
@@ -115,6 +116,22 @@ class MiniSearchWorkspaceIndex implements IWorkspaceSearchIndex {
     };
     return JSON.stringify(payload);
   }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.store.free();
+  }
+}
+
+/** Serialize documents into the persisted schema without building a WASM index. */
+export function serializeSearchDocs(docs: readonly SearchDoc[], revision: string): string {
+  const payload: PersistedIndex = {
+    schemaVersion: SEARCH_SCHEMA_VERSION,
+    revision,
+    docs: Object.fromEntries(docs.map((doc) => [doc.id, storedFieldsOf(doc)])),
+  };
+  return JSON.stringify(payload);
 }
 
 /** Factory bound to the Rust core that indexes and parses for this index. */

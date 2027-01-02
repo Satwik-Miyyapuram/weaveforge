@@ -12,6 +12,7 @@ import {
   loadPdfium,
   openPdfiumDocument,
   pdfiumRotate,
+  retainPdfium,
 } from "../pdfium";
 
 const wasmLoader = async () => {
@@ -320,6 +321,61 @@ test("PDFium reads a page's box (crop box within the media box) and its /Rotate"
   }
 });
 
+test("renderPage and pageText handle null bitmap/textPage allocations without leaking page", async () => {
+  const m = await loadPdfium(wasmLoader);
+  const closedPages: number[] = [];
+  const destroyedBitmaps: number[] = [];
+  const wrapped = Object.create(m, {
+    FPDFBitmap_Create: { value: () => 0 },
+    FPDFBitmap_Destroy: {
+      value: (bm: number) => {
+        destroyedBitmaps.push(bm);
+        return m.FPDFBitmap_Destroy(bm);
+      },
+    },
+    FPDFText_LoadPage: { value: () => 0 },
+    FPDF_ClosePage: {
+      value: (page: number) => {
+        closedPages.push(page);
+        return m.FPDF_ClosePage(page);
+      },
+    },
+  }) as typeof m;
+  const doc = openPdfiumDocument(wrapped, pdfBytes);
+  assert.ok(doc);
+  try {
+    assert.throws(() => doc.renderPage(0, 100, 100, 0, () => {}), /failed to allocate/);
+    assert.equal(destroyedBitmaps.length, 0);
+    assert.equal(closedPages.length, 1);
+    assert.equal(doc.pageText(0), "");
+    assert.equal(closedPages.length, 2);
+  } finally {
+    doc.close();
+  }
+});
+
+test("retainPdfium keeps one WASM module alive across sequential docs and destroys it on release", async () => {
+  const release = retainPdfium();
+  let firstModule: Awaited<ReturnType<typeof loadPdfium>>;
+  try {
+    firstModule = await loadPdfium(wasmLoader);
+    const a = openPdfiumDocument(firstModule, pdfBytes);
+    assert.ok(a);
+    a.close();
+    assert.equal(await loadPdfium(wasmLoader), firstModule, "batch hold retains module after close");
+    const b = openPdfiumDocument(firstModule, pdfBytes);
+    assert.ok(b);
+    b.close();
+    assert.equal(await loadPdfium(wasmLoader), firstModule, "second doc still reuses same module");
+  } finally {
+    release();
+  }
+  const afterRelease = await loadPdfium(wasmLoader);
+  assert.notEqual(afterRelease, firstModule, "releasing final hold tears down module");
+  openPdfiumDocument(afterRelease, pdfBytes)?.close();
+});
+
+// Must remain last: loads a fake PDFium stub into the module cache without closing a doc.
 test("only accessors the init added are removed; other globals stay", async () => {
   const g = globalThis as Record<string, unknown>;
   g.wfKeptValue = 1;

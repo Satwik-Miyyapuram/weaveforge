@@ -40,12 +40,27 @@ const EMPTY_ANALYSIS: DocumentAnalysis = {
  * and thread used to stay for the whole session; a paper sends its requests
  * within seconds (text, then measured links), so they still share one worker.
  */
-export const ANALYSIS_WORKER_IDLE_MS = 30_000;
+export const ANALYSIS_WORKER_IDLE_MS = 5_000;
 
 let workerInstance: Worker | null = null;
 let workerUsers = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let currentRequestId = 1;
+
+function dropCrashedWorker(worker: Worker): void {
+  if (workerInstance === worker) {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    workerInstance = null;
+  }
+  try {
+    worker.terminate();
+  } catch {
+    /* already closed */
+  }
+}
 
 /** The shared worker, held until `releaseAnalysisWorker`; null without Worker support. */
 export function acquireAnalysisWorker(): Worker | null {
@@ -87,9 +102,13 @@ export function outlineOffThread(pages: OutlineTextItem[][]): Promise<ReaderOutl
   if (!worker) return Promise.resolve(readyCore().outlineFromText(pages));
   const id = ++currentRequestId;
   return new Promise((resolve) => {
+    let settled = false;
     const finish = (outline: ReaderOutlineItem[] | null) => {
+      if (settled) return;
+      settled = true;
       worker.removeEventListener("message", onMessage);
       worker.removeEventListener("error", onError);
+      worker.removeEventListener("messageerror", onError);
       releaseAnalysisWorker();
       resolve(outline ?? readyCore().outlineFromText(pages));
     };
@@ -98,10 +117,19 @@ export function outlineOffThread(pages: OutlineTextItem[][]): Promise<ReaderOutl
       if (!data || data.id !== id) return;
       finish(data.type === "outline" ? data.outline : null);
     };
-    const onError = () => finish(null);
+    const onError = () => {
+      dropCrashedWorker(worker);
+      finish(null);
+    };
     worker.addEventListener("message", onMessage);
     worker.addEventListener("error", onError);
-    worker.postMessage({ id, kind: "outline", pages } satisfies AnalysisRequest);
+    worker.addEventListener("messageerror", onError);
+    try {
+      worker.postMessage({ id, kind: "outline", pages } satisfies AnalysisRequest);
+    } catch {
+      dropCrashedWorker(worker);
+      finish(null);
+    }
   });
 }
 
@@ -225,17 +253,19 @@ export function useDocumentAnalyzer({
     };
 
     const handleError = () => {
+      dropCrashedWorker(worker);
+      cleanup();
       if (activeId.current !== id) return;
       fallBack();
       setProgress(100);
       setIsAnalyzing(false);
-      cleanup();
     };
 
     let released = false;
     const cleanup = () => {
       worker.removeEventListener("message", handleMessage);
       worker.removeEventListener("error", handleError);
+      worker.removeEventListener("messageerror", handleError);
       if (released) return;
       released = true;
       releaseAnalysisWorker();
@@ -243,13 +273,18 @@ export function useDocumentAnalyzer({
 
     worker.addEventListener("message", handleMessage);
     worker.addEventListener("error", handleError);
+    worker.addEventListener("messageerror", handleError);
 
-    worker.postMessage({
-      id,
-      kind: "analysis",
-      pages: workerPages,
-      outline: [...outline],
-    } satisfies AnalysisRequest);
+    try {
+      worker.postMessage({
+        id,
+        kind: "analysis",
+        pages: workerPages,
+        outline: [...outline],
+      } satisfies AnalysisRequest);
+    } catch {
+      handleError();
+    }
 
     return () => {
       cleanup();

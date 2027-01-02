@@ -1,59 +1,7 @@
-// The Windows Ink recogniser, as a helper process (§5.3 of the ink notes plan).
-//
-// It reads one JSON object per line on stdin and writes one per line on stdout.
-// Everything about *why* it is an executable rather than a native addon is in
-// InkRecogniser.csproj; what this file is responsible for is the protocol, and
-// the protocol is deliberately boring:
-//
-//   in   {"id":1,"type":"recognise","lines":[{"strokes":[[x,y,p,x,y,p,...]]}],
-//         "vocabulary":["Graph-prior module"],"lang":"en-US"}
-//   out  {"id":1,"type":"recognised","engine":"windows-ink@1",
-//         "lines":[{"text":"...","confidence":1,
-//                   "words":[{"candidates":["brown","lorown"],"known":[true,false],
-//                             "join":"browned"}]}],
-//         "ms":7}
-//
-//   in   {"id":2,"type":"haptics-probe"}
-//   out  {"id":2,"type":"haptics","available":true,"device":"pen 3 at pointer 5"}
-//        (`available` is the OS having the API; `device` is set only if a haptic
-//        pen was in range at that moment, and is a diagnostic, not a condition)
-//
-//   in   {"type":"haptics-tool","tool":"pen"}            (no answer)
-//   in   {"type":"haptics-update","pressure":0.6,"velocity":0.9}
-//   in   {"type":"haptics-stop"}
-//
-//   in   {"type":"quit"}
-//   out  (exit)
-//
-// The haptics messages (ink-native-bridges.md §4, PenHapticsEngine.cs) carry no
-// id and get no answer: they arrive at up to 120 Hz during a stroke, and a reply
-// per sample would be the pipe's whole bandwidth. Only the probe answers.
-//
-// and, once at startup, {"type":"ready","engine":"windows-ink@1","version":"..."}.
-//
-// Four things about the recognition are worth knowing before reading it:
-//
-//   1. `InkAnalyzer` is the OS's own engine, offline and already installed. It
-//      consumes the *trajectory* — x, y, pressure — rather than a bitmap, which is
-//      the whole reason it works a page in milliseconds rather than needing
-//      240–330 MB of image model and 6–20 seconds a page.
-//   2. **It exposes no confidence score.** There is no per-line number to map into
-//      [0,1], so `confidence` stays `1` for a line the analyser produced text for
-//      and `0` for one it did not — and the evidence goes out beside it instead:
-//      each word's readings (`RecognizedText` first, then `TextAlternates`), with
-//      the OS spell checker's verdict on each (SpellCheck.cs). The client picks a
-//      reading and derives a confidence from those (packages/core/src/ink/
-//      decode.ts), which is a measurement of something rather than a number
-//      invented here.
-//   3. **It takes no vocabulary hints either.** §5.4 says "Windows Ink accepts a
-//      word list as a recognition guide"; `InkAnalyzer` and
-//      `InkRecognizerContainer` expose no such parameter. The vocabulary is used
-//      on the client instead, twice: to prefer a reading that is a known term,
-//      and in §5.4's post-match against known titles. `lang` picks the spell
-//      checker's dictionary.
-//   4. Strokes arrive in tenths of a millimetre and are handed to WinRT in
-//      device-independent pixels, the unit its recogniser works in: the
-//      conversion divides by ten (0.1 mm → 1 DIP at 96 dpi).
+// The Windows Ink recogniser helper process (§5.3 of the ink notes plan; see README.md).
+// Reads one JSON object per line on stdin and writes one per line on stdout.
+// Runs on a single dedicated STA thread and exits via TerminateProcess to avoid
+// a WinRT teardown fail-fast (0xC0000409) after responses are flushed.
 
 using System.Numerics;
 using System.Text;
@@ -69,84 +17,49 @@ namespace WeaveForge.InkRecogniser;
 internal static class Program
 {
     private const string EngineId = "windows-ink@1";
-
-    /// <summary>One point per tenth of a millimetre: x, y, pressure.</summary>
-    private const int Stride = 3;
-
-    /// <summary>Points one stroke may hold. Past this it is a clock, not a pen.</summary>
+    private const int Stride = 3; // x, y, pressure (0.1 mm units)
+    private const double InkUnitsToDip = 96.0 / 254.0;
+    private const double MinMedianStrokeDip = 14.0;
+    private const double TargetSmallStrokeDip = 24.0;
+    private const double MaxMedianStrokeDip = 64.0;
+    private const double TargetLargeStrokeDip = 44.0;
     private const int MaxPointsPerStroke = 100_000;
-
-    /// <summary>Readings kept per word. See `Words`.</summary>
     private const int MaxReadings = 6;
-
-    /// <summary>Two-word readings added to a word no reading of which is a word.</summary>
     private const int MaxSplits = 2;
-
-    /// <summary>The shortest half a split may leave. See `Splits`.</summary>
     private const int MinSplitPart = 3;
-
-    /// <summary>Readings per side tried when joining two words: 3 × 3 spell checks at most.</summary>
     private const int MaxJoinReadings = 3;
 
-    /// <summary>The pen's actuator, when the pen has one. See PenHapticsEngine.cs.</summary>
+    private static readonly HashSet<string> NegativeMathTokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "log", "ln", "sin", "cos", "tan", "sec", "csc", "cot",
+        "exp", "inf", "min", "max", "arg", "det", "dim", "lim",
+        "mod", "sgn", "sum", "var", "cov", "abs", "sqrt"
+    };
+
     private static readonly PenHapticsEngine Haptics = new();
 
-    /// <summary>
-    /// The whole program runs on one STA thread, and that is not a detail.
-    ///
-    /// WinRT objects belong to an apartment. A console app's main thread is MTA by
-    /// default and an `async` `Main` resumes its continuations on thread-pool
-    /// threads, so `InkAnalyzer` and `InkRecognizerContainer` ended up created in
-    /// one apartment and released in another — which does not throw, it
-    /// **fail-fasts** the process with `0xC0000409` *after* the answers have been
-    /// written. The client saw correct recognition followed by a crash.
-    ///
-    /// So: one dedicated STA thread, synchronous throughout, and `AnalyzeAsync`
-    /// blocked on with `AsTask()` rather than awaited. Verified by the exit code
-    /// in the contract test, which is the only place this is visible.
-    /// </summary>
+    /// <summary>Runs the entire loop on one dedicated STA thread (required by WinRT InkAnalyzer).</summary>
     [STAThread]
     private static int Main()
     {
         var finished = new ManualResetEventSlim(false);
         var thread = new Thread(() =>
         {
-            try
-            {
-                Run();
-            }
-            catch (Exception error)
-            {
-                Console.Error.WriteLine($"ink-recogniser: {error}");
-            }
-            finally
-            {
-                finished.Set();
-            }
+            try { Run(); }
+            catch (Exception error) { Console.Error.WriteLine($"ink-recogniser: {error}"); }
+            finally { finished.Set(); }
         });
-        try
-        {
-            // Windows-only, which this project's target framework already says.
-            thread.SetApartmentState(ApartmentState.STA);
-        }
-        catch (PlatformNotSupportedException)
-        {
-            // Not a reason to refuse to run: the analyser will fail on its own if
-            // there is no apartment to give it.
-        }
+        try { thread.SetApartmentState(ApartmentState.STA); }
+        catch (PlatformNotSupportedException) { }
         thread.Start();
         finished.Wait();
         return 0;
     }
 
-    /// <summary>The request loop: one line in, one line out, until stdin ends.</summary>
     private static void Run()
     {
-        // UTF-8 both ways with no BOM, and the text layer is not ASCII: β and §
-        // have to survive, and a console on the ANSI code page would mangle them.
         Console.InputEncoding = new UTF8Encoding(false);
         Console.OutputEncoding = new UTF8Encoding(false);
-
         Write(Serialize(new ReadyResponse("ready", EngineId, Describe())));
 
         string? line;
@@ -154,56 +67,19 @@ internal static class Program
         {
             if (string.IsNullOrWhiteSpace(line)) continue;
             string? response;
-            try
-            {
-                response = Handle(line);
-            }
-            catch (Exception error)
-            {
-                // A failure is answered rather than thrown: the client is waiting
-                // on a line, and a process that dies silently looks like a hang.
-                response = Serialize(new ErrorResponse("error", error.Message, null));
-            }
-            if (response is null) break; // quit
+            try { response = Handle(line); }
+            catch (Exception error) { response = Serialize(new ErrorResponse("error", error.Message, null)); }
+            if (response is null) break;
             if (response.Length > 0) Write(response);
         }
         Stop(0);
     }
 
-    /// <summary>
-    /// End the process the hard way, because the polite way crashes on this stack.
-    ///
-    /// Windows Ink's own objects — an `InkStroke` graph, an analysis result — make
-    /// the process **fail-fast with `0xC0000409` while it shuts down**, after every
-    /// answer has been written and flushed. Isolated with controls, in this order:
-    ///
-    /// | Program | Exit |
-    /// | --- | --- |
-    /// | a trivial .NET console app | 0 |
-    /// | + `InkAnalyzer` + `AnalyzeAsync`, one stroke | 0 |
-    /// | + a page's worth of strokes and the tree walk | **`0xC0000409`** |
-    /// | the same, with `GC.Collect()` + `WaitForPendingFinalizers()` before the end | **0**, then `0xC0000409` at teardown |
-    /// | the same, ending with `TerminateProcess(GetCurrentProcess(), 0)` | 0 |
-    ///
-    /// So collecting the objects is safe, returning from `Main` is safe even, and
-    /// *terminating* is where it dies — and `Environment.Exit(0)` does not avoid it
-    /// because that still runs DLL detach. `TerminateProcess` does not, and exits 0.
-    ///
-    /// This matters because the client reads the exit code: without it the app would
-    /// see correct recognition followed by "the helper crashed", restart a process
-    /// that was working, and raise a Windows Error Reporting event every time a page
-    /// was recognised. It is a workaround for a teardown bug rather than a symptom
-    /// of a live one — nothing here is lost except the runtime's own cleanup of
-    /// objects the process is about to discard anyway — and it is the kind of thing
-    /// that should be deleted the moment a Windows update stops needing it.
-    /// </summary>
+    /// <summary>Flush stdout and terminate directly to avoid WinRT DLL-detach 0xC0000409 (see README.md).</summary>
     private static void Stop(int code)
     {
         Console.Out.Flush();
-        if (OperatingSystem.IsWindows())
-        {
-            TerminateProcess(GetCurrentProcess(), (uint)code);
-        }
+        if (OperatingSystem.IsWindows()) TerminateProcess(GetCurrentProcess(), (uint)code);
         Environment.Exit(code);
     }
 
@@ -213,153 +89,166 @@ internal static class Program
     [DllImport("kernel32.dll")]
     private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
-    /// <summary>
-    /// Serialize through the source-generated context, not reflection.
-    ///
-    /// `PublishTrimmed` turns reflection-based serialization *off* — the runtime
-    /// refuses it outright rather than trimming a path that would fail later — so
-    /// a trimmed helper must generate its serializers at compile time. That is the
-    /// right trade for a program this small anyway: the context is the schema, and
-    /// a field renamed on one side fails the build on the other.
-    /// </summary>
     private static string Serialize<T>(T value) =>
         JsonSerializer.Serialize(value, typeof(T), InkJsonContext.Default);
 
-    private static void Write(string line)
-    {
-        Console.Out.WriteLine(line);
-        Console.Out.Flush();
-    }
+    private static void Write(string line) { Console.Out.WriteLine(line); Console.Out.Flush(); }
 
-    /// <summary>
-    /// Handle one request line: the answer, `""` for a message that gets none, or
-    /// null when the caller asked to quit.
-    /// </summary>
     private static string? Handle(string line)
     {
         using var document = JsonDocument.Parse(line);
         var root = document.RootElement;
-        var id = root.TryGetProperty("id", out var idElement) && idElement.TryGetInt32(out var parsed)
-            ? parsed
-            : (int?)null;
+        var id = root.TryGetProperty("id", out var idElement) && idElement.TryGetInt32(out var parsed) ? parsed : (int?)null;
         var type = root.TryGetProperty("type", out var typeElement) ? typeElement.GetString() : null;
-
-        switch (type)
+        return type switch
         {
-            case "quit":
-                return null;
-            case "ping":
-                return Serialize(new ReadyResponse("ready", EngineId, Describe(), id));
-            case "recognise":
-                return Recognise(root, id);
-            case "haptics-probe":
-                return Serialize(new HapticsResponse("haptics", Haptics.Probe(), Haptics.Device, id));
-            case "haptics-tool":
-                Haptics.SetTool(root.TryGetProperty("tool", out var tool) ? tool.GetString() ?? "pen" : "pen");
-                return string.Empty;
-            case "haptics-update":
-                Haptics.Update(Number(root, "pressure"), Number(root, "velocity"));
-                return string.Empty;
-            case "haptics-stop":
-                Haptics.Stop();
-                return string.Empty;
-            default:
-                return Serialize(new ErrorResponse("error", $"unknown request type {type ?? "(none)"}", id));
-        }
+            "quit" => null,
+            "ping" => Serialize(new ReadyResponse("ready", EngineId, Describe(), id)),
+            "recognise" => Recognise(root, id),
+            "haptics-probe" => Serialize(new HapticsResponse("haptics", Haptics.Probe(), Haptics.Device, id)),
+            "haptics-tool" => DoHaptics(() => Haptics.SetTool(root.TryGetProperty("tool", out var t) ? t.GetString() ?? "pen" : "pen")),
+            "haptics-update" => DoHaptics(() => Haptics.Update(Number(root, "pressure"), Number(root, "velocity"))),
+            "haptics-stop" => DoHaptics(Haptics.Stop),
+            _ => Serialize(new ErrorResponse("error", $"unknown request type {type ?? "(none)"}", id)),
+        };
     }
 
-    /// <summary>
-    /// Recognise one page's lines.
-    ///
-    /// Every requested line's strokes go in together, each tagged with its own id
-    /// so the answer can be mapped back exactly: `InkAnalysisNode.GetStrokeIds()`
-    /// returns the ids of the strokes under a node, which is the mapping the text
-    /// layer needs and is not a guess from bounding boxes. The analyser is the OS's
-    /// and does its own line finding, so a requested line whose strokes it merges
-    /// or splits comes back joined — one paragraph per line is what the note's text
-    /// layer is, and the engine's finer segmentation is not what the writer asked
-    /// for.
-    /// </summary>
+    private static string DoHaptics(Action action) { action(); return string.Empty; }
+
+    /// <summary>Recognise one page's lines, filtering out underlines, strikethroughs, scratch-outs, and enclosing boxes.</summary>
     private static string Recognise(JsonElement root, int? id)
     {
         var started = Environment.TickCount64;
-        var request = JsonSerializer.Deserialize(root.GetRawText(), InkJsonContext.Default.RecogniseRequest);
+        var request = root.Deserialize(InkJsonContext.Default.RecogniseRequest);
         var requested = request?.Lines ?? [];
         if (requested.Count == 0)
         {
             return Serialize(new RecognisedResponse("recognised", EngineId, [], Elapsed(started), id));
         }
 
+        var (scale, originX, originY, medianBodyDip) = ComputeScaleAndOrigin(requested);
         var builder = new InkStrokeBuilder();
         var strokes = new List<InkStroke>();
-        // The id the builder assigned, mapped to the line the caller sent it in.
-        // `InkStroke.Id` is read-only and the builder numbers strokes from 1, but
-        // reading it back rather than assuming the sequence means the mapping
-        // cannot drift if that ever changes.
+        var strokeInfos = new List<StrokeInfo>();
         var ownerOfStroke = new Dictionary<uint, int>();
+        var minRevDx = Math.Max(2.0, 0.15 * medianBodyDip);
         for (var index = 0; index < requested.Count; index++)
         {
             foreach (var flat in requested[index].Strokes ?? [])
             {
-                if (flat.Length < Stride * 2) continue;
-                var points = new List<InkPoint>(Math.Min(flat.Length / Stride, MaxPointsPerStroke));
-                for (var at = 0; at + Stride <= flat.Length && points.Count < MaxPointsPerStroke; at += Stride)
+                if (flat.Length < Stride) continue;
+                var rawCount = Math.Min(flat.Length / Stride, MaxPointsPerStroke);
+                var points = new List<InkPoint>(rawCount + 1);
+                var minX = double.PositiveInfinity;
+                var maxX = double.NegativeInfinity;
+                var minY = double.PositiveInfinity;
+                var maxY = double.NegativeInfinity;
+                var pathLen = 0.0;
+                var prevX = 0.0;
+                var prevY = 0.0;
+                var xReversals = 0;
+                var lastDir = 0;
+                var anchorX = 0.0;
+                for (var ptIdx = 0; ptIdx < rawCount; ptIdx++)
                 {
+                    var at = ptIdx * Stride;
+                    var x = (flat[at] - originX) * scale + 16.0;
+                    var y = (flat[at + 1] - originY) * scale + 16.0;
+                    var isLast = ptIdx == rawCount - 1;
+                    if (points.Count > 0)
+                    {
+                        var dx = x - prevX;
+                        var dy = y - prevY;
+                        var distSq = dx * dx + dy * dy;
+                        // Thin consecutive near-duplicate points (< 0.25 DIP) while preserving endpoints.
+                        if (!isLast && distSq < 0.0625) continue;
+                        pathLen += Math.Sqrt(distSq);
+                        if (lastDir == 0)
+                        {
+                            if (x - anchorX >= minRevDx) { lastDir = 1; anchorX = x; }
+                            else if (anchorX - x >= minRevDx) { lastDir = -1; anchorX = x; }
+                        }
+                        else if (lastDir == 1)
+                        {
+                            if (x > anchorX) anchorX = x;
+                            else if (anchorX - x >= minRevDx) { xReversals++; lastDir = -1; anchorX = x; }
+                        }
+                        else
+                        {
+                            if (x < anchorX) anchorX = x;
+                            else if (x - anchorX >= minRevDx) { xReversals++; lastDir = 1; anchorX = x; }
+                        }
+                    }
+                    else
+                    {
+                        anchorX = x;
+                    }
+                    prevX = x;
+                    prevY = y;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
                     points.Add(new InkPoint(
-                        new Point(flat[at] / 10.0, flat[at + 1] / 10.0),
+                        new Point(x, y),
                         (float)Math.Clamp(flat[at + 2] / 255.0, 0f, 1f)));
                 }
-                if (points.Count < 2) continue;
+                if (points.Count == 0) continue;
+                // Preserve single-point or zero-length taps (i-dots, j-dots, periods) as a tiny visible mark.
+                if (points.Count == 1 || (maxX - minX < 0.25 && maxY - minY < 0.25))
+                {
+                    var first = points[0];
+                    points.Clear();
+                    points.Add(first);
+                    points.Add(new InkPoint(new Point(first.Position.X + 0.6, first.Position.Y + 0.2), first.Pressure));
+                }
                 var stroke = builder.CreateStrokeFromInkPoints(points, Matrix3x2.Identity);
                 strokes.Add(stroke);
                 ownerOfStroke[stroke.Id] = index;
+                strokeInfos.Add(new StrokeInfo(
+                    stroke.Id, index, minX, maxX, minY, maxY,
+                    pathLen, xReversals, points[0].Position, points[^1].Position));
             }
         }
 
+        var drawingIds = ClassifyDrawings(strokeInfos, medianBodyDip);
+        var writingStrokes = drawingIds.Count == 0
+            ? strokes
+            : strokes.Where(s => !drawingIds.Contains(s.Id)).ToList();
+
         var lines = EmptyLines(requested.Count);
-        if (strokes.Count > 0)
+        if (writingStrokes.Count > 0)
         {
             var analyzer = new InkAnalyzer();
-            analyzer.AddDataForStrokes(strokes);
-            // Everything here is writing: the note asked for text. Left to its
-            // own classifier the analyser files a two-point stroke — a "1"
-            // simplified to its ends, a dash, a "t" bar — as a drawing, and
-            // then the whole line it sits in comes back empty.
-            foreach (var stroke in strokes)
+            analyzer.AddDataForStrokes(writingStrokes);
+            foreach (var stroke in writingStrokes)
             {
                 analyzer.SetStrokeDataKind(stroke.Id, InkAnalysisStrokeKind.Writing);
             }
-            // Blocking rather than awaiting: this thread is the apartment, and
-            // `AsTask()` runs the operation's completion on the thread pool, so
-            // there is nothing for this thread to pump. See `Main`.
             var result = analyzer.AnalyzeAsync().AsTask().GetAwaiter().GetResult();
             if (result.Status == InkAnalysisStatus.Updated)
             {
                 var text = new List<string>[requested.Count];
                 var words = new List<RecognisedWord>[requested.Count];
                 var checker = SpellCheck.For(request?.Lang);
-                // A recursive walk over `Children`, because the analysis root is a
-                // tree and the lines are leaves under it: a page of handwriting
-                // comes back as `InkDrawing` or `InkWritingRegion` → `InkLine` →
-                // `InkWord`s, and which of those wrappers appear depends on what
-                // the engine made of the page. `Children` is null on a leaf.
-                foreach (var line in AnalysisLines(analyzer.AnalysisRoot))
+                var entries = AnalysisLines(analyzer.AnalysisRoot).ToList();
+                entries.Sort(CompareAnalysisEntries);
+                foreach (var (line, bulletPrefix) in entries)
                 {
-                    var said = line.RecognizedText ?? string.Empty;
-                    // An analysis line's text belongs to each requested line
-                    // that owns one of its strokes — once per owner, not once
-                    // per stroke, or a three-stroke word comes back three times.
-                    var owners = new HashSet<int>();
-                    foreach (var strokeId in line.GetStrokeIds())
+                    var rawSaid = line.RecognizedText ?? string.Empty;
+                    var hasBulletPrefix = !string.IsNullOrEmpty(bulletPrefix);
+                    var said = !hasBulletPrefix
+                        ? rawSaid
+                        : (rawSaid.Length > 0 ? $"{bulletPrefix} {rawSaid}" : bulletPrefix!);
+                    var primaryOwner = PrimaryOwner(line, ownerOfStroke);
+                    if (primaryOwner < 0) continue;
+                    var read = Words(line, checker, hasBulletPrefix);
+                    if (hasBulletPrefix)
                     {
-                        if (ownerOfStroke.TryGetValue(strokeId, out var owner)) owners.Add(owner);
+                        read.Insert(0, new RecognisedWord([bulletPrefix!], null, null));
                     }
-                    var read = Words(line, checker);
-                    foreach (var owner in owners)
-                    {
-                        if (said.Length > 0) (text[owner] ??= []).Add(said);
-                        (words[owner] ??= []).AddRange(read);
-                    }
+                    if (said.Length > 0) (text[primaryOwner] ??= []).Add(said);
+                    (words[primaryOwner] ??= []).AddRange(read);
                 }
                 for (var index = 0; index < requested.Count; index++)
                 {
@@ -367,8 +256,6 @@ internal static class Program
                     if (said is not { Count: > 0 }) continue;
                     lines[index] = new RecognisedLine(
                         string.Join(" ", said),
-                        // No score exists; `1` is "the engine produced text for
-                        // this line", not a measurement. See the note at the top.
                         1,
                         null,
                         words[index] is { Count: > 0 } found ? found : null);
@@ -379,35 +266,337 @@ internal static class Program
         return Serialize(new RecognisedResponse("recognised", EngineId, lines, Elapsed(started), id));
     }
 
-    /// <summary>Every recognised line in the analysis tree, depth-first.</summary>
-    private static IEnumerable<InkAnalysisLine> AnalysisLines(IInkAnalysisNode root)
+    /// <summary>
+    /// Identifies non-writing strokes and crossed-out text:
+    /// 1. Scratch-out scribbles (>=3 horizontal reversals, dense path overlapping strokes) -> drop scribble + strokes underneath.
+    /// 2. Strikethroughs (straight horizontal/shallow-diagonal cutting through the middle band of >=2 body strokes or a wide cursive stroke) -> drop strike + crossed-out strokes.
+    /// 3. Underlines &amp; standalone horizontal rules -> drop ONLY the rule/underline, keeping underlined words.
+    /// 4. Enclosing closed boxes/ovals around >=2 inner strokes -> drop ONLY the box.
+    /// </summary>
+    private static HashSet<uint> ClassifyDrawings(List<StrokeInfo> infos, double medianBodyDip)
     {
-        foreach (var child in root.Children ?? [])
+        var drawingIds = new HashSet<uint>();
+        if (infos.Count == 0) return drawingIds;
+
+        // 1. Scratch-out scribbles: >= 3 horizontal reversals and dense path overlapping existing strokes.
+        if (medianBodyDip > 1.0)
         {
-            if (child is InkAnalysisLine line)
+            foreach (var s in infos)
             {
-                yield return line;
-                continue;
+                if (drawingIds.Contains(s.Id)) continue;
+                var spanX = s.MaxX - s.MinX;
+                if (spanX < 1.2 * medianBodyDip || s.XReversals < 3 || s.PathLen < 2.2 * spanX) continue;
+                var overlapped = new List<StrokeInfo>();
+                var hasBodyHit = false;
+                foreach (var o in infos)
+                {
+                    if (o.Id == s.Id || o.Owner != s.Owner || drawingIds.Contains(o.Id)) continue;
+                    var oSpanX = o.MaxX - o.MinX;
+                    var oSpanY = o.MaxY - o.MinY;
+                    var oXMid = (o.MinX + o.MaxX) * 0.5;
+                    var oYMid = (o.MinY + o.MaxY) * 0.5;
+                    var xOv = Math.Min(s.MaxX, o.MaxX) - Math.Max(s.MinX, o.MinX);
+                    var yOv = Math.Min(s.MaxY, o.MaxY) - Math.Max(s.MinY, o.MinY);
+                    var xHit = xOv >= 0.50 * Math.Max(oSpanX, 1.0)
+                        || (oSpanX <= 2.0 && oXMid >= s.MinX && oXMid <= s.MaxX);
+                    var yHit = yOv >= 0.35 * Math.Max(oSpanY, 1.0)
+                        || (oYMid >= s.MinY && oYMid <= s.MaxY);
+                    if (!xHit || !yHit) continue;
+                    overlapped.Add(o);
+                    if (oSpanY >= 0.35 * medianBodyDip || oSpanX >= 0.5 * medianBodyDip) hasBodyHit = true;
+                }
+                if (!hasBodyHit) continue;
+                drawingIds.Add(s.Id);
+                foreach (var o in overlapped) drawingIds.Add(o.Id);
+                AddNearbyDiacritics(infos, drawingIds, s.Owner, s.MinX, s.MaxX, s.MinY, s.MaxY, medianBodyDip);
             }
-            foreach (var nested in AnalysisLines(child)) yield return nested;
+
+            // 2. Strikethroughs: straight horizontal / shallow-diagonal crossing middle band of >= 2 body strokes.
+            foreach (var s in infos)
+            {
+                if (drawingIds.Contains(s.Id)) continue;
+                var spanX = s.MaxX - s.MinX;
+                var spanY = s.MaxY - s.MinY;
+                if (spanX < 1.5 * medianBodyDip || spanY > 0.65 * medianBodyDip
+                    || spanX < 2.5 * Math.Max(spanY, 0.5)) continue;
+                var diag = Math.Sqrt(spanX * spanX + spanY * spanY);
+                if (s.PathLen > 1.25 * diag) continue;
+
+                var crossed = new List<StrokeInfo>();
+                var crossedMinX = double.PositiveInfinity;
+                var crossedMaxX = double.NegativeInfinity;
+                var crossedMinY = double.PositiveInfinity;
+                var crossedMaxY = double.NegativeInfinity;
+                foreach (var o in infos)
+                {
+                    if (o.Id == s.Id || o.Owner != s.Owner || drawingIds.Contains(o.Id)) continue;
+                    var oSpanX = o.MaxX - o.MinX;
+                    var oSpanY = o.MaxY - o.MinY;
+                    if (oSpanY < 0.35 * medianBodyDip) continue;
+                    var oXMid = (o.MinX + o.MaxX) * 0.5;
+                    var xOv = Math.Min(s.MaxX, o.MaxX) - Math.Max(s.MinX, o.MinX);
+                    var xHit = xOv >= 0.45 * Math.Max(oSpanX, 1.0)
+                        || (oSpanX < 0.35 * medianBodyDip && oXMid >= s.MinX && oXMid <= s.MaxX);
+                    if (!xHit) continue;
+                    var dxSE = s.End.X - s.Start.X;
+                    var sy = Math.Abs(dxSE) > 1.0
+                        ? s.Start.Y + (s.End.Y - s.Start.Y) * Math.Clamp((oXMid - s.Start.X) / dxSE, 0.0, 1.0)
+                        : (s.MinY + s.MaxY) * 0.5;
+                    if (sy < o.MinY + 0.18 * oSpanY || sy > o.MaxY - 0.18 * oSpanY) continue;
+                    crossed.Add(o);
+                    if (o.MinX < crossedMinX) crossedMinX = o.MinX;
+                    if (o.MaxX > crossedMaxX) crossedMaxX = o.MaxX;
+                    if (o.MinY < crossedMinY) crossedMinY = o.MinY;
+                    if (o.MaxY > crossedMaxY) crossedMaxY = o.MaxY;
+                }
+                var isMultiStrokeStrike = crossed.Count >= 2 && (crossedMaxX - crossedMinX) >= 1.35 * medianBodyDip;
+                var isCursiveStrike = crossed.Count == 1
+                    && (crossed[0].MaxX - crossed[0].MinX) >= 1.8 * medianBodyDip
+                    && crossed[0].PathLen >= 2.5 * (crossed[0].MaxX - crossed[0].MinX);
+                if (!isMultiStrokeStrike && !isCursiveStrike) continue;
+                drawingIds.Add(s.Id);
+                foreach (var o in crossed) drawingIds.Add(o.Id);
+                // Also drop edge letters of the crossed-out word intersected by a shallow-diagonal strike.
+                var strikeDx = s.End.X - s.Start.X;
+                foreach (var o in infos)
+                {
+                    if (o.Id == s.Id || o.Owner != s.Owner || drawingIds.Contains(o.Id)) continue;
+                    var oSpanX = o.MaxX - o.MinX;
+                    var oSpanY = o.MaxY - o.MinY;
+                    if (oSpanY < 0.35 * medianBodyDip) continue;
+                    var oXMid = (o.MinX + o.MaxX) * 0.5;
+                    var xOv = Math.Min(s.MaxX, o.MaxX) - Math.Max(s.MinX, o.MinX);
+                    var xHit = xOv >= 0.50 * Math.Max(oSpanX, 1.0)
+                        || (oSpanX < 0.35 * medianBodyDip && oXMid >= s.MinX && oXMid <= s.MaxX);
+                    if (!xHit) continue;
+                    var sy = Math.Abs(strikeDx) > 1.0
+                        ? s.Start.Y + (s.End.Y - s.Start.Y) * Math.Clamp((oXMid - s.Start.X) / strikeDx, 0.0, 1.0)
+                        : (s.MinY + s.MaxY) * 0.5;
+                    if (sy >= o.MinY && sy <= o.MaxY)
+                    {
+                        drawingIds.Add(o.Id);
+                        if (o.MinY < crossedMinY) crossedMinY = o.MinY;
+                        if (o.MaxY > crossedMaxY) crossedMaxY = o.MaxY;
+                    }
+                }
+                AddNearbyDiacritics(infos, drawingIds, s.Owner, s.MinX, s.MaxX, crossedMinY, crossedMaxY, medianBodyDip);
+            }
+        }
+
+        // 3. Underlines (sitting below body strokes) and standalone horizontal rules: drop ONLY the rule.
+        foreach (var s in infos)
+        {
+            if (drawingIds.Contains(s.Id)) continue;
+            var spanX = s.MaxX - s.MinX;
+            var spanY = s.MaxY - s.MinY;
+            var isStraightHorizontal = spanX > 1.0 && s.PathLen <= 1.25 * spanX;
+            if (!isStraightHorizontal) continue;
+            var isWideUnderline = medianBodyDip > 1.0
+                && spanX > 3.5 * medianBodyDip
+                && spanY < 0.30 * medianBodyDip
+                && spanX > 8.0 * Math.Max(spanY, 0.5);
+            var isStandaloneRule = spanX >= 85.0 && spanY <= 12.0 && spanY < 0.12 * spanX;
+            var isShortUnderline = false;
+            if (!isWideUnderline && !isStandaloneRule && medianBodyDip > 1.0
+                && spanX > 2.0 * medianBodyDip && spanY < 0.25 * medianBodyDip
+                && spanX > 6.0 * Math.Max(spanY, 0.5))
+            {
+                var sYMid = (s.MinY + s.MaxY) * 0.5;
+                var aboveCount = 0;
+                foreach (var o in infos)
+                {
+                    if (o.Id == s.Id || o.Owner != s.Owner || drawingIds.Contains(o.Id)) continue;
+                    var oSpanY = o.MaxY - o.MinY;
+                    if (oSpanY < 0.35 * medianBodyDip) continue;
+                    var xOv = Math.Min(s.MaxX, o.MaxX) - Math.Max(s.MinX, o.MinX);
+                    if (xOv <= 0.0) continue;
+                    if (sYMid >= o.MaxY - 0.15 * oSpanY && sYMid <= o.MaxY + 0.9 * medianBodyDip)
+                    {
+                        aboveCount++;
+                        if (aboveCount >= 2) { isShortUnderline = true; break; }
+                    }
+                }
+            }
+            if (isWideUnderline || isShortUnderline || isStandaloneRule) drawingIds.Add(s.Id);
+        }
+
+        // 4. Closed boxes/ovals drawn around >= 2 inner strokes: drop ONLY the box.
+        if (infos.Count >= 3 && medianBodyDip > 1.0)
+        {
+            foreach (var box in infos)
+            {
+                if (drawingIds.Contains(box.Id)) continue;
+                var spanX = box.MaxX - box.MinX;
+                var spanY = box.MaxY - box.MinY;
+                if (spanX < 2.0 * medianBodyDip || spanY < 1.0 * medianBodyDip) continue;
+                var dxEnd = box.Start.X - box.End.X;
+                var dyEnd = box.Start.Y - box.End.Y;
+                if (Math.Sqrt(dxEnd * dxEnd + dyEnd * dyEnd) > 0.35 * Math.Max(spanX, spanY)) continue;
+                var enclosed = 0;
+                foreach (var inner in infos)
+                {
+                    if (inner.Id == box.Id || drawingIds.Contains(inner.Id)) continue;
+                    var cx = (inner.MinX + inner.MaxX) * 0.5;
+                    var cy = (inner.MinY + inner.MaxY) * 0.5;
+                    if (cx > box.MinX && cx < box.MaxX && cy > box.MinY && cy < box.MaxY
+                        && (inner.MaxX - inner.MinX) < 0.85 * spanX)
+                    {
+                        enclosed++;
+                        if (enclosed >= 2) break;
+                    }
+                }
+                if (enclosed >= 2) drawingIds.Add(box.Id);
+            }
+        }
+
+        return drawingIds;
+    }
+
+    private static void AddNearbyDiacritics(
+        List<StrokeInfo> infos, HashSet<uint> drawingIds, int owner,
+        double minX, double maxX, double minY, double maxY, double medianBodyDip)
+    {
+        var padX = 0.2 * medianBodyDip;
+        foreach (var o in infos)
+        {
+            if (o.Owner != owner || drawingIds.Contains(o.Id)) continue;
+            var oSpanX = o.MaxX - o.MinX;
+            var oSpanY = o.MaxY - o.MinY;
+            if (oSpanY >= 0.35 * medianBodyDip || oSpanX >= 1.0 * medianBodyDip) continue;
+            var oXMid = (o.MinX + o.MaxX) * 0.5;
+            var oYMid = (o.MinY + o.MaxY) * 0.5;
+            if (oXMid >= minX - padX && oXMid <= maxX + padX
+                && oYMid >= minY - 0.8 * medianBodyDip && oYMid <= maxY + 0.4 * medianBodyDip)
+            {
+                drawingIds.Add(o.Id);
+            }
         }
     }
 
     /// <summary>
-    /// Each word of a line with every reading the engine offered for it, the
-    /// engine's own choice first, and the spell checker's verdict on each.
-    ///
-    /// `TextAlternates` usually repeats the chosen reading, so the list is
-    /// deduplicated; it is capped because a reading past the sixth is noise and
-    /// each one costs a spell check. `known` is left off when this machine has no
-    /// checker for the language, which the client reads as "not judged".
+    /// Computes the coordinate scale (ink units → DIPs) and bounding-box origin.
+    /// Uses true 96-DPI physical DIPs normally, and uniformly normalizes extreme
+    /// tiny or huge handwriting into the analyser's sweet spot.
     /// </summary>
-    private static List<RecognisedWord> Words(InkAnalysisLine line, ISpellChecker? checker)
+    private static (double Scale, double OriginX, double OriginY, double ScaledMedianDip) ComputeScaleAndOrigin(List<RecogniseLine> requested)
+    {
+        var heights = new List<double>();
+        var originX = double.PositiveInfinity;
+        var originY = double.PositiveInfinity;
+        foreach (var reqLine in requested)
+        {
+            foreach (var flat in reqLine.Strokes ?? [])
+            {
+                if (flat.Length < Stride) continue;
+                var yMin = double.PositiveInfinity;
+                var yMax = double.NegativeInfinity;
+                for (var at = 0; at + Stride <= flat.Length; at += Stride)
+                {
+                    var x = flat[at];
+                    var y = flat[at + 1];
+                    if (x < originX) originX = x;
+                    if (y < originY) originY = y;
+                    if (y < yMin) yMin = y;
+                    if (y > yMax) yMax = y;
+                }
+                var h = (yMax - yMin) * InkUnitsToDip;
+                if (h > 0.5) heights.Add(h);
+            }
+        }
+        if (!double.IsFinite(originX)) originX = 0.0;
+        if (!double.IsFinite(originY)) originY = 0.0;
+        if (heights.Count == 0) return (InkUnitsToDip, originX, originY, 0.0);
+
+        heights.Sort();
+        var q75 = heights[(heights.Count * 3) / 4];
+        var body = heights.Where(h => h >= 0.35 * q75).ToList();
+        var medianDip = body.Count > 0 ? body[body.Count / 2] : heights[heights.Count / 2];
+
+        var scale = InkUnitsToDip;
+        if (medianDip > 0.1 && medianDip < MinMedianStrokeDip)
+        {
+            scale = InkUnitsToDip * Math.Min(TargetSmallStrokeDip / medianDip, 6.0);
+        }
+        else if (medianDip > MaxMedianStrokeDip)
+        {
+            scale = InkUnitsToDip * Math.Max(TargetLargeStrokeDip / medianDip, 0.25);
+        }
+        return (scale, originX, originY, medianDip * (scale / InkUnitsToDip));
+    }
+
+    private static int PrimaryOwner(InkAnalysisLine line, Dictionary<uint, int> ownerOfStroke)
+    {
+        Dictionary<int, int>? counts = null;
+        var bestOwner = -1;
+        var bestCount = 0;
+        foreach (var strokeId in line.GetStrokeIds())
+        {
+            if (!ownerOfStroke.TryGetValue(strokeId, out var owner)) continue;
+            counts ??= new Dictionary<int, int>();
+            var next = counts.TryGetValue(owner, out var cur) ? cur + 1 : 1;
+            counts[owner] = next;
+            if (next > bestCount || (next == bestCount && (bestOwner < 0 || owner < bestOwner)))
+            {
+                bestOwner = owner;
+                bestCount = next;
+            }
+        }
+        return bestOwner;
+    }
+
+    private static int CompareAnalysisEntries((InkAnalysisLine Line, string? Bullet) a, (InkAnalysisLine Line, string? Bullet) b)
+    {
+        var ra = a.Line.BoundingRect;
+        var rb = b.Line.BoundingRect;
+        var midA = ra.Top + ra.Height / 2.0;
+        var midB = rb.Top + rb.Height / 2.0;
+        var band = Math.Max(Math.Min(ra.Height, rb.Height) * 0.5, 4.0);
+        if (Math.Abs(midA - midB) > band) return midA.CompareTo(midB);
+        return ra.Left.CompareTo(rb.Left);
+    }
+
+    /// <summary>Every recognised line in the analysis tree, preserving list bullets.</summary>
+    private static IEnumerable<(InkAnalysisLine Line, string? Bullet)> AnalysisLines(IInkAnalysisNode root)
+    {
+        string? pendingBullet = null;
+        foreach (var child in root.Children ?? [])
+        {
+            if (child is InkAnalysisInkBullet bullet)
+            {
+                var bulletText = bullet.RecognizedText?.Trim();
+                pendingBullet = string.IsNullOrEmpty(bulletText) ? "-" : bulletText;
+                continue;
+            }
+            if (child is InkAnalysisLine line)
+            {
+                yield return (line, pendingBullet);
+                pendingBullet = null;
+                continue;
+            }
+            foreach (var nested in AnalysisLines(child))
+            {
+                if (pendingBullet is not null && nested.Bullet is null)
+                {
+                    yield return (nested.Line, pendingBullet);
+                    pendingBullet = null;
+                }
+                else
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
+    /// <summary>Each word of a line with its deduplicated readings, spellcheck verdicts, splits, and joins.</summary>
+    private static List<RecognisedWord> Words(InkAnalysisLine line, ISpellChecker? checker, bool hasBulletPrefix = false)
     {
         var found = new List<RecognisedWord>();
-        foreach (var child in line.Children ?? [])
+        var children = line.Children;
+        var childCount = children?.Count ?? 0;
+        for (var childIdx = 0; childIdx < childCount; childIdx++)
         {
-            if (child is not InkAnalysisInkWord word) continue;
+            if (children![childIdx] is not InkAnalysisInkWord word) continue;
             var candidates = new List<string>();
             foreach (var reading in new[] { word.RecognizedText }.Concat(word.TextAlternates ?? []))
             {
@@ -416,12 +605,44 @@ internal static class Program
                 if (candidates.Count == MaxReadings) break;
             }
             if (candidates.Count == 0) continue;
+            // Leading list bullet fused to the first word (e.g. "-bullet" -> "-" + "bullet"),
+            // skipped if InkAnalyzer already emitted a bullet or for negative math tokens (`-log`, `-sin`).
+            if (!hasBulletPrefix
+                && found.Count == 0
+                && candidates[0].Length >= 3
+                && (candidates[0][0] == '-' || candidates[0][0] == '•')
+                && char.IsLetter(candidates[0][1]))
+            {
+                var rest = candidates[0][1..];
+                var (_, restCore, _) = TrimWordPunctuation(rest);
+                var nextStartsParen = false;
+                for (var nextIdx = childIdx + 1; nextIdx < childCount; nextIdx++)
+                {
+                    if (children[nextIdx] is InkAnalysisInkWord nextWord
+                        && !string.IsNullOrWhiteSpace(nextWord.RecognizedText))
+                    {
+                        nextStartsParen = nextWord.RecognizedText.TrimStart().StartsWith('(');
+                        break;
+                    }
+                }
+                var isNegativeMath = candidates[0][0] == '-'
+                    && (rest.Contains('(') || nextStartsParen || NegativeMathTokens.Contains(restCore));
+                if (!isNegativeMath && (checker is null || IsKnownReading(checker, rest)))
+                {
+                    found.Add(new RecognisedWord([candidates[0][..1]], null, null));
+                    candidates = candidates
+                        .Select(c => c.Length >= 2 && (c[0] == '-' || c[0] == '•') ? c[1..] : c)
+                        .Where(c => !string.IsNullOrWhiteSpace(c))
+                        .Distinct()
+                        .ToList();
+                }
+            }
             List<bool>? known = null;
             if (checker is not null)
             {
                 try
                 {
-                    known = candidates.Select(reading => SpellCheck.IsWord(checker, reading)).ToList();
+                    known = candidates.Select(reading => IsKnownReading(checker, reading)).ToList();
                 }
                 catch
                 {
@@ -449,45 +670,80 @@ internal static class Program
     }
 
     /// <summary>
-    /// A merged word read as two: "seedsmatters" → "seeds matters". Tried only
-    /// when none of a word's readings is a word, and only where both halves are
-    /// — so a reading the engine got right is never cut. Halves under three
-    /// letters are left out: nearly every pair of letters is a word to some
-    /// dictionary, and "lolocks" is not "lo locks".
+    /// Spell-checks a word after stripping surrounding punctuation. Pure punctuation/numbers
+    /// and short alphanumeric ML/math tokens (`L2`, `F1`, `3D`, `x1`, `GPT4`, `ResNet50`)
+    /// return true so spellcheck does not overwrite them with unrelated English words.
     /// </summary>
+    private static bool IsKnownReading(ISpellChecker checker, string reading)
+    {
+        var (_, core, _) = TrimWordPunctuation(reading);
+        if (core.Length == 0 || !core.Any(char.IsLetter) || IsAlphanumericToken(core)) return true;
+        return SpellCheck.IsWord(checker, core);
+    }
+
+    private static bool IsAlphanumericToken(string core)
+    {
+        if (core.Length < 2 || core.Length > 16 || !core.All(char.IsAsciiLetterOrDigit)) return false;
+        var lp = 0;
+        while (lp < core.Length && char.IsAsciiLetter(core[lp])) lp++;
+        if (lp > 0 && lp < core.Length) return core.AsSpan(lp).IndexOfAnyExceptInRange('0', '9') < 0;
+        var dp = 0;
+        while (dp < core.Length && char.IsAsciiDigit(core[dp])) dp++;
+        if (dp > 0 && dp < core.Length)
+        {
+            for (var i = dp; i < core.Length; i++) if (!char.IsAsciiLetter(core[i])) return false;
+            return true;
+        }
+        return false;
+    }
+
+    private static (string Prefix, string Core, string Suffix) TrimWordPunctuation(string reading)
+    {
+        var start = 0;
+        while (start < reading.Length && !char.IsLetterOrDigit(reading[start])) start++;
+        var end = reading.Length;
+        while (end > start && !char.IsLetterOrDigit(reading[end - 1])) end--;
+        return (reading[..start], reading[start..end], reading[end..]);
+    }
+
+    /// <summary>Splits a merged unknown word into two known words (each >= MinSplitPart letters).</summary>
     private static List<string> Splits(string reading, ISpellChecker checker)
     {
         var found = new List<string>();
-        if (reading.Length < 2 * MinSplitPart || reading.Length > 30 || !reading.All(char.IsLetter)) return found;
-        for (var cut = MinSplitPart; cut <= reading.Length - MinSplitPart && found.Count < MaxSplits; cut++)
+        var (prefix, core, suffix) = TrimWordPunctuation(reading);
+        if (core.Length < 2 * MinSplitPart || core.Length > 30 || !core.All(char.IsLetter)) return found;
+        for (var cut = MinSplitPart; cut <= core.Length - MinSplitPart && found.Count < MaxSplits; cut++)
         {
-            var left = reading[..cut];
-            var right = reading[cut..];
-            if (SpellCheck.IsWord(checker, left) && SpellCheck.IsWord(checker, right)) found.Add($"{left} {right}");
+            var left = core[..cut];
+            var right = core[cut..];
+            if (SpellCheck.IsWord(checker, left) && SpellCheck.IsWord(checker, right))
+                found.Add($"{prefix}{left} {right}{suffix}");
         }
         return found;
     }
 
-    /// <summary>
-    /// One word read as two: "dr aft" → "draft". The first joined pair of
-    /// readings the dictionary knows, from the engine's picks outward; the client
-    /// decides whether to use it, because "a part" and "apart" are both right
-    /// somewhere.
-    /// </summary>
+    /// <summary>Joins two adjacent words if their concatenation is a known word, preserving trailing punctuation on the right word.</summary>
     private static string? Join(RecognisedWord first, RecognisedWord second, ISpellChecker checker)
     {
         foreach (var left in first.Candidates.Take(MaxJoinReadings))
         {
-            if (left.Contains(' ') || !left.All(char.IsLetter)) continue;
+            if (left.Contains(' ') || left.Length == 0 || !left.All(char.IsLetter)) continue;
             foreach (var right in second.Candidates.Take(MaxJoinReadings))
             {
-                if (right.Contains(' ') || !right.All(char.IsLetter)) continue;
-                var joined = left + right;
-                if (joined.Length >= 4 && SpellCheck.IsWord(checker, joined)) return joined;
+                if (right.Contains(' ')) continue;
+                var (prefix, core, suffix) = TrimWordPunctuation(right);
+                if (prefix.Length > 0 || core.Length == 0 || !core.All(char.IsLetter)) continue;
+                var joined = left + core;
+                if (joined.Length >= 4 && SpellCheck.IsWord(checker, joined)) return joined + suffix;
             }
         }
         return null;
     }
+
+    private readonly record struct StrokeInfo(
+        uint Id, int Owner,
+        double MinX, double MaxX, double MinY, double MaxY,
+        double PathLen, int XReversals, Point Start, Point End);
 
     private static List<RecognisedLine> EmptyLines(int count)
     {
@@ -503,89 +759,32 @@ internal static class Program
 
     private static int Elapsed(long started) => (int)Math.Max(0, Environment.TickCount64 - started);
 
-    /// <summary>
-    /// What this machine can recognise with, for the client's `available()`.
-    ///
-    /// **It does not call `InkRecognizerContainer.GetRecognizers()`.** That is the
-    /// only API that lists the installed handwriting recognisers, and on this
-    /// machine (Snapdragon X, Windows 11 arm64, .NET 9) touching it **fail-fasts
-    /// the process at teardown** with `0xC0000409` — after every answer has been
-    /// written, so the client sees perfectly good recognition followed by a crash
-    /// exit code. Isolated by a control: a trivial console app exits 0, the same
-    /// app plus `InkAnalyzer` and `AnalyzeAsync` exits 0, and the same app plus
-    /// `InkRecognizerContainer` exits `0xC0000409`. The analyser is the thing this
-    /// helper exists for, so the container is not used at all.
-    ///
-    /// What replaces it is the evidence that actually matters: an `InkAnalyzer`
-    /// constructs, which is the engine being present. The recogniser *names* were
-    /// only ever a diagnostic, and losing them costs nothing but a line of text in
-    /// `version`.
-    /// </summary>
     private static string Describe()
     {
-        try
-        {
-            _ = new InkAnalyzer();
-            return $"windows-ink analyser ready on {Environment.OSVersion.VersionString}";
-        }
-        catch (Exception error)
-        {
-            return $"unavailable: {error.Message}";
-        }
+        try { _ = new InkAnalyzer(); return $"windows-ink analyser ready on {Environment.OSVersion.VersionString}"; }
+        catch (Exception error) { return $"unavailable: {error.Message}"; }
     }
 
-    // `internal`, not `private`: the source-generated serializer context below is
-    // a sibling type and cannot see a private nested type. These are the wire
-    // format, so they are the assembly's business rather than this class's.
     internal sealed record ReadyResponse(string Type, string Engine, string? Version, int? Id = null);
-
     internal sealed record ErrorResponse(string Type, string Message, int? Id);
-
-    internal sealed record RecognisedResponse(
-        string Type,
-        string Engine,
-        List<RecognisedLine> Lines,
-        int Ms,
-        int? Id);
-
+    internal sealed record RecognisedResponse(string Type, string Engine, List<RecognisedLine> Lines, int Ms, int? Id);
     internal sealed record HapticsResponse(string Type, bool Available, string? Device, int? Id);
-
-    internal sealed record RecognisedLine(
-        string Text,
-        double Confidence,
-        List<string>? Alternatives,
-        List<RecognisedWord>? Words);
-
-    /// <summary>One word's readings, best first, and whether each is a word.</summary>
+    internal sealed record RecognisedLine(string Text, double Confidence, List<string>? Alternatives, List<RecognisedWord>? Words);
     internal sealed record RecognisedWord(List<string> Candidates, List<bool>? Known, string? Join);
 
     internal sealed class RecogniseRequest
     {
-        [JsonPropertyName("lines")]
-        public List<RecogniseLine>? Lines { get; set; }
-
-        /// <summary>Accepted and ignored here: the client applies it. See above.</summary>
-        [JsonPropertyName("vocabulary")]
-        public List<string>? Vocabulary { get; set; }
-
-        /// <summary>The spell checker's dictionary; the OS picks its own ink model.</summary>
-        [JsonPropertyName("lang")]
-        public string? Lang { get; set; }
+        [JsonPropertyName("lines")] public List<RecogniseLine>? Lines { get; set; }
+        [JsonPropertyName("vocabulary")] public List<string>? Vocabulary { get; set; }
+        [JsonPropertyName("lang")] public string? Lang { get; set; }
     }
 
     internal sealed class RecogniseLine
     {
-        [JsonPropertyName("strokes")]
-        public List<double[]>? Strokes { get; set; }
+        [JsonPropertyName("strokes")] public List<double[]>? Strokes { get; set; }
     }
 }
 
-/// <summary>
-/// The protocol's schema, generated at compile time.
-///
-/// Every type that crosses the wire is listed here; a type that is not is a build
-/// error rather than a runtime one, which is the point of listing them.
-/// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

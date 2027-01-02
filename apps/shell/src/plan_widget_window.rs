@@ -232,6 +232,7 @@ mod window {
         ))?;
         window.set_position(LogicalPosition::new(f64::from(spot.x), f64::from(spot.y)))?;
         window.show()?;
+        crate::idle_memory::set_low_memory(&window);
         save_on_move(app, &window);
         pin(&window);
         Ok(())

@@ -20,9 +20,9 @@ use regex_lite::Regex;
 
 use crate::papers::js_regex::compile;
 use crate::reader_analysis::citation_assembly::page_text;
-use crate::reader_analysis::citations::{in_reference_list, match_author_year_text};
+use crate::reader_analysis::citations::{ReferenceIndex, in_reference_list};
 use crate::reader_analysis::lines::is_js_space;
-use crate::reader_analysis::text::mention_rects;
+use crate::reader_analysis::text::MentionRectIndex;
 use crate::reader_analysis::types::{
     AnalysisCitationMention, AnalysisLinkDest, AnalysisPageTextRange, AnalysisParsedReference,
     AnalysisPdfLink, AnalysisPdfPage,
@@ -143,11 +143,14 @@ fn numeric_label(printed: &str) -> Option<f64> {
 
 /// One link as a citation mention, or `None` when it is not a citation. Twin of the body of
 /// the `forEach` in `nativeCitationMentions`.
+#[allow(clippy::too_many_arguments)]
 fn native_mention(
-    page: &AnalysisPdfPage,
+    page_number: f64,
+    rect_index: &MentionRectIndex<'_>,
     index: usize,
     link: &AnalysisPdfLink,
     refs: &[AnalysisParsedReference],
+    ref_index: &ReferenceIndex<'_>,
     excluded: &[AnalysisPageTextRange],
     units: &[u16],
 ) -> Option<AnalysisCitationMention> {
@@ -162,7 +165,7 @@ fn native_mention(
         return None;
     }
     let (start, end) = link_span(link, units);
-    if in_reference_list(page.page_number, start as f64, end as f64, excluded) {
+    if in_reference_list(page_number, start as f64, end as f64, excluded) {
         return None;
     }
     let printed = String::from_utf16_lossy(&units[start..end]);
@@ -171,7 +174,7 @@ fn native_mention(
         .dest
         .as_ref()
         .and_then(|dest| reference_at_destination(dest, refs));
-    let printed_refs = match_author_year_text(&printed, refs);
+    let printed_refs = ref_index.match_author_year_text(&printed);
     let numeric_ref = numeric_label(&printed)
         .and_then(|n| refs.iter().find(|r| r.label.is_some() && r.index == n));
     let likely = named
@@ -189,12 +192,12 @@ fn native_mention(
         numeric_ref.map(|hit| vec![hit.index]).unwrap_or_default()
     };
     Some(AnalysisCitationMention {
-        id: format!("link:{}:{}", page.page_number, index),
-        page: page.page_number,
+        id: format!("link:{page_number}:{index}"),
+        page: page_number,
         start: start as f64,
         end: end as f64,
         text: printed,
-        rects: mention_rects(&page.items, start as f64, end as f64),
+        rects: rect_index.rects(start as f64, end as f64),
         reference_indexes,
         source: "internal-pdf-link".to_string(),
         // Unmeasured named annotations may corroborate a parsed citation, but cannot directly
@@ -207,6 +210,37 @@ fn native_mention(
     })
 }
 
+/// Borrowed counterpart to [`native_citation_mentions`] reusing pre-encoded UTF-16 units,
+/// precomputed item rect spans, and a pre-indexed bibliography.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn native_citation_mentions_borrowed(
+    page_number: f64,
+    links: &[AnalysisPdfLink],
+    units: &[u16],
+    rect_index: &MentionRectIndex<'_>,
+    refs: &[AnalysisParsedReference],
+    ref_index: &ReferenceIndex<'_>,
+    excluded: &[AnalysisPageTextRange],
+) -> Vec<AnalysisCitationMention> {
+    links
+        .iter()
+        .enumerate()
+        .filter_map(|(index, link)| {
+            native_mention(
+                page_number,
+                rect_index,
+                index,
+                link,
+                refs,
+                ref_index,
+                excluded,
+                units,
+            )
+        })
+        .collect()
+}
+
 /// The page's citation-like `/Link` annotations as mentions, skipping external URLs,
 /// non-citation destinations and bibliography ranges. Twin of `nativeCitationMentions`.
 #[must_use]
@@ -215,13 +249,22 @@ pub fn native_citation_mentions(
     refs: &[AnalysisParsedReference],
     excluded: &[AnalysisPageTextRange],
 ) -> Vec<AnalysisCitationMention> {
+    let links = page.links.as_deref().unwrap_or(&[]);
+    if links.is_empty() {
+        return Vec::new();
+    }
     let units: Vec<u16> = page_text(&page.items).encode_utf16().collect();
-    page.links
-        .iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, link)| native_mention(page, index, link, refs, excluded, &units))
-        .collect()
+    let rect_index = MentionRectIndex::new(&page.items);
+    let ref_index = ReferenceIndex::new(refs);
+    native_citation_mentions_borrowed(
+        page.page_number,
+        links,
+        &units,
+        &rect_index,
+        refs,
+        &ref_index,
+        excluded,
+    )
 }
 
 #[cfg(test)]

@@ -52,12 +52,24 @@ export function WorkshopLiveEditor({ client, sessionId, projectId, toolbar, onHo
     const container = ref.current;
     if (!container) return;
     const roots = bar ? [container, bar] : [container];
+    let mountedSlot: HTMLElement | null = null;
     const place = () => {
+      // O(1) fast path: once our slot is mounted in a connected toolbar, skip subtree queries on
+      // every CodeMirror keystroke or cursor blink; if Overleaf replaces the toolbar, isConnected
+      // turns false and we re-attach cleanly.
+      if (mountedSlot?.isConnected) return;
       const actions = roots.map((root) => root.querySelector(ACTIONS)).find(Boolean);
-      if (!actions || actions.querySelector(":scope > .workshop-ide__host")) return;
+      if (!actions) return;
+      const existing = actions.querySelector<HTMLElement>(":scope > .workshop-ide__host");
+      if (existing) {
+        mountedSlot = existing;
+        setSlot(existing);
+        return;
+      }
       const el = document.createElement("div");
       el.className = "workshop-ide__host";
       actions.prepend(el);
+      mountedSlot = el;
       setSlot(el);
     };
     const observer = new MutationObserver(place);

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/collab
   - crates/wf-core/src/collab.rs
-checked: 2026-12-25
+checked: 2027-01-02
 ---
 # Collaborative editing
 

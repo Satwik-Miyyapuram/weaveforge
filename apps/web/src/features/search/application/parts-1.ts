@@ -1,5 +1,6 @@
 import { getContainer } from "@/bootstrap";
 import {
+  getReaderPdfByteCache,
   pdfBytesForSource,
   resolvePaperPdfSourceForReader,
 } from "@/features/reader/application/parts-3";
@@ -232,6 +233,12 @@ async function extractPages(bytes: ArrayBuffer): Promise<DocumentPageText[]> {
 const FETCH_DELAY_MS = 3_000;
 
 /**
+ * Flush and recreate the PDFium WASM instance after this many extracted PDFs:
+ * avoids 100x WASM fetches/compiles while bounding PDFium's non-shrinking linear memory.
+ */
+const PDFIUM_BATCH_SIZE = 15;
+
+/**
  * Read and index the given papers, one at a time: parallel downloads would spike memory and burst
  * the hosts. A failure is recorded and skipped, never aborting the run.
  */
@@ -244,10 +251,12 @@ export async function indexLibraryPdfs(
 ): Promise<LibraryIndexResult> {
   const container = getContainer();
   const projectId = container.projects.context.projectId;
+  const { retainPdfium } = await import("@/lib/pdfium");
 
   let indexed = 0;
   let skipped = 0;
   let failed = 0;
+  let extractedInBatch = 0;
   const failures: string[] = [];
   const reasons: Record<string, string> = {};
   const unreadIds: string[] = [];
@@ -257,78 +266,102 @@ export async function indexLibraryPdfs(
 
   report(0);
 
-  for (const [position, paper] of papers.entries()) {
-    if (options.signal?.aborted) break;
-    report(position, paper.title);
+  let releasePdfium: (() => void) | null = papers.length > 0 ? retainPdfium() : null;
+  try {
+    for (const [position, paper] of papers.entries()) {
+      if (options.signal?.aborted) break;
+      report(position, paper.title);
 
-    let revoke: string | undefined;
-    try {
-      // The same source ladder the reader uses, so a cached copy is reused and
-      // the resolution rules stay in one place.
-      const resolution = await resolvePaperPdfSourceForReader({
-        id: paper.id,
-        url: paper.url,
-        arxivId: paper.arxivId,
-        doi: paper.doi,
-        pdfPath: paper.pdfPath,
-        metadata: paper.metadata,
-      });
-      if (!resolution.ok) {
-        // No PDF, but the full text may be kept as a web page.
-        const page = await keptHtmlPage(paper.id).catch(() => null);
-        if (page && (await indexPaperHtmlPage(page, paper.title))) {
-          indexed += 1;
+      let revoke: string | undefined;
+      try {
+        // The same source ladder the reader uses, so a cached copy is reused and
+        // the resolution rules stay in one place. `seedCache: false` prevents a
+        // duplicate un-awaited download alongside `pdfBytesForSource` below.
+        const resolution = await resolvePaperPdfSourceForReader(
+          {
+            id: paper.id,
+            url: paper.url,
+            arxivId: paper.arxivId,
+            doi: paper.doi,
+            pdfPath: paper.pdfPath,
+            metadata: paper.metadata,
+          },
+          { seedCache: false },
+        );
+        if (!resolution.ok) {
+          // No PDF, but the full text may be kept as a web page.
+          const page = await keptHtmlPage(paper.id).catch(() => null);
+          if (page && (await indexPaperHtmlPage(page, paper.title))) {
+            indexed += 1;
+            continue;
+          }
+          skipped += 1;
+          unreadIds.push(paper.id);
+          reasons[paper.title] = `no readable source (${resolution.reason ?? "unknown"})`;
           continue;
         }
-        skipped += 1;
+        revoke = "revokeUrl" in resolution ? resolution.revokeUrl : undefined;
+
+        // A cache hit is served from this device; anything else is somebody
+        // else's server, and gets the courtesy delay before it is asked again.
+        const fromCache = resolution.resolverId === "browser-cache";
+        if (readyCore().courtesyPauseDue(fromCache, indexed, failed)) await abortableDelay(FETCH_DELAY_MS, options.signal);
+        if (options.signal?.aborted) break;
+
+        const bytes = await pdfBytesForSource(resolution.hit.url);
+        /*
+         * Both places a resolved PDF can live: a remote URL (through the proxy, since CORS blocks the
+         * publisher) or `cache://<uuid>` bytes already on this device, which `fetch` cannot read.
+         * `pdfBytesForSource` is the single door for both; the message names the source.
+         */
+        if (!bytes) throw new Error(`${readyCore().hostOf(resolution.hit.url)} did not send the file`);
+
+        // Seed the byte cache using the already-downloaded buffer (zero extra network fetch).
+        if (!fromCache && readyCore().isRemotePdfUrl(resolution.hit.url)) {
+          const cache = getReaderPdfByteCache();
+          if (cache) {
+            await cache.set(paper.id, bytes).catch(() => {});
+          }
+        }
+
+        const pages = await extractPages(bytes);
+        extractedInBatch += 1;
+        if (extractedInBatch >= PDFIUM_BATCH_SIZE) {
+          releasePdfium?.();
+          releasePdfium = retainPdfium();
+          extractedInBatch = 0;
+        }
+        if (pages.length === 0) throw new Error("the PDF had no pages");
+        const source = {
+          paperId: paper.id,
+          title: paper.title,
+          pages,
+          extractedAt: new Date().toISOString(),
+        };
+        await savePdfTextDurably(projectId, source);
+        // Into the live index too, as the reader does. Saving alone left the
+        // text searchable only after the next full rebuild — "Indexed 15" and
+        // none of the 15 findable until a restart.
+        container.search.indexPdf(source);
+        indexed += 1;
+      } catch (error) {
+        failed += 1;
+        failures.push(paper.title);
         unreadIds.push(paper.id);
-        reasons[paper.title] = `no readable source (${resolution.reason ?? "unknown"})`;
-        continue;
+        reasons[paper.title] = readyCore().readFailureReason(errorMessage(error));
+      } finally {
+        // Object URLs from the ladder are per-document; leaking one per paper
+        // across a whole library would hold every PDF in memory.
+        if (revoke) URL.revokeObjectURL(revoke);
       }
-      revoke = "revokeUrl" in resolution ? resolution.revokeUrl : undefined;
-
-      // A cache hit is served from this device; anything else is somebody
-      // else's server, and gets the courtesy delay before it is asked again.
-      const fromCache = resolution.resolverId === "browser-cache";
-      if (readyCore().courtesyPauseDue(fromCache, indexed, failed)) await abortableDelay(FETCH_DELAY_MS, options.signal);
-      if (options.signal?.aborted) break;
-
-      const bytes = await pdfBytesForSource(resolution.hit.url);
-      /*
-       * Both places a resolved PDF can live: a remote URL (through the proxy, since CORS blocks the
-       * publisher) or `cache://<uuid>` bytes already on this device, which `fetch` cannot read.
-       * `pdfBytesForSource` is the single door for both; the message names the source.
-       */
-      if (!bytes) throw new Error(`${readyCore().hostOf(resolution.hit.url)} did not send the file`);
-      const pages = await extractPages(bytes);
-      if (pages.length === 0) throw new Error("the PDF had no pages");
-      const source = {
-        paperId: paper.id,
-        title: paper.title,
-        pages,
-        extractedAt: new Date().toISOString(),
-      };
-      await savePdfTextDurably(projectId, source);
-      // Into the live index too, as the reader does. Saving alone left the
-      // text searchable only after the next full rebuild — "Indexed 15" and
-      // none of the 15 findable until a restart.
-      container.search.indexPdf(source);
-      indexed += 1;
-    } catch (error) {
-      failed += 1;
-      failures.push(paper.title);
-      unreadIds.push(paper.id);
-      reasons[paper.title] = readyCore().readFailureReason(errorMessage(error));
-    } finally {
-      // Object URLs from the ladder are per-document; leaking one per paper
-      // across a whole library would hold every PDF in memory.
-      if (revoke) URL.revokeObjectURL(revoke);
+      // After every item, including the last — the loop used to exit without a
+      // final report whenever the last paper failed, so the panel was left showing
+      // the counts from before it was tried: "Indexed 0, 18 could not be read" with
+      // a total of 0.
+      report(position + 1, paper.title);
     }
-    // After every item, including the last — the loop used to exit without a
-    // final report whenever the last paper failed, so the panel was left showing
-    // the counts from before it was tried: "Indexed 0, 18 could not be read" with
-    // a total of 0.
-    report(position + 1, paper.title);
+  } finally {
+    releasePdfium?.();
   }
 
   // The corpus changed, so the cached index is stale by construction.
@@ -402,7 +435,8 @@ export function subscribeAutoIndex(listener: () => void): () => void {
 export function autoIndexEnabled(): boolean {
   const stored = readStored(AUTO_KEY);
   if (stored !== null) return stored === "1";
-  return desktop() !== null;
+  const bridge = desktop();
+  return bridge !== null && bridge.version !== "docs-demo";
 }
 
 export function setAutoIndexEnabled(on: boolean): void {

@@ -30,6 +30,8 @@ import { useGraphHover } from "./use-graph-hover";
 import { rememberPositions, seedNodePositions } from "./graph-position-cache";
 import { lastBuild, reuseLast } from "./reuse-last";
 import { filterLocal } from "./local-filter";
+import { registerSessionReset } from "@/lib/cache/parts";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 
 // Wrapper forwards the ref through an `innerRef` prop because next/dynamic's
 // LoadableComponent drops a real `ref`, which would null out fgRef and silently
@@ -54,6 +56,10 @@ const SETTLED_START = { alphaDecay: 0.08, cooldownTicks: 90 };
 const COLD_START = { alphaDecay: 0.028, cooldownTicks: 300 };
 /** The last graph build, reused when the graph remounts with the same items. */
 const graphBuild = lastBuild<ReturnType<ReturnType<typeof readyCore>["buildGraphData"]>>();
+registerSessionReset(() => {
+  graphBuild.args = null;
+  graphBuild.result = undefined;
+});
 
 export function GraphCanvas({
   papers,
@@ -106,6 +112,7 @@ export function GraphCanvas({
   onShowUnlinked?: () => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const keepGraph = useHeldWhileHidden();
   const projectIdRef = useRef(projectId ?? "");
   projectIdRef.current = projectId ?? "";
   const fgRef = useRef<FgHandle | null>(null);
@@ -129,10 +136,10 @@ export function GraphCanvas({
   /** Follow the layout with the camera until the user navigates on their own. */
   const autoFitRef = useRef(true);
   const zoomKRef = useRef(1);
-  // Bounding boxes of labels already drawn this frame (graph space). Used to
-  // suppress overlapping labels so dense clusters stay readable. Reset each
-  // frame in onRenderFramePre.
-  const labelBoxesRef = useRef<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
+  // Spatial grid of bounding boxes of labels already drawn this frame (graph
+  // space, cell size 96). Used to suppress overlapping labels in O(1) amortized
+  // time so dense clusters stay readable. Reset each frame in onRenderFramePre.
+  const labelGridRef = useRef<Map<string, { x1: number; y1: number; x2: number; y2: number }[]>>(new Map());
   const [selectedEdge, setSelectedEdge] = useState<{ edge: PaperRelation; x: number; y: number } | null>(null);
 
   const closeEdge = useCallback(() => setSelectedEdge(null), [setSelectedEdge]);
@@ -233,6 +240,24 @@ export function GraphCanvas({
 
   // Keep the last settled layout when the canvas unmounts mid-simulation.
   useEffect(() => () => rememberPositions(projectIdRef.current, dataRef.current.nodes), []);
+
+  // When hidden in KeepAliveRoute past the grace window, save positions, drop the cached
+  // graph build, and zero the live force-graph canvas surfaces immediately on detachment.
+  useEffect(() => {
+    if (!keepGraph) {
+      rememberPositions(projectIdRef.current, dataRef.current.nodes);
+      graphBuild.args = null;
+      graphBuild.result = undefined;
+      return;
+    }
+    const canvases = Array.from(wrapRef.current?.querySelectorAll("canvas") ?? []);
+    return () => {
+      for (const canvas of canvases) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, [keepGraph, fgReady]);
 
   // An unmounted force-graph canvas keeps its pixels until GC unless they are dropped here.
   useEffect(() => {
@@ -502,7 +527,7 @@ export function GraphCanvas({
       onPointerDownCapture={stopAutoFit}
       onWheelCapture={stopAutoFit}
     >
-      <FG
+      {keepGraph && <FG
         innerRef={setFgHandle}
         graphData={data}
         nodeId="id"
@@ -551,7 +576,7 @@ export function GraphCanvas({
           paintLinkHitArea(link, color, ctx)}
         nodePointerAreaPaint={(node: GNode, color: string, ctx: CanvasRenderingContext2D) =>
           paintNodeHitArea(node, color, ctx)}
-        onRenderFramePre={() => { labelBoxesRef.current = []; }}
+        onRenderFramePre={() => { labelGridRef.current.clear(); }}
         nodeCanvasObjectMode={() => "replace"}
         nodeCanvasObject={(node: GNode, ctx: CanvasRenderingContext2D, zoom: number) => {
           zoomKRef.current = zoom;
@@ -587,13 +612,38 @@ export function GraphCanvas({
             // The hovered node and tags always win; everything else yields to a
             // label already placed on the same pixels this frame.
             const priority = node.kind === "tag" || node.id === hoverRef.current.nodeId;
-            const clash =
-              !priority &&
-              labelBoxesRef.current.some(
-                (b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1,
-              );
+            const CELL = 96;
+            const gx1 = Math.floor(box.x1 / CELL);
+            const gx2 = Math.floor(box.x2 / CELL);
+            const gy1 = Math.floor(box.y1 / CELL);
+            const gy2 = Math.floor(box.y2 / CELL);
+            let clash = false;
+            if (!priority) {
+              outer: for (let gx = gx1; gx <= gx2; gx++) {
+                for (let gy = gy1; gy <= gy2; gy++) {
+                  const bucket = labelGridRef.current.get(`${gx},${gy}`);
+                  if (!bucket) continue;
+                  for (const b of bucket) {
+                    if (box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1) {
+                      clash = true;
+                      break outer;
+                    }
+                  }
+                }
+              }
+            }
             if (!clash) {
-              labelBoxesRef.current.push(box);
+              for (let gx = gx1; gx <= gx2; gx++) {
+                for (let gy = gy1; gy <= gy2; gy++) {
+                  const key = `${gx},${gy}`;
+                  let bucket = labelGridRef.current.get(key);
+                  if (!bucket) {
+                    bucket = [];
+                    labelGridRef.current.set(key, bucket);
+                  }
+                  bucket.push(box);
+                }
+              }
               // Follows the node. A label at full strength over a node faded
               // to a tenth reads as the one thing on screen worth looking at,
               // which is the opposite of what the dim is for.
@@ -615,7 +665,7 @@ export function GraphCanvas({
           }
           ctx.globalAlpha = 1;
         }}
-      />
+      />}
       {rawData.nodes.length === 0 && settings.hideOrphans && onShowUnlinked && (
         <div className="graph-hidden-hint" role="status">
           <p>Items with no links are hidden.</p>

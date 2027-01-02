@@ -27,7 +27,13 @@ const queue = serialQueue();
 async function renderFirstPage(pdf: Blob): Promise<string> {
   const { renderPdfPage, toWebpBlob } = await import("@/features/ink/application/parts-3");
   const canvas = await renderPdfPage(await pdf.arrayBuffer(), 1, 360);
-  const { blob } = await toWebpBlob(canvas);
+  let blob: Blob;
+  try {
+    ({ blob } = await toWebpBlob(canvas));
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

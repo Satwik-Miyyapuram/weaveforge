@@ -53,24 +53,39 @@ export function buildTextItems(glyphs: Iterable<PdfGlyph>): PageTextItem[] {
   let fontFamily = "";
   let fontSize = 0;
   let hasEOL = false;
-  let prevTransform: number[] | null = null;
-  let fontKey = "";
+  let prevHas = false;
+  let prevA = 0;
+  let prevB = 0;
+  let prevC = 0;
+  let prevD = 0;
+  let prevX = 0;
+  let prevY = 0;
+  let prevFontName = "";
+  let prevFontSize = Number.NaN;
   // PDFium reads a ligature as its letters, all at the ligature's origin;
   // pdf.js read one glyph. Letters after the first join the run as they are.
-  let lastOrigin: PdfGlyph | null = null;
+  let hasLastOrigin = false;
+  let lastOriginX = 0;
+  let lastOriginY = 0;
   // The last two characters seen, older first; " " for whitespace.
-  let lastChars = [" ", " "];
-  const resetLastChars = () => { lastChars = [" ", " "]; };
-  const shouldAddWhitespace = () => lastChars[0] !== " " && lastChars[1] === " ";
+  let lastChar0 = " ";
+  let lastChar1 = " ";
+  const resetLastChars = () => {
+    lastChar0 = " ";
+    lastChar1 = " ";
+  };
+  const shouldAddWhitespace = () => lastChar0 !== " " && lastChar1 === " ";
   const saveLastChar = (ch: string) => {
     const add = shouldAddWhitespace();
-    lastChars = [lastChars[1]!, ch];
+    lastChar0 = lastChar1;
+    lastChar1 = ch;
     return add;
   };
   const trm = (g: PdfGlyph, x: number, y: number) => {
     const [a, b, c, d] = g.matrix;
     return [g.fontSize * a, g.fontSize * b, g.fontSize * c, g.fontSize * d, x, y];
   };
+  const prevTrm = () => [prevA, prevB, prevC, prevD, prevX, prevY];
   const flush = () => {
     if (!str.length) return;
     items.push({
@@ -100,11 +115,15 @@ export function buildTextItems(glyphs: Iterable<PdfGlyph>): PageTextItem[] {
   };
   /** Ends, spaces or extends the item for the gap between the pen and `g`. */
   const compareWithLastPosition = (g: PdfGlyph) => {
-    if (!prevTransform) return;
-    const dx = g.x - prevTransform[4]!;
-    const dy = g.y - prevTransform[5]!;
+    if (!prevHas) return;
+    const dx = g.x - prevX;
+    const dy = g.y - prevY;
     if (dx === 0 && dy === 0) return;
-    const [a, b, c, d] = trm(g, 0, 0) as [number, number, number, number];
+    const fs = g.fontSize;
+    const a = fs * g.matrix[0];
+    const b = fs * g.matrix[1];
+    const c = fs * g.matrix[2];
+    const d = fs * g.matrix[3];
     const turn = Math.hypot(a, b) || 1;
     const advanceX = (a * dx + b * dy) / turn / scale;
     const advanceY = (c * dx + d * dy) / turn / scale;
@@ -127,7 +146,7 @@ export function buildTextItems(glyphs: Iterable<PdfGlyph>): PageTextItem[] {
       if (shouldAddWhitespace()) {
         resetLastChars();
         flush();
-        pushWhitespace(advanceX, prevTransform);
+        pushWhitespace(advanceX, prevTrm());
       } else {
         width += advanceX;
       }
@@ -138,48 +157,60 @@ export function buildTextItems(glyphs: Iterable<PdfGlyph>): PageTextItem[] {
       }
       if (!str.length) {
         resetLastChars();
-        pushWhitespace(advanceX, prevTransform);
+        pushWhitespace(advanceX, prevTrm());
       } else {
         width += advanceX;
       }
     } else {
       flush();
       resetLastChars();
-      pushWhitespace(advanceX, prevTransform);
+      pushWhitespace(advanceX, prevTrm());
     }
     if (Math.abs(advanceY) > height * VERTICAL_SHIFT_RATIO) flush();
   };
   for (const g of glyphs) {
-    const key = `${g.fontName}\u0000${g.fontSize}`;
-    if (key !== fontKey) {
+    if (g.fontName !== prevFontName || g.fontSize !== prevFontSize) {
       flush();
-      fontKey = key;
+      prevFontName = g.fontName;
+      prevFontSize = g.fontSize;
     }
     if (/\s/u.test(g.ch)) {
       saveLastChar(" ");
       continue;
     }
-    if (initialized && lastOrigin && g.x === lastOrigin.x && g.y === lastOrigin.y) {
+    if (initialized && hasLastOrigin && g.x === lastOriginX && g.y === lastOriginY) {
       saveLastChar(g.ch);
       str.push(g.ch);
       continue;
     }
-    lastOrigin = g;
+    hasLastOrigin = true;
+    lastOriginX = g.x;
+    lastOriginY = g.y;
     compareWithLastPosition(g);
+    const ma = g.matrix[0];
+    const mb = g.matrix[1];
+    const mc = g.matrix[2];
+    const md = g.matrix[3];
+    const fs = g.fontSize;
     if (!initialized) {
       initialized = true;
-      transform = trm(g, g.x, g.y);
+      transform = [fs * ma, fs * mb, fs * mc, fs * md, g.x, g.y];
       width = 0;
       height = Math.hypot(transform[2]!, transform[3]!);
-      scale = Math.hypot(g.matrix[0], g.matrix[1]) || 1;
+      scale = Math.hypot(ma, mb) || 1;
       fontName = g.fontName;
       fontFamily = g.fontFamily;
-      fontSize = g.fontSize;
+      fontSize = fs;
     }
-    const [a, b] = g.matrix;
-    const turn = Math.hypot(a, b) || 1;
-    width += ((g.endX - g.x) * a + (g.endY - g.y) * b) / turn / scale;
-    prevTransform = trm(g, g.endX, g.endY);
+    const turn = Math.hypot(ma, mb) || 1;
+    width += ((g.endX - g.x) * ma + (g.endY - g.y) * mb) / turn / scale;
+    prevHas = true;
+    prevA = fs * ma;
+    prevB = fs * mb;
+    prevC = fs * mc;
+    prevD = fs * md;
+    prevX = g.endX;
+    prevY = g.endY;
     const ch = COMPATIBILITY.test(g.ch) ? g.ch.normalize("NFKC") : g.ch;
     if (saveLastChar(ch)) str.push(" ");
     str.push(ch);

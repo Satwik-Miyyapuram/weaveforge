@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { highlightCodeBlock, type ColorMode } from "@/lib/parts-2";
 import { logToApp } from "@/lib/error-report/app-log";
 import { describeRejection } from "@/lib/format-error";
@@ -11,19 +11,39 @@ function readColorMode(): ColorMode {
   return document.documentElement.dataset.mode === "dark" ? "dark" : "light";
 }
 
+// One shared MutationObserver across all mounted ShikiMarkdown instances.
+let sharedMode: ColorMode = readColorMode();
+const modeListeners = new Set<() => void>();
+let modeObserver: MutationObserver | null = null;
+
+function subscribeColorMode(listener: () => void): () => void {
+  modeListeners.add(listener);
+  if (!modeObserver && typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
+    sharedMode = readColorMode();
+    modeObserver = new MutationObserver(() => {
+      const next = readColorMode();
+      if (next !== sharedMode) {
+        sharedMode = next;
+        for (const fn of modeListeners) fn();
+      }
+    });
+    modeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-mode"] });
+  }
+  return () => {
+    modeListeners.delete(listener);
+    if (modeListeners.size === 0 && modeObserver) {
+      modeObserver.disconnect();
+      modeObserver = null;
+    }
+  };
+}
+
+function getColorModeSnapshot(): ColorMode {
+  return typeof document === "undefined" ? "light" : readColorMode();
+}
+
 function useColorMode(): ColorMode {
-  const [mode, setMode] = useState<ColorMode>(readColorMode);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const sync = () => setMode(readColorMode());
-    const obs = new MutationObserver(sync);
-    obs.observe(root, { attributes: true, attributeFilter: ["data-mode"] });
-    sync();
-    return () => obs.disconnect();
-  }, []);
-
-  return mode;
+  return useSyncExternalStore(subscribeColorMode, getColorModeSnapshot, () => "light");
 }
 
 /**

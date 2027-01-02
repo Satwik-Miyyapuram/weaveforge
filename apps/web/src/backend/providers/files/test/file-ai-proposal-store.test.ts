@@ -68,6 +68,19 @@ test("claimPending is true once, then false", async () => {
   assert.equal(await store.claimPending("nope"), false);
 });
 
+test("concurrent claimPending calls allow only one winner", async () => {
+  const { store } = setup();
+  const p = proposal();
+  await store.save(p);
+  const outcomes = await Promise.all([
+    store.claimPending(p.id),
+    store.claimPending(p.id),
+    store.claimPending(p.id),
+  ]);
+  assert.equal(outcomes.filter(Boolean).length, 1, "only one concurrent claimer may execute");
+  assert.equal((await store.getById(p.id))?.status, "executing");
+});
+
 test("a corrupt .json file is skipped by listPending and reads as null", async () => {
   const { fs, store } = setup();
   const p = proposal();

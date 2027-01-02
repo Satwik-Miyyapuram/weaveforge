@@ -472,6 +472,11 @@ export class ButtonComponent extends BaseComponent {
     this.buttonEl = document.createElement("button");
     containerEl?.append(this.buttonEl);
   }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.buttonEl.disabled = disabled;
+    return this;
+  }
   setButtonText(t: string): this {
     this.buttonEl.textContent = t;
     return this;
@@ -510,6 +515,19 @@ export class TextComponent extends ValueComponent<string> {
     this.inputEl = document.createElement("input");
     containerEl?.append(this.inputEl);
   }
+  override getValue(): string {
+    return this.inputEl.value;
+  }
+  override setValue(v: string): this {
+    super.setValue(v);
+    this.inputEl.value = v;
+    return this;
+  }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.inputEl.disabled = disabled;
+    return this;
+  }
   setPlaceholder(p: string): this {
     this.inputEl.placeholder = p;
     return this;
@@ -526,6 +544,19 @@ export class TextAreaComponent extends ValueComponent<string> {
     super();
     this.inputEl = document.createElement("textarea");
     containerEl?.append(this.inputEl);
+  }
+  override getValue(): string {
+    return this.inputEl.value;
+  }
+  override setValue(v: string): this {
+    super.setValue(v);
+    this.inputEl.value = v;
+    return this;
+  }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.inputEl.disabled = disabled;
+    return this;
   }
   setPlaceholder(p: string): this {
     this.inputEl.placeholder = p;
@@ -545,6 +576,19 @@ export class ToggleComponent extends ValueComponent<boolean> {
     this.toggleEl.type = "checkbox";
     containerEl?.append(this.toggleEl);
   }
+  override getValue(): boolean {
+    return this.toggleEl.checked;
+  }
+  override setValue(v: boolean): this {
+    super.setValue(v);
+    this.toggleEl.checked = v;
+    return this;
+  }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.toggleEl.disabled = disabled;
+    return this;
+  }
   onChange(cb: (v: boolean) => unknown): this {
     this.toggleEl.addEventListener("change", () => cb(this.toggleEl.checked));
     return this;
@@ -557,6 +601,19 @@ export class DropdownComponent extends ValueComponent<string> {
     super();
     this.selectEl = document.createElement("select");
     containerEl?.append(this.selectEl);
+  }
+  override getValue(): string {
+    return this.selectEl.value;
+  }
+  override setValue(v: string): this {
+    super.setValue(v);
+    this.selectEl.value = v;
+    return this;
+  }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.selectEl.disabled = disabled;
+    return this;
   }
   addOption(v: string, label: string): this {
     const o = document.createElement("option");
@@ -582,6 +639,19 @@ export class SliderComponent extends ValueComponent<number> {
     this.sliderEl = document.createElement("input");
     this.sliderEl.type = "range";
     containerEl?.append(this.sliderEl);
+  }
+  override getValue(): number {
+    return Number(this.sliderEl.value);
+  }
+  override setValue(v: number): this {
+    super.setValue(v);
+    this.sliderEl.value = String(v);
+    return this;
+  }
+  override setDisabled(disabled: boolean): this {
+    super.setDisabled(disabled);
+    this.sliderEl.disabled = disabled;
+    return this;
   }
   setLimits(min: number, max: number, step: number | "any"): this {
     this.sliderEl.min = String(min);

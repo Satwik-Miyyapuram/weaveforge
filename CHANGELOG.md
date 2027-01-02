@@ -13,6 +13,34 @@ tracks at once.
 
 ## [Unreleased]
 
+## [1.1.0] - 2027-01-02
+
+Desktop (`v1.1.0`), Android (`android-v1.1.0`), and iOS (`ios-v1.1.0`) aligned to `1.1.0` (Python SDK unchanged).
+
+### End-to-End Researcher Workflow Suite
+- **Added:** Instant **Markdown | LaTeX** dual-mode editing in Report sections (`LatexSectionEditor`), with live CodeMirror LaTeX syntax highlighting, dirty-buffer flush on switch/unmount, and 1-click **Convert draft to LaTeX** preserving live edits.
+- **Added:** **Venue LaTeX Templates** (**NeurIPS**, **ICML**, **ICLR**, **IEEE**, **ACM**, **MSc/PhD Thesis**) in Overleaf/LaTeX export, **Pre-Submission Readiness Check** on `/report`, and **1-Click Shareable Offline HTML Research Bundle** (report sections, IEEE references, collapsible BibTeX, and experiment comparison tables).
+- **Added:** **Report Used-Only `.bib` & Reference Lists** (Copy used `.bib`, Download `references.bib`, Copy IEEE/APA references) and grouped nested Copy/Download export menus.
+- **Added:** **PDF Figure, Table & Equation Snip** in the PDF Reader (box-select any region → live preview with editable caption, Copy Markdown + clickable page backlink, Copy PNG, Download PNG).
+- **Added:** **Full-Text PDF Passage Search in `Ctrl+K`** across extracted PDF text in the active project, jumping directly to the matching page.
+- **Added:** **1-Click MV3 Browser Clipper** (`apps/browser-clipper/`) for arXiv, DOI, PubMed, IEEE, ACM, OpenReview, and general webpages (with strict loopback-only URL validation and arXiv YYMM year resolution).
+- **Added:** **Interactive Citation Snowballing in Graph** (OpenAlex Cited-by & References with 1-click add & link), **Automated Paper Watchlist** (saved OpenAlex topic/author alerts), **Bulk Metadata & Open-Access PDF Enrichment**, **Cross-Paper Highlights Hub**, **Scoped Reading-List `.bib` / `.ris` Export**, **Lit-Review Matrix Export** (Authors & Venue + `booktabs` LaTeX/Markdown/CSV), **Experiment Runs `booktabs` LaTeX/CSV & Chart PNG Export**, inline **CSV/TSV → Markdown table paste**, and **Submission Deadline Countdown**.
+
+### OS-Level RAM Reduction & Runtime Performance
+- **Changed:** Reduced steady-state Chromium OS Private RAM by **55.2%** (`891.9 MB → 399.3 MB` after 72 route switches + 15 s idle) and Renderer OS Private RAM by **67.8%** (`768.1 MB → 247.1 MB`, negative drift, zero DOM/listener/canvas leaks).
+- **Changed:** Disabled ONNX Runtime's unshrinkable CPU memory arena (`with_arena_allocator(false)`), lowered embedder batch size (`32 → 12`), max loaded models (`2 → 1`), and idle eviction (`300 s → 60 s`) — cutting **100–280 MB RSS** in Desktop Shell.
+- **Changed:** Switched PDF pen mode (`<PdfInkPen>`) from 3–5 concurrent 9.2 MB WASM `ink-worker` instances to a lazy single on-demand worker with 20 s idle teardown (**80–180 MB RAM saved** on PDF open in Workspace/pen mode).
+- **Changed:** Gated offscreen PDF `<CitationTextLayer>` and `<FindOverlay>` to visible `±2` pages, released all-page `pageItems` after analysis settles, skipped duplicate `outlinePages` when native bookmarks exist (**40–100+ MB saved per large PDF**), eliminated PDF scroll `IntersectionObserver` LoAF stalls (`5 → 0`), and lowered WebView2 away trim (`300 s → 45 s`) + `.NET 8` ink helper idle eviction (`300 s → 60 s`, cached `haptics_unavailable`).
+- **Changed:** Added `KeepAliveProvider` 15 s hidden route eviction, `PaneLeafView` LRU cap & hidden background-tab trim, `WorkspaceHost` 90 s/hide hibernation, `WorkspaceMetricsStore` subscriber-based text pruning, and `cacheRepo` / `screen-cache` / `blob-fetch-cache` hide-eviction.
+- **Changed:** Accelerated core Rust/WASM and PDFium workloads: `buildGraphData` **4.75×**, `PDFium pageTextItems` **4.21×**, `buildWikiIndex` **23.9×**, `buildWorkspaceTree` **6.7×** (zero-alloc ASCII `locale_compare`), `simplifyInkPath` **300–400×**, `matchVocabulary` **22×**, `VectorIndex` streaming codec (**-61.9%** peak WASM linear memory, `64.44 → 24.56 MB`), unified JSON-out WASM FFI (`2,620.7 KB gz`, 51 KB under budget), and prefix/suffix-stripped `text_diff` avoiding 16 MiB LCS spikes.
+
+### Handwriting Recognition Overhaul
+- **Improved:** Five end-to-end handwriting accuracy overhauls across `wf-ink` and `ink-recogniser.exe`: Theil–Sen slant-aware line segmentation (up to ±7° unruled slant), tight 7 mm ruled descender/ascender separation, 1-point tapped `i`-dots/periods, horizontal interval overlap for `t`-bars/`i`-dots, standalone inline operator/arrow ordering (`y = mx + c`, `loss → 0.05`), enclosing-box & underline exclusion while preserving continuous cursive words (`minimum`), horizontal/diagonal/short strikethrough & zig-zag scratch-out word deletion, smart punctuation/bracket/decimal/hyphen joining (`see [12]`, `3.14`, `k-means`, `f(x)`), alphanumeric ML/math token protection (`GPT4`, `ResNet50`, `3D`, `L2`, `F1`), `-log x` vs fused bullet guard, and `0.25 DIP` duplicate-point thinning.
+
+### Security, Relay, Desktop Shell & Mod-API Reliability
+- **Fixed:** Critical missing `Range: bytes=<offset>-` header on multi-chunk `206` Overleaf PDF downloads (`apps/relay`), Collab WAL durability and truncate-vs-append version race, DNS lookup timeouts & double-DNS removal, zero-copy blob uploads, and Shell `vault.read()` / Tokio async offloading / local HTTP write timeout.
+- **Fixed:** Blocked HTTP redirect bypass of `network:<host>` permissions in `@weaveforge/mod-api`, fixed `ObsidianVault` recursive indexing / `stat()` / binary `requestUrl` / YAML quoting / plugin lifecycle cleanups, fixed 9 NaN `sort_by` driftsort panics in `wf-core`, hardened MCP server backpressure/`EPIPE` handling, and added `writeIfChanged` build caching.
+
 ## [1.0.6] - 2027-01-01
 
 Desktop (`v1.0.6`), Android (`android-v1.0.6`), and iOS (`ios-v1.0.6`) aligned to `1.0.6` (Python SDK unchanged).

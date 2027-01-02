@@ -1,4 +1,5 @@
 import type { PaperSummary } from "@weaveforge/core";
+import { normalizeDoi } from "@/lib/export-utils";
 
 export type DiscoverSource =
   | "openalex"
@@ -59,13 +60,7 @@ export interface DiscoverSearchResult {
 
 /** Normalize a DOI to bare lowercase form (e.g. `10.1145/12345`). */
 export function normalizeDoiKey(doi?: string | null): string | undefined {
-  if (!doi) return undefined;
-  const cleaned = doi
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
-    .replace(/^doi:\s*/i, "")
-    .trim()
-    .toLowerCase();
+  const cleaned = normalizeDoi(doi).toLowerCase();
   return cleaned || undefined;
 }
 

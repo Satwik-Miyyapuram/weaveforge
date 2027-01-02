@@ -76,11 +76,28 @@ function useRoom(): "unknown" | "wide" | "narrow" {
  * Narrower than the desktop layout, a split pane is a worse version of the
  * screens that already exist, so `/workspace` says what to do instead.
  */
+/** Unmount the hidden workspace after this long away so editors/Yjs/DOM do not pin RAM forever. */
+const WORKSPACE_HIBERNATE_MS = 90_000;
+
 export function WorkspaceHost({ shown }: { shown: boolean }) {
   const room = useRoom();
   const [opened, setOpened] = useState(false);
   if (shown && room === "wide" && !opened) setOpened(true);
   usePrefetchWhenWide(room, opened);
+
+  useEffect(() => {
+    if (shown || !opened) return;
+    const hibernate = () => setOpened(false);
+    const timer = window.setTimeout(hibernate, WORKSPACE_HIBERNATE_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hibernate();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [shown, opened]);
 
   if (room === "narrow") {
     if (!shown) return null;

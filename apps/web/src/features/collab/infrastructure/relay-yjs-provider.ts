@@ -88,10 +88,11 @@ export class RelayYjsProvider {
     origin: unknown,
   ) => {
     if (origin === this || !this.open || !this.opts.awareness) return;
-    const changed = added.concat(updated, removed);
+    const me = this.opts.doc.clientID;
+    if (!added.includes(me) && !updated.includes(me) && !removed.includes(me)) return;
     const encoder = encoding.createEncoder();
     encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
-    encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(this.opts.awareness, changed));
+    encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(this.opts.awareness, [me]));
     this.socket?.send(encoding.toUint8Array(encoder));
   };
 
@@ -133,14 +134,24 @@ export class RelayYjsProvider {
     try {
       token = await this.opts.token();
     } catch {
-      token = null;
+      if (this.destroyed || this.stopped) return;
+      this.opts.onEvent?.({ type: "offline" });
+      this.scheduleRejoin();
+      return;
     }
     if (this.destroyed || this.stopped) return;
     if (!token) {
       this.opts.onEvent?.({ type: "offline" });
       return;
     }
-    const socket = this.opts.openSocket(this.url(), [SUBPROTOCOL, token]);
+    let socket: RelaySocket;
+    try {
+      socket = this.opts.openSocket(this.url(), [SUBPROTOCOL, token]);
+    } catch {
+      this.opts.onEvent?.({ type: "offline" });
+      this.scheduleRejoin();
+      return;
+    }
     socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.onopen = () => {
@@ -201,20 +212,24 @@ export class RelayYjsProvider {
   }
 
   private onBinary(bytes: Uint8Array): void {
-    const decoder = decoding.createDecoder(bytes);
-    const kind = decoding.readVarUint(decoder);
-    if (kind === MESSAGE_SYNC) {
-      const encoder = encoding.createEncoder();
-      encoding.writeVarUint(encoder, MESSAGE_SYNC);
-      const type = syncProtocol.readSyncMessage(decoder, encoder, this.opts.doc, this);
-      if (type === syncProtocol.messageYjsSyncStep2 && !this.synced) {
-        this.synced = true;
-        this.opts.onSynced?.();
+    try {
+      const decoder = decoding.createDecoder(bytes);
+      const kind = decoding.readVarUint(decoder);
+      if (kind === MESSAGE_SYNC) {
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, MESSAGE_SYNC);
+        const type = syncProtocol.readSyncMessage(decoder, encoder, this.opts.doc, this);
+        if (type === syncProtocol.messageYjsSyncStep2 && !this.synced) {
+          this.synced = true;
+          this.opts.onSynced?.();
+        }
+        // A peer's step 1 asks for our diff; the server never sends one, but answer if it does.
+        if (encoding.length(encoder) > 1 && !this.readOnly) this.socket?.send(encoding.toUint8Array(encoder));
+      } else if (kind === MESSAGE_AWARENESS && this.opts.awareness) {
+        awarenessProtocol.applyAwarenessUpdate(this.opts.awareness, decoding.readVarUint8Array(decoder), this);
       }
-      // A peer's step 1 asks for our diff; the server never sends one, but answer if it does.
-      if (encoding.length(encoder) > 1 && !this.readOnly) this.socket?.send(encoding.toUint8Array(encoder));
-    } else if (kind === MESSAGE_AWARENESS && this.opts.awareness) {
-      awarenessProtocol.applyAwarenessUpdate(this.opts.awareness, decoding.readVarUint8Array(decoder), this);
+    } catch (err) {
+      console.warn("[relay-yjs] malformed binary frame", err);
     }
   }
 

@@ -2,6 +2,8 @@
 //! token exchanged for one. Port of `requireSdkUser` in
 //! `apps/web/src/app/api/sdk/_shared.ts`.
 
+use std::time::Duration;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
@@ -20,6 +22,8 @@ const MCP_RELAY_REFUSED: &str = "Invalid or expired MCP token.";
 const MISSING_SECRET: &str = "Server is missing SUPABASE_JWT_SECRET for API token auth.";
 const SERVER_ERROR: &str = "Something went wrong on the server.";
 const AUTH_UNAVAILABLE: &str = "Sign-in could not be checked right now. Try again shortly.";
+/// Total per-request timeout for Supabase auth / token-resolution calls.
+const AUTH_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A refused caller: the HTTP status and the `error` text to answer with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -275,6 +279,7 @@ async fn rpc(
     let service = config.service_role_key.as_str();
     let response = client
         .post(format!("{}/rpc/{name}", config.data_url))
+        .timeout(AUTH_TIMEOUT)
         .header("apikey", service)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {service}"))
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -302,6 +307,7 @@ async fn get_user(
     let unavailable = || AuthError::new(503, AUTH_UNAVAILABLE);
     let response = client
         .get(format!("{}/auth/v1/user", config.supabase_url))
+        .timeout(AUTH_TIMEOUT)
         .header("apikey", config.anon_key.as_str())
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {token}"))
         .send()

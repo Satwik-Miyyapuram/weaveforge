@@ -3,7 +3,7 @@ covers:
   - apps/web/src/features/tags
   - crates/wf-core/src/tag_row.rs
   - crates/wf-core/src/tag_counts.rs
-checked: 2026-11-14
+checked: 2027-01-02
 ---
 # Tags
 

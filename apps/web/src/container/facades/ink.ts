@@ -17,11 +17,7 @@ import {
 import { readyCore } from "@/lib/rust-core";
 
 import type { InkChunkStore } from "@/features/ink/application/parts-1";
-import {
-  createPenHaptics,
-  type PenHaptics,
-} from "@/features/ink/application/parts-4";
-import { inkRecogniserCandidates } from "@/features/ink/application/recognisers";
+import type { PenHaptics } from "@/features/ink/application/parts-4";
 import type { DesktopBridge } from "@/lib/desktop/desktop-bridge";
 
 /** The slice of the vault's asset store a page background needs. */
@@ -77,6 +73,7 @@ export class InkFacade {
 
   /** Every engine this build knows of, available or not, for the settings panel. */
   async candidates(): Promise<InkRecogniser[]> {
+    const { inkRecogniserCandidates } = await import("@/features/ink/application/recognisers");
     return inkRecogniserCandidates({ bridge: this.deps.bridge });
   }
 
@@ -107,9 +104,9 @@ export class InkFacade {
       if (!bridge || typeof bridge.inkHapticsAvailable !== "function")
         return null;
       try {
-        return (await bridge.inkHapticsAvailable())
-          ? createPenHaptics(bridge)
-          : null;
+        if (!(await bridge.inkHapticsAvailable())) return null;
+        const { createPenHaptics } = await import("@/features/ink/application/parts-4");
+        return createPenHaptics(bridge);
       } catch {
         return null;
       }
@@ -118,7 +115,9 @@ export class InkFacade {
   }
 
   /** The hints handed to an engine: the workspace's titles and keys, capped. */
-  async hints(lang = "en"): Promise<InkRecognitionHints> {
+  async hints(
+    lang = typeof navigator !== "undefined" && navigator.language ? navigator.language : "en",
+  ): Promise<InkRecognitionHints> {
     let sources: readonly (readonly string[])[] = [];
     try {
       sources = await this.deps.vocabulary();

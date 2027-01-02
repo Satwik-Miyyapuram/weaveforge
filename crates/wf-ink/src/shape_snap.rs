@@ -232,11 +232,28 @@ fn recognise_shape(path: &[f64]) -> ShapeRecognition {
 }
 
 fn fit_all_shapes(path: &[f64]) -> ShapeFits {
+    let points = resample_path(path);
+    let Some(span) = snap_bounds(&points).map(|bounds| bounding_span(&bounds)) else {
+        return ShapeFits {
+            line: None,
+            rect: None,
+            ellipse: None,
+            arrow: None,
+        };
+    };
+    if span < SHAPE_MIN_SPAN {
+        return ShapeFits {
+            line: None,
+            rect: None,
+            ellipse: None,
+            arrow: None,
+        };
+    }
     ShapeFits {
-        line: fit_line(path),
-        rect: fit_rect(path),
-        ellipse: fit_ellipse(path),
-        arrow: fit_arrow(path),
+        line: fit_line_points(&points, span),
+        rect: fit_rect_points(&points, span),
+        ellipse: fit_ellipse_points(&points, span),
+        arrow: fit_arrow_points(&points, span),
     }
 }
 
@@ -442,18 +459,23 @@ fn confidence_of(error: f64, limit: f64) -> f64 {
     max(0.0, min(1.0, 1.0 - error / limit))
 }
 
+#[cfg(test)]
 fn fit_line(path: &[f64]) -> Option<ShapeFit> {
     let points = resample_path(path);
-    if points.len() < SHAPE_MIN_POINTS {
-        return None;
-    }
     let span = bounding_span(&snap_bounds(&points)?);
     if span < SHAPE_MIN_SPAN {
         return None;
     }
+    fit_line_points(&points, span)
+}
+
+fn fit_line_points(points: &[SnapPoint], span: f64) -> Option<ShapeFit> {
+    if points.len() < SHAPE_MIN_POINTS {
+        return None;
+    }
     let first = *points.first()?;
     let last = *points.last()?;
-    let axis = principal_axis(&points);
+    let axis = principal_axis(points);
     let (cx, cy, dir_x, dir_y) = (axis.cx, axis.cy, axis.dir_x, axis.dir_y);
     let projections: Vec<f64> = points
         .iter()
@@ -481,7 +503,7 @@ fn fit_line(path: &[f64]) -> Option<ShapeFit> {
     if backtrack > LINE_BACKTRACK_LIMIT * span || worst_cos < LINE_MIN_SEGMENT_COS {
         return None;
     }
-    let error = mean_deviation(&points, |x, y| ((x - cx) * -dir_y + (y - cy) * dir_x).abs()) / span;
+    let error = mean_deviation(points, |x, y| ((x - cx) * -dir_y + (y - cy) * dir_x).abs()) / span;
     if error > LINE_ERROR_LIMIT {
         return None;
     }
@@ -502,13 +524,8 @@ fn fit_line(path: &[f64]) -> Option<ShapeFit> {
     })
 }
 
-fn fit_rect(path: &[f64]) -> Option<ShapeFit> {
-    let points = resample_path(path);
+fn fit_rect_points(points: &[SnapPoint], span: f64) -> Option<ShapeFit> {
     if points.len() < 4 {
-        return None;
-    }
-    let span = bounding_span(&snap_bounds(&points)?);
-    if span < SHAPE_MIN_SPAN {
         return None;
     }
     let first = *points.first()?;
@@ -516,10 +533,10 @@ fn fit_rect(path: &[f64]) -> Option<ShapeFit> {
     if hypot(last[0] - first[0], last[1] - first[1]) > CLOSED_GAP_LIMIT * span {
         return None;
     }
-    if path_length(&points) < RECT_MIN_PERIMETER_RATIO * span {
+    if path_length(points) < RECT_MIN_PERIMETER_RATIO * span {
         return None;
     }
-    let (angle, frame) = minimum_area_box(&points)?;
+    let (angle, frame) = minimum_area_box(points)?;
     let width = frame.max_u - frame.min_u;
     let height = frame.max_v - frame.min_v;
     if width <= 0.0 || height <= 0.0 {
@@ -645,18 +662,54 @@ fn extent_at(points: &[SnapPoint], angle: f64) -> Extent {
     }
 }
 
-/// The minimum-area box over the segment directions, refined by golden-section search.
-fn minimum_area_box(points: &[SnapPoint]) -> Option<(f64, Extent)> {
-    let mut candidates = Vec::with_capacity(points.len());
-    for pair in points.windows(2) {
-        if let &[a, b] = pair {
-            candidates.push((b[1] - a[1]).atan2(b[0] - a[0]));
+fn cross(o: SnapPoint, a: SnapPoint, b: SnapPoint) -> f64 {
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+}
+
+/// 2D convex hull via Andrew's monotone chain (counter-clockwise, no duplicate closing vertex).
+fn convex_hull(points: &[SnapPoint]) -> Vec<SnapPoint> {
+    let mut sorted = points.to_vec();
+    sorted.sort_by(|a, b| a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])));
+    sorted.dedup();
+    if sorted.len() <= 2 {
+        return sorted;
+    }
+    let mut lower: Vec<SnapPoint> = Vec::with_capacity(sorted.len());
+    for &p in &sorted {
+        while lower.len() >= 2 && cross(lower[lower.len() - 2], lower[lower.len() - 1], p) <= 0.0 {
+            let _ = lower.pop();
         }
+        lower.push(p);
+    }
+    let mut upper: Vec<SnapPoint> = Vec::with_capacity(sorted.len());
+    for &p in sorted.iter().rev() {
+        while upper.len() >= 2 && cross(upper[upper.len() - 2], upper[upper.len() - 1], p) <= 0.0 {
+            let _ = upper.pop();
+        }
+        upper.push(p);
+    }
+    let _ = lower.pop();
+    let _ = upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+/// The minimum-area box over the convex hull edges, refined by golden-section search.
+fn minimum_area_box(points: &[SnapPoint]) -> Option<(f64, Extent)> {
+    let hull = convex_hull(points);
+    if hull.len() < 2 {
+        return None;
+    }
+    let mut candidates = Vec::with_capacity(hull.len());
+    for i in 0..hull.len() {
+        let a = hull[i];
+        let b = hull[(i + 1) % hull.len()];
+        candidates.push((b[1] - a[1]).atan2(b[0] - a[0]));
     }
     let mut best_angle = *candidates.first()?;
-    let mut best = extent_at(points, best_angle);
-    for &candidate in &candidates {
-        let extent = extent_at(points, candidate);
+    let mut best = extent_at(&hull, best_angle);
+    for &candidate in &candidates[1..] {
+        let extent = extent_at(&hull, candidate);
         if extent.area < best.area {
             best = extent;
             best_angle = candidate;
@@ -668,25 +721,25 @@ fn minimum_area_box(points: &[SnapPoint]) -> Option<(f64, Extent)> {
         let mut high = FRAC_PI_2;
         let mut x1 = high - golden * (high - low);
         let mut x2 = low + golden * (high - low);
-        let mut f1 = extent_at(points, best_angle + direction * x1).area;
-        let mut f2 = extent_at(points, best_angle + direction * x2).area;
+        let mut f1 = extent_at(&hull, best_angle + direction * x1).area;
+        let mut f2 = extent_at(&hull, best_angle + direction * x2).area;
         for _ in 0..32 {
             if f1 < f2 {
                 high = x2;
                 x2 = x1;
                 f2 = f1;
                 x1 = high - golden * (high - low);
-                f1 = extent_at(points, best_angle + direction * x1).area;
+                f1 = extent_at(&hull, best_angle + direction * x1).area;
             } else {
                 low = x1;
                 x1 = x2;
                 f1 = f2;
                 x2 = low + golden * (high - low);
-                f2 = extent_at(points, best_angle + direction * x2).area;
+                f2 = extent_at(&hull, best_angle + direction * x2).area;
             }
         }
         let refined_angle = best_angle + (direction * (low + high)) / 2.0;
-        let refined = extent_at(points, refined_angle);
+        let refined = extent_at(&hull, refined_angle);
         if refined.area < best.area {
             best = refined;
             best_angle = refined_angle;
@@ -731,13 +784,8 @@ fn radial_modulation(points: &[SnapPoint], axis: &PrincipalAxis) -> f64 {
     }
 }
 
-fn fit_ellipse(path: &[f64]) -> Option<ShapeFit> {
-    let points = resample_path(path);
+fn fit_ellipse_points(points: &[SnapPoint], span: f64) -> Option<ShapeFit> {
     if points.len() < 5 {
-        return None;
-    }
-    let span = bounding_span(&snap_bounds(&points)?);
-    if span < SHAPE_MIN_SPAN {
         return None;
     }
     let first = *points.first()?;
@@ -745,7 +793,7 @@ fn fit_ellipse(path: &[f64]) -> Option<ShapeFit> {
     if hypot(last[0] - first[0], last[1] - first[1]) > ELLIPSE_GAP_LIMIT * span {
         return None;
     }
-    let axis = principal_axis(&points);
+    let axis = principal_axis(points);
     if axis.major <= 0.0 || axis.minor <= 0.0 {
         return None;
     }
@@ -767,11 +815,11 @@ fn fit_ellipse(path: &[f64]) -> Option<ShapeFit> {
             (r - 1.0).abs() * radius_major
         }
     };
-    let error = mean_deviation(&points, unit) / radius_major;
+    let error = mean_deviation(points, unit) / radius_major;
     if error > ELLIPSE_ERROR_LIMIT {
         return None;
     }
-    let modulation = radial_modulation(&points, &axis);
+    let modulation = radial_modulation(points, &axis);
     Some(ShapeFit {
         shape: SnapShape::Ellipse,
         error,
@@ -801,13 +849,8 @@ fn arrow_tip_index(reach: &[f64]) -> Option<usize> {
     tip_index
 }
 
-fn fit_arrow(path: &[f64]) -> Option<ShapeFit> {
-    let points = resample_path(path);
+fn fit_arrow_points(points: &[SnapPoint], span: f64) -> Option<ShapeFit> {
     if points.len() < 4 {
-        return None;
-    }
-    let span = bounding_span(&snap_bounds(&points)?);
-    if span < SHAPE_MIN_SPAN {
         return None;
     }
     // The tip is the last local maximum of distance from where the pen went down.
@@ -832,7 +875,7 @@ fn fit_arrow(path: &[f64]) -> Option<ShapeFit> {
     if head_reach > farthest * ARROW_MAX_HEAD_RATIO {
         return None;
     }
-    if path_length(&points) < ARROW_MIN_PATH_RATIO * farthest {
+    if path_length(points) < ARROW_MIN_PATH_RATIO * farthest {
         return None;
     }
     let shaft = points.get(..=tip_index)?;

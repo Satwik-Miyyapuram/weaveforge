@@ -1,6 +1,7 @@
 //! Zotero desktop local API relay. Ported from the retired Electron shell.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use reqwest::Url;
@@ -65,6 +66,22 @@ pub async fn fetch_zotero_local(raw: &str) -> Result<ZoteroLocalReply, String> {
     fetch_zotero_at(raw, LOCAL_ORIGIN, ZOTERO_LOCAL_TIMEOUT).await
 }
 
+static ZOTERO_CLIENT: OnceLock<Result<reqwest::Client, ()>> = OnceLock::new();
+
+fn shared_zotero_client() -> Result<&'static reqwest::Client, String> {
+    ZOTERO_CLIENT
+        .get_or_init(|| {
+            crate::tls::with_roots(reqwest::Client::builder())
+                .redirect(reqwest::redirect::Policy::none())
+                // Node fetch ignores proxy settings, and a proxy cannot reach this computer's Zotero.
+                .no_proxy()
+                .build()
+                .map_err(|_| ())
+        })
+        .as_ref()
+        .map_err(|()| NOT_ANSWERING.to_owned())
+}
+
 /// GETs `raw` if it is on `origin`'s `/api` path. Redirects are not followed; a 3xx is
 /// `NOT_ANSWERING`, the fallback sentence that TS's `redirect: "error"` throw maps to.
 pub async fn fetch_zotero_at(
@@ -75,16 +92,11 @@ pub async fn fetch_zotero_at(
     if !is_zotero_url_at(raw, origin) {
         return Err(NOT_LOCAL.to_owned());
     }
-    let client = crate::tls::with_roots(reqwest::Client::builder())
-        .redirect(reqwest::redirect::Policy::none())
-        // Node fetch ignores proxy settings, and a proxy cannot reach this computer's Zotero.
-        .no_proxy()
-        .timeout(timeout)
-        .build()
-        .map_err(|_| NOT_ANSWERING.to_owned())?;
+    let client = shared_zotero_client()?;
     let response = client
         .get(raw)
         .header("Zotero-API-Version", "3")
+        .timeout(timeout)
         .send()
         .await
         .map_err(|_| NOT_ANSWERING.to_owned())?;

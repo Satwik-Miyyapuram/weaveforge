@@ -390,15 +390,30 @@ async fn arxiv(
     answer_response(answer)
 }
 
-/// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge, then the
-/// rightmost valid IP in `X-Forwarded-For`). Parsed as `IpAddr` to bound key size
-/// and reject spoofed garbage.
+/// Whether to trust the `cf-connecting-ip` header (only when deployed behind Cloudflare).
+fn trust_cf_connecting_ip() -> bool {
+    static TRUST_CF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRUST_CF.get_or_init(|| {
+        std::env::var("TRUST_CF_CONNECTING_IP")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+    })
+}
+
+/// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge when
+/// `TRUST_CF_CONNECTING_IP` is enabled, then the rightmost valid IP in `X-Forwarded-For`).
+/// Parsed as `IpAddr` to bound key size and reject spoofed garbage.
 fn client_ip_from(headers: &HeaderMap) -> String {
-    if let Some(ip) = headers
-        .get("cf-connecting-ip")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .and_then(|v| v.parse::<std::net::IpAddr>().ok())
+    client_ip_from_with_cf(headers, trust_cf_connecting_ip())
+}
+
+fn client_ip_from_with_cf(headers: &HeaderMap, trust_cf: bool) -> String {
+    if trust_cf
+        && let Some(ip) = headers
+            .get("cf-connecting-ip")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .and_then(|v| v.parse::<std::net::IpAddr>().ok())
     {
         return ip.to_string();
     }
@@ -563,10 +578,10 @@ fn answer_response(answer: Answer) -> Response {
 mod tests {
     use axum::http::{HeaderMap, HeaderValue};
 
-    use super::client_ip_from;
+    use super::client_ip_from_with_cf;
 
     #[test]
-    fn client_ip_parses_cf_connecting_ip_or_rightmost_valid_xff() {
+    fn client_ip_parses_cf_connecting_ip_only_when_trusted_else_rightmost_valid_xff() {
         let mut headers = HeaderMap::new();
         let _ = headers.insert(
             "cf-connecting-ip",
@@ -576,18 +591,21 @@ mod tests {
             "x-forwarded-for",
             HeaderValue::from_static("1.1.1.1, 198.51.100.9"),
         );
-        assert_eq!(client_ip_from(&headers), "203.0.113.5");
+        assert_eq!(client_ip_from_with_cf(&headers, false), "198.51.100.9");
+        assert_eq!(client_ip_from_with_cf(&headers, true), "203.0.113.5");
 
         let mut xff_only = HeaderMap::new();
         let _ = xff_only.insert(
             "x-forwarded-for",
             HeaderValue::from_static("spoofed-garbage, 198.51.100.9, 2001:db8::1"),
         );
-        assert_eq!(client_ip_from(&xff_only), "2001:db8::1");
+        assert_eq!(client_ip_from_with_cf(&xff_only, false), "2001:db8::1");
+        assert_eq!(client_ip_from_with_cf(&xff_only, true), "2001:db8::1");
 
         let mut bad = HeaderMap::new();
         let _ = bad.insert("cf-connecting-ip", HeaderValue::from_static("not-an-ip"));
         let _ = bad.insert("x-forwarded-for", HeaderValue::from_static("also-garbage"));
-        assert_eq!(client_ip_from(&bad), "unknown");
+        assert_eq!(client_ip_from_with_cf(&bad, false), "unknown");
+        assert_eq!(client_ip_from_with_cf(&bad, true), "unknown");
     }
 }

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reader
   - crates/wf-core/src/reader
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Reader
 
@@ -31,6 +31,12 @@ follow its citations to the reference list, and jump back to any mark you made.
 3. Toggle **Writing margin** on the reader toolbar to expand a blank margin beside each
    PDF page for handwritten margin notes and sketches. On a phone, the bottom navigation
    bar hides automatically while the reader is open.
+
+### Snip a figure, table, or equation with a page backlink
+
+1. Click **Snip figure** in the top reader bar.
+2. Drag a box over any figure, table, or equation on the PDF page (press `Esc` to cancel).
+3. In the preview card, edit the caption if needed and click **Copy Markdown + backlink** (copies an image snippet with a clickable link back to that exact page), **Copy PNG**, or **Download PNG**.
 
 ### Follow a citation
 

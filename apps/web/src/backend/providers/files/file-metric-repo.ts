@@ -25,6 +25,7 @@ import { sha256Hex } from "@/lib/hex";
 
 /** Points from the app go to one run, as the SDK's default. */
 const RUN = "main";
+const METRIC_READ_CONCURRENCY = 6;
 
 interface Row {
   run: string;
@@ -52,7 +53,14 @@ export class FileMetricRepository implements IMetricRepository {
 
   async append(points: MetricPoint[]): Promise<void> {
     const byExperiment = new Map<string, MetricPoint[]>();
-    for (const p of points) byExperiment.set(p.experimentId, [...(byExperiment.get(p.experimentId) ?? []), p]);
+    for (const p of points) {
+      let list = byExperiment.get(p.experimentId);
+      if (!list) {
+        list = [];
+        byExperiment.set(p.experimentId, list);
+      }
+      list.push(p);
+    }
     for (const [id, batch] of byExperiment) {
       const dir = await this.metricsDir(id);
       if (!dir) throw new NotFoundError(`No experiment with id "${id}".`);
@@ -89,14 +97,34 @@ export class FileMetricRepository implements IMetricRepository {
 
   async latestActivityAt(ids: readonly string[]): Promise<Map<string, number>> {
     const out = new Map<string, number>();
-    for (const id of ids) {
-      let latest = Number.NaN;
-      for (const r of await this.rows(id, undefined, 0)) {
-        const t = r.time ? Date.parse(r.time) : Number.NaN;
-        if (!Number.isNaN(t) && !(t <= latest)) latest = t;
+    if (ids.length === 0) return out;
+
+    let resolvedDirs: Map<string, string> | undefined;
+    if (ids.some((id) => !this.dirs?.has(id))) {
+      resolvedDirs = new Map<string, string>();
+      for (const found of await this.experiments.readAll()) {
+        const dir = `${found.path.replace(/\.md$/, "")}/metrics`;
+        resolvedDirs.set(found.row.id, dir);
+        this.dirs?.set(found.row.id, dir);
       }
-      if (!Number.isNaN(latest)) out.set(id, latest);
     }
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < ids.length) {
+        const id = ids[cursor++]!;
+        const dir = this.dirs?.get(id) ?? resolvedDirs?.get(id) ?? null;
+        let latest = Number.NaN;
+        for (const r of await this.rowsFromDir(dir, undefined, 0)) {
+          const t = r.time ? Date.parse(r.time) : Number.NaN;
+          if (!Number.isNaN(t) && !(t <= latest)) latest = t;
+        }
+        if (!Number.isNaN(latest)) out.set(id, latest);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(METRIC_READ_CONCURRENCY, ids.length) }, () => worker()),
+    );
     return out;
   }
 
@@ -111,7 +139,10 @@ export class FileMetricRepository implements IMetricRepository {
   }
 
   private async rows(experimentId: string, metric: string | undefined, maxPoints: number): Promise<Row[]> {
-    const dir = await this.metricsDir(experimentId);
+    return this.rowsFromDir(await this.metricsDir(experimentId), metric, maxPoints);
+  }
+
+  private async rowsFromDir(dir: string | null, metric: string | undefined, maxPoints: number): Promise<Row[]> {
     if (!dir || !(await this.fs.stat(dir))) return [];
     const paths: string[] = [];
     for await (const e of this.fs.walk(dir)) if (e.kind === "file" && e.path.endsWith(".csv")) paths.push(e.path);

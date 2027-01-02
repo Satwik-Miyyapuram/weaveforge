@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
 use tokio::time::timeout;
 
 use crate::util::lock_or_recover;
@@ -86,6 +86,7 @@ impl HandedQueries {
 pub struct SignInPort {
     listening: AtomicBool,
     gate: tokio::sync::Mutex<()>,
+    stop: Mutex<Option<watch::Sender<bool>>>,
 }
 
 impl Default for SignInPort {
@@ -93,11 +94,24 @@ impl Default for SignInPort {
         Self {
             listening: AtomicBool::new(false),
             gate: tokio::sync::Mutex::new(()),
+            stop: Mutex::new(None),
         }
     }
 }
 
+impl Drop for SignInPort {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 impl SignInPort {
+    /// Signals the running loopback listener (if any) to stop accepting connections.
+    pub fn shutdown(&self) {
+        if let Some(tx) = lock_or_recover(&self.stop).take() {
+            let _ = tx.send(true);
+        }
+    }
     /// Records whether the listener holds its port.
     pub fn set_listening(&self, listening: bool) {
         self.listening.store(listening, Ordering::Relaxed);
@@ -374,22 +388,37 @@ pub fn render(reply: &Reply) -> Vec<u8> {
     bytes
 }
 
-/// Accepts connections forever, answering each and handing a sign-in query to `on_sign_in`.
+/// Accepts connections until `shutdown` fires, answering each and handing a sign-in query to `on_sign_in`.
 ///
 /// Each distinct query is handed on once: a repeated callback is answered again but
 /// not passed on, because a provider code can only be redeemed once. A connection
 /// that does not send its request head in time or within the size cap is dropped
 /// without a reply. A failed accept waits `ACCEPT_BACKOFF` before the next try.
-pub async fn serve<F>(listener: TcpListener, on_sign_in: F)
-where
+pub async fn serve_with_shutdown<F>(
+    listener: TcpListener,
+    on_sign_in: F,
+    mut shutdown: watch::Receiver<bool>,
+) where
     F: Fn(String) + Send + Sync + 'static,
 {
     let on_sign_in = Arc::new(on_sign_in);
     let handed = Arc::new(Mutex::new(HandedQueries::default()));
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
-            tokio::time::sleep(ACCEPT_BACKOFF).await;
+        if *shutdown.borrow() {
+            break;
+        }
+        let accepted = tokio::select! {
+            biased;
+            _ = shutdown.changed() => break,
+            res = listener.accept() => res,
+        };
+        let Ok((stream, _)) = accepted else {
+            tokio::select! {
+                biased;
+                _ = shutdown.changed() => break,
+                () = tokio::time::sleep(ACCEPT_BACKOFF) => {}
+            }
             continue;
         };
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
@@ -403,6 +432,15 @@ where
             drop(permit);
         }));
     }
+}
+
+/// Accepts connections forever, answering each and handing a sign-in query to `on_sign_in`.
+pub async fn serve<F>(listener: TcpListener, on_sign_in: F)
+where
+    F: Fn(String) + Send + Sync + 'static,
+{
+    let (_tx, rx) = watch::channel(false);
+    serve_with_shutdown(listener, on_sign_in, rx).await;
 }
 
 async fn handle<F>(mut stream: TcpStream, on_sign_in: Arc<F>, handed: Arc<Mutex<HandedQueries>>)
@@ -500,7 +538,11 @@ where
     }
     match bind_with_retry(bind, delays).await {
         Ok(listener) => {
-            drop(tokio::spawn(serve(listener, on_sign_in)));
+            let (stop, shutdown) = watch::channel(false);
+            *lock_or_recover(&state.stop) = Some(stop);
+            drop(tokio::spawn(serve_with_shutdown(
+                listener, on_sign_in, shutdown,
+            )));
             state.set_listening(true);
             true
         }

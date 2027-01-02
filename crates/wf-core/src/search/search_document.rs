@@ -4,6 +4,7 @@
 //! and the revision fingerprint match the TypeScript they replace, so a persisted
 //! index built by either side is recognised as current.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -127,7 +128,7 @@ pub fn bounded_body(body: &str) -> String {
 /// Markdown h1–h3 headings, ignoring anything inside code.
 #[must_use]
 pub fn extract_headings(body: Option<&str>) -> Vec<String> {
-    let Some(body) = body.filter(|b| !b.is_empty()) else {
+    let Some(body) = body.filter(|b| b.contains('#')) else {
         return Vec::new();
     };
     let masked = mask_code(body);
@@ -149,25 +150,30 @@ fn heading_re() -> Option<&'static Regex> {
 }
 
 /// Blank fenced and inline code, keeping its length, so `# x` in a snippet is not a heading.
-fn mask_code(body: &str) -> String {
+fn mask_code(body: &str) -> Cow<'_, str> {
+    if !body.contains('`') {
+        return Cow::Borrowed(body);
+    }
     static FENCED: OnceLock<Option<Regex>> = OnceLock::new();
     static INLINE: OnceLock<Option<Regex>> = OnceLock::new();
     let Some(fenced) = FENCED
         .get_or_init(|| Regex::new(r"(?s)```.*?```").ok())
         .as_ref()
     else {
-        return body.to_owned();
+        return Cow::Borrowed(body);
     };
     let Some(inline) = INLINE
         .get_or_init(|| Regex::new(r"`[^`\n]*`").ok())
         .as_ref()
     else {
-        return body.to_owned();
+        return Cow::Borrowed(body);
     };
     let once = fenced.replace_all(body, |c: &Captures<'_>| " ".repeat(c[0].chars().count()));
-    inline
-        .replace_all(&once, |c: &Captures<'_>| " ".repeat(c[0].chars().count()))
-        .into_owned()
+    Cow::Owned(
+        inline
+            .replace_all(&once, |c: &Captures<'_>| " ".repeat(c[0].chars().count()))
+            .into_owned(),
+    )
 }
 
 /// A node of a tree (notes, lists, sections) for breadcrumbs.

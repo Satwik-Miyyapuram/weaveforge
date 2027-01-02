@@ -9,6 +9,7 @@ import { RowButton } from "./controls";
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 20;
 const STEP = 1.25;
+const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 type View = { scale: number; x: number; y: number };
 const FIT: View = { scale: 1, x: 0, y: 0 };
@@ -28,6 +29,8 @@ export function ImageViewer({
   onClose: () => void;
 }) {
   const [view, setView] = useState<View>(FIT);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const spread = () => {
@@ -55,7 +58,36 @@ export function ImageViewer({
   );
 
   useEffect(() => {
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+    return () => {
+      prevFocusRef.current?.focus?.();
+    };
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === "Tab") {
+        const node = dialogRef.current;
+        const items = node
+          ? Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null)
+          : [];
+        if (items.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = items[0]!;
+        const last = items[items.length - 1]!;
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight" && many) step(1);
       else if (e.key === "ArrowLeft" && many) step(-1);
@@ -64,6 +96,7 @@ export function ImageViewer({
       else if (e.key === "0") setView(FIT);
       else return;
       e.preventDefault();
+      e.stopPropagation();
     };
     window.addEventListener("keydown", onKey);
     const overflow = document.body.style.overflow;
@@ -120,7 +153,7 @@ export function ImageViewer({
 
   if (!image) return null;
   return createPortal(
-    <div className="image-viewer" role="dialog" aria-modal="true" aria-label={image.label}>
+    <div ref={dialogRef} tabIndex={-1} className="image-viewer" role="dialog" aria-modal="true" aria-label={image.label}>
       <div className="image-viewer-bar">
         <span className="image-viewer-title">
           {image.label}

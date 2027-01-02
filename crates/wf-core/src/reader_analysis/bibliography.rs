@@ -10,57 +10,19 @@
 use std::sync::OnceLock;
 
 use regex_lite::{Captures, Regex};
-use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 
+use super::citations::{letter_class, upper_class};
 use super::lines::{AnalysisTextLine, is_js_space, js_trim, js_trim_start};
 use super::types::AnalysisParsedReference;
 use crate::ink::js_math;
 use crate::papers::js_regex::{compile, space_class};
 use crate::search::js_text::utf16_len;
 
-/// A Unicode general-category class body (`\p{L}` or `\p{Lu}`) for `regex-lite`.
-fn category_body(upper_only: bool) -> String {
-    let mut ranges: Vec<(u32, u32)> = Vec::new();
-    for c in '\0'..=char::MAX {
-        let hit = if upper_only {
-            matches!(c.general_category(), GeneralCategory::UppercaseLetter)
-        } else {
-            matches!(c.general_category_group(), GeneralCategoryGroup::Letter)
-        };
-        if hit {
-            let v = c as u32;
-            match ranges.last_mut() {
-                Some((_, end)) if *end + 1 == v => *end = v,
-                _ => ranges.push((v, v)),
-            }
-        }
-    }
-    ranges
-        .iter()
-        .map(|&(a, b)| {
-            if a == b {
-                format!("\\x{{{a:X}}}")
-            } else {
-                format!("\\x{{{a:X}}}-\\x{{{b:X}}}")
-            }
-        })
-        .collect()
-}
-
-fn letters() -> &'static str {
-    static S: OnceLock<String> = OnceLock::new();
-    S.get_or_init(|| category_body(false))
-}
-
-fn uppercase() -> &'static str {
-    static S: OnceLock<String> = OnceLock::new();
-    S.get_or_init(|| category_body(true))
-}
-
 /// Fills the `@L@`, `@U@` and `@S@` placeholders of a pattern.
 fn pat(src: &str) -> String {
-    src.replace("@L@", letters())
-        .replace("@U@", uppercase())
+    src.replace("@L@", letter_class())
+        .replace("@U@", upper_class())
         .replace("@S@", space_class())
 }
 

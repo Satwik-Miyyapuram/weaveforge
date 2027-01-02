@@ -84,8 +84,7 @@ pub struct ReadingListTreeNode {
 /// Sibling order: by `sort_order`, then by `name` with `localeCompare`.
 fn compare_lists(a: &ReadingList, b: &ReadingList) -> Ordering {
     a.sort_order
-        .partial_cmp(&b.sort_order)
-        .unwrap_or(Ordering::Equal)
+        .total_cmp(&b.sort_order)
         .then_with(|| locale_compare(&a.name, &b.name))
 }
 

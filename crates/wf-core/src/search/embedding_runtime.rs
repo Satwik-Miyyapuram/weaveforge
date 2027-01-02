@@ -3,8 +3,8 @@
 //! `apps/web/src/features/search/infrastructure/parts-3.ts`. The browser globals are
 //! probed in TS and passed in; the timers and the Worker stay in TS.
 
-/// How long an idle embedder keeps its model loaded before it is evicted: five minutes.
-pub const IDLE_EVICT_MS: u32 = 5 * 60_000;
+/// How long an idle embedder keeps its model loaded before it is evicted: one minute.
+pub const IDLE_EVICT_MS: u32 = 60_000;
 
 /// Whether the encoder can run at all: it needs both a Worker host and WebAssembly.
 #[must_use]
@@ -17,8 +17,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn idle_evict_is_five_minutes() {
-        assert_eq!(IDLE_EVICT_MS, 300_000);
+    fn idle_evict_is_one_minute() {
+        assert_eq!(IDLE_EVICT_MS, 60_000);
     }
 
     #[test]

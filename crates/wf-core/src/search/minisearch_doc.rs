@@ -3,7 +3,6 @@
 //! mapping and excerpts. Replaces the MiniSearch engine and the non-engine logic of
 //! `apps/web/src/features/search/infrastructure/minisearch-index.ts`.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -325,7 +324,7 @@ impl DocStore {
                 (score, hit)
             })
             .collect();
-        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
         scored.into_iter().take(limit).map(|(_, hit)| hit).collect()
     }
 

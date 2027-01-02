@@ -66,20 +66,28 @@ export const INK_COLOUR_TOKENS: Record<InkColour, string> = {
  * thread only; the worker is handed the result.
  */
 export function readThemePalette(doc: Document): InkPalette {
-  const probe = doc.createElement("span");
-  probe.style.position = "absolute";
-  probe.style.visibility = "hidden";
-  probe.style.pointerEvents = "none";
-  doc.body.appendChild(probe);
+  const container = doc.createElement("span");
+  container.style.position = "absolute";
+  container.style.visibility = "hidden";
+  container.style.pointerEvents = "none";
+  const colours = Object.keys(INK_COLOUR_TOKENS) as InkColour[];
+  const probes: Array<{ colour: InkColour; el: HTMLSpanElement }> = [];
+  for (const colour of colours) {
+    const el = doc.createElement("span");
+    el.style.color = `var(${INK_COLOUR_TOKENS[colour]})`;
+    container.appendChild(el);
+    probes.push({ colour, el });
+  }
+  doc.body.appendChild(container);
   const palette: InkPalette = { ...INK_RENDER_COLOURS };
   try {
-    for (const colour of Object.keys(INK_COLOUR_TOKENS) as InkColour[]) {
-      probe.style.color = `var(${INK_COLOUR_TOKENS[colour]})`;
-      const parsed = readyCore().parseCssColour(getComputedStyle(probe).color);
+    // Batch all writes above, then read computed colours in a single style recalc.
+    for (const { colour, el } of probes) {
+      const parsed = readyCore().parseCssColour(getComputedStyle(el).color);
       if (parsed) palette[colour] = parsed;
     }
   } finally {
-    probe.remove();
+    container.remove();
   }
   return palette;
 }

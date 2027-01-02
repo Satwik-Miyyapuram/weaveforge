@@ -128,7 +128,8 @@ pub async fn app_log_report(
     log: tauri::State<'_, AppLog>,
     report: AppLogReport,
 ) -> Result<(), ShellError> {
-    crate::cmd_tools::report(log.inner(), report);
+    let log = log.inner().clone();
+    let _ = tokio::task::spawn_blocking(move || crate::cmd_tools::report(&log, report)).await;
     Ok(())
 }
 

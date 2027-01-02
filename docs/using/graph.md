@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/relations
   - crates/wf-core/src/relations
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Graph
 
@@ -37,6 +37,12 @@ To do this for one paper, open it in the side panel and click **Auto-link citati
 2. The **Relations** list shows each link from that paper. The phrase on each row reads from this paper's side. For example, a paper that is cited shows **Cited by**.
 3. Click the other paper's name in a row to move to it.
 4. Click **Open in Papers** to open the paper on the **Papers** screen.
+
+### Snowball citations from any paper
+
+1. Click a paper dot to open its side panel.
+2. Click **Snowball citations**. WeaveForge queries OpenAlex (no API key required) for papers that cite this paper (**Cited by**) and papers it cites (**References**), hiding papers already in your library.
+3. Switch between **Cited by** and **References**, then click **+ Add** on any paper to add it to your library and automatically link it to the seed paper in the graph.
 
 ### Delete a relation
 

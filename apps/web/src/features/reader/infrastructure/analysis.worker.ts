@@ -25,9 +25,8 @@ self.addEventListener("message", async (event: MessageEvent<AnalysisRequest>) =>
   if (data.kind === "analysis") post({ id: data.id, type: "progress", percent: 20 });
   try {
     await loadCore();
+    post(runAnalysisJob(data, readyCore()));
   } catch (err) {
     post({ id: data.id, type: "error", message: err instanceof Error ? err.message : String(err) });
-    return;
   }
-  post(runAnalysisJob(data, readyCore()));
 });

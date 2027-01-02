@@ -40,10 +40,24 @@ import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { paperKey } from "./remove-paper";
 import { PAPER_SORTS, sanitizePaperSort, sortPapers } from "./card-sort";
 import { Select } from "@/components/select";
+import dynamic from "next/dynamic";
 import { PaperDropZone } from "./pdf-drop-zone";
+const PaperWatchlistModal = dynamic(
+  () => import("./paper-watchlist-modal").then((m) => m.PaperWatchlistModal),
+  { ssr: false },
+);
+const BulkEnrichModal = dynamic(
+  () => import("./bulk-enrich-modal").then((m) => m.BulkEnrichModal),
+  { ssr: false },
+);
+const HighlightsHubModal = dynamic(
+  () => import("./highlights-hub-modal").then((m) => m.HighlightsHubModal),
+  { ssr: false },
+);
 import { useWhileShown } from "@/app/keep-alive";
 import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import {
   bibImportMessage,
   type BibImportOutcome,
@@ -65,6 +79,7 @@ export function PapersScreen() {
   // the URL belongs to the screen on show, so hold the last one seen here.
   const searchParams = useWhileShown(useSearchParams());
   const onScreen = useScreenActive();
+  const keepCards = useHeldWhileHidden();
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   // Resolved after mount: the server has no shell, and disagreeing with it on
@@ -73,6 +88,9 @@ export function PapersScreen() {
   const [checkingAlerts, setCheckingAlerts] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [enrichOpen, setEnrichOpen] = useState(false);
+  const [highlightsOpen, setHighlightsOpen] = useState(false);
   const [discoverInitialQuery, setDiscoverInitialQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestPaper, setGuestPaper] = useState<Paper | null>(null);
@@ -484,6 +502,24 @@ export function PapersScreen() {
         <MoreMenu
           items={[
             {
+              id: "paper-watchlist",
+              label: "Paper watchlist",
+              title: "Saved topic and author alerts from OpenAlex",
+              onSelect: () => setWatchlistOpen(true),
+            },
+            {
+              id: "highlights-hub",
+              label: "All highlights",
+              title: "Search and copy PDF highlights across every paper in this project",
+              onSelect: () => setHighlightsOpen(true),
+            },
+            {
+              id: "bulk-enrich",
+              label: "Enrich missing metadata",
+              title: "Fill missing venues, years, DOIs, and open-access PDFs from OpenAlex",
+              onSelect: () => setEnrichOpen(true),
+            },
+            {
               id: "zotero-sync-more",
               label: syncing ? "Syncing…" : "Sync Zotero",
               icon: <NavIcon name="sync" />,
@@ -512,6 +548,24 @@ export function PapersScreen() {
           ]}
         />
       </ScreenHead>
+
+      {watchlistOpen && (
+        <PaperWatchlistModal
+          projectId={projectId}
+          existingPapers={papers}
+          onClose={() => setWatchlistOpen(false)}
+          onLibraryChanged={() => void refresh()}
+        />
+      )}
+
+      {enrichOpen && (
+        <BulkEnrichModal
+          onClose={() => setEnrichOpen(false)}
+          onChanged={() => void refresh()}
+        />
+      )}
+
+      {highlightsOpen && <HighlightsHubModal onClose={() => setHighlightsOpen(false)} />}
 
       {composeOpen && (
         <Modal
@@ -659,7 +713,7 @@ export function PapersScreen() {
         />
       )}
 
-      {visible.length > 0 && layout === "list" && (
+      {keepCards && visible.length > 0 && layout === "list" && (
         <PapersTable
           papers={visible}
           externalSort={sort}
@@ -670,7 +724,7 @@ export function PapersScreen() {
         />
       )}
 
-      {visible.length > 0 && layout === "cards" && (
+      {keepCards && visible.length > 0 && layout === "cards" && (
         <CardColumns
           items={visible}
           getKey={(p) => p.id}
@@ -681,7 +735,7 @@ export function PapersScreen() {
               readOnly={isReadOnlyPaper(p.id)}
               isPinned={pinnedSharedBy.has(p.id)}
               sharedByName={sharedOwnerName(p.id)}
-              onOpen={() => openPaperById(p.id)}
+              onOpen={openPaperById}
               onReplace={replace}
               onChanged={refresh}
             />

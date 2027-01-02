@@ -18,6 +18,7 @@ import type {
 import { type WorkspaceCommand } from "../application/parts";
 import { readyCore } from "@/lib/rust-core";
 import { PaneFocusedContext, PaneTabShownContext } from "@/lib/hooks/use-pane-focused";
+import { ScreenActiveContext, useScreenActive } from "@/lib/hooks/use-screen-active";
 import { openContextMenu } from "@/components/context-menu-store";
 import type { MenuItem } from "@/components/menu";
 import { Breadcrumbs } from "./breadcrumbs";
@@ -206,14 +207,25 @@ function PaneLeafView({
   focus,
   slot,
 }: TreeProps & { leaf: PaneLeaf }) {
+  const screenActive = useScreenActive();
   const focused = layout.focusedPaneId === leaf.id;
   const showing = readyCore().activeTab(leaf);
-  // A tab mounts its document the first time it is shown and stays mounted
-  // after; a restored tab never shown has no state to keep, so it waits.
+  // Keep at most the 3 most recently shown tabs mounted per pane (LRU) while active,
+  // and trim background tabs to just the active tab whenever the workspace is hidden.
+  const maxMountedTabs = screenActive ? 3 : 1;
   const seen = useRef(new Set<string>());
   const keys = new Set(leaf.tabs.map((tab) => readyCore().tabKey(tab)));
-  if (showing) seen.current.add(readyCore().tabKey(showing));
   for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
+  if (showing) {
+    const activeKey = readyCore().tabKey(showing);
+    // Re-insert at the end so activeKey is most-recently-used.
+    seen.current.delete(activeKey);
+    seen.current.add(activeKey);
+    for (const key of seen.current) {
+      if (seen.current.size <= maxMountedTabs) break;
+      if (key !== activeKey) seen.current.delete(key);
+    }
+  }
   const crumbs = showing ? (crumbsFor?.(showing) ?? []) : [];
   const runs = readyCore().groupRuns(leaf);
 
@@ -351,11 +363,13 @@ function PaneLeafView({
               return (
                 <div key={key} className="pane-document" hidden={!shown}>
                   {seen.current.has(key) ? (
-                    <ToolbarSlotContext.Provider value={focus ? undefined : focused && shown ? slot : null}>
-                      <PaneTabShownContext.Provider value={shown}>
-                        <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
-                      </PaneTabShownContext.Provider>
-                    </ToolbarSlotContext.Provider>
+                    <ScreenActiveContext.Provider value={screenActive && shown}>
+                      <ToolbarSlotContext.Provider value={focus ? undefined : focused && shown ? slot : null}>
+                        <PaneTabShownContext.Provider value={shown}>
+                          <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
+                        </PaneTabShownContext.Provider>
+                      </ToolbarSlotContext.Provider>
+                    </ScreenActiveContext.Provider>
                   ) : null}
                 </div>
               );

@@ -192,3 +192,16 @@ test("onSynced fires once, after the server's state is in the doc", async () => 
   assert.deepEqual(seen, ["server"], "once, with the server's text, not again on reconnect");
   p.destroy();
 });
+
+test("malformed binary frames are caught instead of throwing uncaught", async () => {
+  const hub = new FakeHub();
+  const a = client(hub);
+  await tick();
+  const socket = hub.opened[0]!;
+  // Truncated / invalid sync frame (message kind 0 followed by bogus varuint)
+  const garbage = new Uint8Array([0, 0xff, 0xff, 0xff, 0xff, 0xff]).buffer;
+  assert.doesNotThrow(() => {
+    socket.onmessage?.({ data: garbage });
+  });
+  a.provider.destroy();
+});

@@ -212,8 +212,13 @@ export async function copyFigureToClipboard(
       image.src = imageUrl;
       await image.decode();
       const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-      canvas.getContext("2d")?.drawImage(image, 0, 0);
-      return canvas.convertToBlob({ type: "image/png" });
+      try {
+        canvas.getContext("2d")?.drawImage(image, 0, 0);
+        return await canvas.convertToBlob({ type: "image/png" });
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     })();
     try {
       await navigator.clipboard.write([

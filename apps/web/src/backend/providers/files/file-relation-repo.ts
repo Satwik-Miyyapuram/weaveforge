@@ -43,8 +43,8 @@ export class FilePaperRelationRepository implements IPaperRelationRepository {
     this.links = new LinkIndex(fs, root);
   }
 
-  async getById(id: string): Promise<PaperRelation | null> {
-    return (await this.list()).find((r) => r.id === id) ?? null;
+  async getById(id: string, links?: Links): Promise<PaperRelation | null> {
+    return (await this.all(links)).find((r) => r.id === id) ?? null;
   }
 
   async list(filter: { relation?: RelationType; fromPaper?: string; toPaper?: string } = {}): Promise<PaperRelation[]> {
@@ -90,38 +90,44 @@ export class FilePaperRelationRepository implements IPaperRelationRepository {
     };
     if (relation.note) entry.note = relation.note;
 
-    const previous = await this.getById(relation.id);
-    if (previous && previous.fromPaper !== relation.fromPaper) await this.delete(relation.id);
-    await this.edit(relation.fromPaper, (entries, read) => {
-      const at = read.findIndex(
-        (r) => r && (r.id === relation.id || (r.toPaper === relation.toPaper && r.relation === relation.relation)),
-      );
-      return at >= 0 ? entries.map((e, i) => (i === at ? entry : e)) : [...entries, entry];
-    });
+    const previous = await this.getById(relation.id, links);
+    if (previous && previous.fromPaper !== relation.fromPaper) await this.delete(relation.id, links);
+    await this.edit(
+      relation.fromPaper,
+      (entries, read) => {
+        const at = read.findIndex(
+          (r) => r && (r.id === relation.id || (r.toPaper === relation.toPaper && r.relation === relation.relation)),
+        );
+        return at >= 0 ? entries.map((e, i) => (i === at ? entry : e)) : [...entries, entry];
+      },
+      links,
+    );
   }
 
-  async delete(id: string): Promise<void> {
-    const found = await this.getById(id);
+  async delete(id: string, links?: Links): Promise<void> {
+    const resolvedLinks = links ?? (await this.links.snapshot());
+    const found = await this.getById(id, resolvedLinks);
     if (!found) return;
-    await this.edit(found.fromPaper, (entries, read) => entries.filter((_, i) => read[i]?.id !== id));
+    await this.edit(found.fromPaper, (entries, read) => entries.filter((_, i) => read[i]?.id !== id), resolvedLinks);
   }
 
   /** Rewrites one paper's relations; `read[i]` is entry i as an edge, or null. */
   private async edit(
     paperId: string,
     change: (entries: RelationEntry[], read: (PaperRelation | null)[]) => RelationEntry[],
+    links?: Links,
   ): Promise<void> {
-    const links = await this.links.snapshot();
+    const resolvedLinks = links ?? (await this.links.snapshot());
     await this.papers.updateExtras(paperId, ({ relations }) => ({
-      relations: change(relations, this.readEntries(links, paperId, relations)),
+      relations: change(relations, this.readEntries(resolvedLinks, paperId, relations)),
     }));
   }
 
-  private async all(): Promise<PaperRelation[]> {
+  private async all(links?: Links): Promise<PaperRelation[]> {
     const out: PaperRelation[] = [];
-    const links = await this.links.snapshot();
+    const resolvedLinks = links ?? (await this.links.snapshot());
     for (const { paperId, extras } of await this.papers.listExtras()) {
-      for (const r of this.readEntries(links, paperId, extras.relations)) if (r) out.push(r);
+      for (const r of this.readEntries(resolvedLinks, paperId, extras.relations)) if (r) out.push(r);
     }
     return out;
   }

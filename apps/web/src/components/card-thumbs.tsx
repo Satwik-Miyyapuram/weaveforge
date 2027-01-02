@@ -74,7 +74,11 @@ export function PaperCardThumbs({ paper }: { paper: PaperSummary | Paper }) {
         .catch(() => null),
     [],
   );
-  const urls = useBlobObjectUrls(paths, fetchBlob);
+  const fetchers = useMemo(
+    () => ({ fetchOne: fetchBlob, cacheBucket: "paper-images" }),
+    [fetchBlob],
+  );
+  const urls = useBlobObjectUrls(paths, fetchers);
   if (paths.length === 0) return null;
   return <CardThumbs urls={paths.map((p) => urls.get(p) ?? null)} total={all.length} loading />;
 }

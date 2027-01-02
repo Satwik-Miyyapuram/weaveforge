@@ -137,16 +137,19 @@ pub fn ink_width_for_pressure(pressure: Option<f64>, base: f64) -> f64 {
 /// TS `meanPressure`: mean of the usable (finite, positive) samples, or `None` when there are none.
 #[must_use]
 pub fn mean_pressure(samples: &[f64]) -> Option<f64> {
-    let usable: Vec<f64> = samples
-        .iter()
-        .copied()
-        .filter(|p| p.is_finite() && *p > 0.0)
-        .collect();
-    if usable.is_empty() {
-        return None;
+    let mut sum = 0.0;
+    let mut count = 0_usize;
+    for &p in samples {
+        if p.is_finite() && p > 0.0 {
+            sum += p;
+            count += 1;
+        }
     }
-    let sum = usable.iter().fold(0.0, |sum, p| sum + p);
-    Some(sum / usable.len() as f64)
+    if count == 0 {
+        None
+    } else {
+        Some(sum / count as f64)
+    }
 }
 
 /// TS `shouldAppendInkPoint`: whether `(x, y)` is at least `min_distance` from the last point. The first point always is.
@@ -170,15 +173,98 @@ fn perpendicular_distance(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) 
     hypot(px - (ax + clamped * dx), py - (ay + clamped * dy))
 }
 
+/// Squared distance from `(px, py)` to segment `(ax, ay)`-`(bx, by)`, given precomputed `dx, dy, len_sq`.
+fn perpendicular_distance_sq(
+    px: f64,
+    py: f64,
+    ax: f64,
+    ay: f64,
+    dx: f64,
+    dy: f64,
+    len_sq: f64,
+) -> f64 {
+    if len_sq == 0.0 {
+        let ex = px - ax;
+        let ey = py - ay;
+        return ex * ex + ey * ey;
+    }
+    let t = ((px - ax) * dx + (py - ay) * dy) / len_sq;
+    let clamped = min(1.0, max(0.0, t));
+    let ex = px - (ax + clamped * dx);
+    let ey = py - (ay + clamped * dy);
+    ex * ex + ey * ey
+}
+
+/// Exact fallback for `segment_worst_point` when squared distances would overflow.
+fn segment_worst_point_exact(
+    points: &[[f64; 2]],
+    first: usize,
+    last: usize,
+    tolerance: f64,
+) -> Option<usize> {
+    let [ax, ay] = points[first];
+    let [bx, by] = points[last];
+    let mid = first + (last - first) / 2;
+    let mut worst = -1.0;
+    let mut best_idx: Option<usize> = None;
+    for (i, &[px, py]) in points.iter().enumerate().take(last).skip(first + 1) {
+        let d = perpendicular_distance(px, py, ax, ay, bx, by);
+        let near_tie = worst >= 0.0 && (d - worst).abs() <= worst * 1e-12;
+        let better = if near_tie {
+            best_idx.is_some_and(|best| i.abs_diff(mid) < best.abs_diff(mid))
+        } else {
+            d > worst
+        };
+        if better {
+            worst = worst.max(d);
+            best_idx = Some(i);
+        }
+    }
+    best_idx.filter(|&index| index > 0 && worst > tolerance)
+}
+
+/// Finds the interior point in `(first..last)` farthest from segment `first..last`, if beyond `tolerance`.
+fn segment_worst_point(
+    points: &[[f64; 2]],
+    first: usize,
+    last: usize,
+    tolerance: f64,
+) -> Option<usize> {
+    let [ax, ay] = points[first];
+    let [bx, by] = points[last];
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len_sq = dx * dx + dy * dy;
+    let tol_sq = tolerance * tolerance;
+    if !len_sq.is_finite() || !tol_sq.is_finite() || dx.abs() > 1e100 || dy.abs() > 1e100 {
+        return segment_worst_point_exact(points, first, last, tolerance);
+    }
+    let mid = first + (last - first) / 2;
+    let mut worst_sq = -1.0;
+    let mut best_idx: Option<usize> = None;
+    for (i, &[px, py]) in points.iter().enumerate().take(last).skip(first + 1) {
+        let d_sq = perpendicular_distance_sq(px, py, ax, ay, dx, dy, len_sq);
+        if !d_sq.is_finite() {
+            return segment_worst_point_exact(points, first, last, tolerance);
+        }
+        let near_tie = worst_sq >= 0.0 && (d_sq - worst_sq).abs() <= worst_sq * 1e-12;
+        let better = if near_tie {
+            best_idx.is_some_and(|best| i.abs_diff(mid) < best.abs_diff(mid))
+        } else {
+            d_sq > worst_sq
+        };
+        if better {
+            worst_sq = worst_sq.max(d_sq);
+            best_idx = Some(i);
+        }
+    }
+    best_idx.filter(|&index| index > 0 && worst_sq > tol_sq)
+}
+
 /// TS `simplifyPathIndices`: indices of the points Ramer–Douglas–Peucker keeps, in order.
 #[must_use]
 pub fn simplify_path_indices(path: &[f64], tolerance: f64) -> Vec<usize> {
-    let points: Vec<(f64, f64)> = path
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|&[x, y]| (x, y))
-        .collect();
+    let points = path.as_chunks::<2>().0;
     let count = points.len();
     if count == 0 {
         return Vec::new();
@@ -196,21 +282,7 @@ pub fn simplify_path_indices(path: &[f64], tolerance: f64) -> Vec<usize> {
         if last <= first + 1 {
             continue;
         }
-        let (ax, ay) = points[first];
-        let (bx, by) = points[last];
-        let mut worst = -1.0;
-        let mut worst_index: Option<usize> = None;
-        for (i, &(px, py)) in points.iter().enumerate().take(last).skip(first + 1) {
-            let d = perpendicular_distance(px, py, ax, ay, bx, by);
-            if d > worst {
-                worst = d;
-                worst_index = Some(i);
-            }
-        }
-        if let Some(index) = worst_index
-            && worst > tolerance
-            && index > 0
-        {
+        if let Some(index) = segment_worst_point(points, first, last, tolerance) {
             keep[index] = true;
             stack.push((first, index));
             stack.push((index, last));
@@ -335,24 +407,43 @@ pub fn can_join_ink_group(
 /// TS `inkPathsHitTest`: whether `(x, y)` lies within `radius` of any segment of any path.
 #[must_use]
 pub fn ink_paths_hit_test(paths: &[Vec<f64>], x: f64, y: f64, radius: f64) -> bool {
+    let radius_sq = radius * radius;
+    let use_sq = radius >= 0.0 && radius_sq.is_finite();
     for path in paths {
-        let points: Vec<(f64, f64)> = path
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&[x, y]| (x, y))
-            .collect();
-        match points.as_slice() {
+        let points = path.as_chunks::<2>().0;
+        match points {
             [] => {}
-            [(px, py)] => {
-                if hypot(x - px, y - py) <= radius {
+            &[[px, py]] => {
+                let dx = x - px;
+                let dy = y - py;
+                let hit = if use_sq && dx.abs() <= 1e100 && dy.abs() <= 1e100 {
+                    dx * dx + dy * dy <= radius_sq
+                } else {
+                    hypot(dx, dy) <= radius
+                };
+                if hit {
                     return true;
                 }
             }
             _ => {
                 for w in points.windows(2) {
-                    let d = perpendicular_distance(x, y, w[0].0, w[0].1, w[1].0, w[1].1);
-                    if d <= radius {
+                    let [ax, ay] = w[0];
+                    let [bx, by] = w[1];
+                    let dx = bx - ax;
+                    let dy = by - ay;
+                    let len_sq = dx * dx + dy * dy;
+                    let hit =
+                        if use_sq && len_sq.is_finite() && dx.abs() <= 1e100 && dy.abs() <= 1e100 {
+                            let d_sq = perpendicular_distance_sq(x, y, ax, ay, dx, dy, len_sq);
+                            if d_sq.is_finite() {
+                                d_sq <= radius_sq
+                            } else {
+                                perpendicular_distance(x, y, ax, ay, bx, by) <= radius
+                            }
+                        } else {
+                            perpendicular_distance(x, y, ax, ay, bx, by) <= radius
+                        };
+                    if hit {
                         return true;
                     }
                 }

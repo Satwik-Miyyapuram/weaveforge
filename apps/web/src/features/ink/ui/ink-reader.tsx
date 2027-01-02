@@ -133,10 +133,7 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
     () => textPages.map((pageText) => typedCore().inkPageFigures(pageText)),
     [textPages],
   );
-  const allFigures = useMemo(
-    () => textPages.flatMap((pageText) => typedCore().inkPageFigures(pageText)),
-    [textPages],
-  );
+  const allFigures = useMemo(() => pageFiguresList.flat(), [pageFiguresList]);
 
   const figureUrls = useInkFigureUrls({
     fetchBlob: (path) => inkSheetImageFetchBlob(path, deps, paperId),
@@ -169,7 +166,10 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
     const refresh = () => setPalette(readThemePalette(document));
     refresh();
     const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, { attributes: true });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-mode", "data-custom-theme", "style", "class"],
+    });
     return () => observer.disconnect();
   }, []);
 
@@ -177,17 +177,27 @@ export function InkReader({ noteId, body, deps, paperId = null }: InkReaderProps
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
-    const onScroll = () => {
+    let rafId = 0;
+    const updatePage = () => {
+      rafId = 0;
       const line = scroller.scrollTop + scroller.clientHeight / 3;
       let current = 1;
-      Array.from(scroller.children).forEach((child, index) => {
-        if ((child as HTMLElement).offsetTop <= line) current = index + 1;
-      });
+      const children = scroller.children;
+      for (let i = 0; i < children.length; i++) {
+        if ((children[i] as HTMLElement).offsetTop <= line) current = i + 1;
+      }
       setPage(current);
     };
-    onScroll();
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(updatePage);
+    };
+    updatePage();
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
   }, [pageCount]);
 
   // Stable so the memoised page field skips pen-move renders (input budget).

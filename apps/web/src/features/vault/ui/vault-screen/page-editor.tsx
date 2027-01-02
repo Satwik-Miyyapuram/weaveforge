@@ -161,10 +161,19 @@ export function PageEditor({
   // saved since is merged in or kept as a copy. Saves of a note run one at a
   // time, each against the body the last one stored (a merged one included).
   const basesRef = useRef(new Map<string, string>());
+  const activePageIdRef = useRef(page.id);
+  activePageIdRef.current = page.id;
   const savesRef = useRef<NoteSaves | null>(null);
   savesRef.current ??= new NoteSaves(basesRef.current);
   useEffect(() => {
-    basesRef.current.set(page.id, page.body);
+    const id = page.id;
+    const bases = basesRef.current;
+    bases.set(id, page.body);
+    return () => {
+      void savesRef.current?.settled(id).then(() => {
+        if (activePageIdRef.current !== id) bases.delete(id);
+      });
+    };
   }, [page.id, page.body]);
   // The last body stored, for the header: the list keeps the older one until Read or close.
   const [lastStored, setLastStored] = useState<StoredBody | null>(null);

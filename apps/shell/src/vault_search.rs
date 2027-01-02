@@ -115,20 +115,16 @@ fn contains_folded(line: &str, needle: &str) -> bool {
 }
 
 /// Splits on `\n`, dropping one `\r` before each `\n` (TS `/\r?\n/`).
-fn split_lines(text: &str) -> Vec<&str> {
-    let pieces: Vec<&str> = text.split('\n').collect();
-    let last = pieces.len().saturating_sub(1);
-    pieces
-        .into_iter()
-        .enumerate()
-        .map(|(index, piece)| {
-            if index < last {
-                piece.strip_suffix('\r').unwrap_or(piece)
-            } else {
-                piece
-            }
-        })
-        .collect()
+fn split_lines(text: &str) -> impl Iterator<Item = &str> {
+    let mut pieces = text.split('\n').peekable();
+    std::iter::from_fn(move || {
+        let piece = pieces.next()?;
+        if pieces.peek().is_some() {
+            Some(piece.strip_suffix('\r').unwrap_or(piece))
+        } else {
+            Some(piece)
+        }
+    })
 }
 
 /// The longest prefix of `s` within `units` UTF-16 units, cut on a char boundary.

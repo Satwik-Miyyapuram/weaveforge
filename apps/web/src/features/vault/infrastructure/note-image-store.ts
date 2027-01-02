@@ -24,6 +24,9 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 export class NoteImageAssetStore implements IVaultAssetStore {
+  /** Per-directory FIFO tail so concurrent uploads never claim the same `image-<n>`. */
+  private readonly dirQueue = new Map<string, Promise<void>>();
+
   constructor(
     /** The open folder; null when none is open, and every picture then goes to the bucket store. */
     private readonly folder: () => IWorkspaceFs | null,
@@ -60,12 +63,25 @@ export class NoteImageAssetStore implements IVaultAssetStore {
   }
 
   private async writeNext(fs: IWorkspaceFs, dir: string, bytes: Uint8Array, ext: string): Promise<string> {
-    await fs.mkdirp(dir);
-    const names = (await fs.list(dir)).map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1));
-    const path = `${dir}/${nextImageName(names, ext)}`;
-    await fs.writeFile(path, bytes);
-    if (!sameBytes(await fs.readFile(path), bytes)) throw new Error(`${path} did not read back as written.`);
-    return path;
+    const prev = this.dirQueue.get(dir) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = prev.then(() => next);
+    this.dirQueue.set(dir, tail);
+    await prev;
+    try {
+      await fs.mkdirp(dir);
+      const names = (await fs.list(dir)).map((entry) => entry.path.slice(entry.path.lastIndexOf("/") + 1));
+      const path = `${dir}/${nextImageName(names, ext)}`;
+      await fs.writeFile(path, bytes);
+      if (!sameBytes(await fs.readFile(path), bytes)) throw new Error(`${path} did not read back as written.`);
+      return path;
+    } finally {
+      release();
+      if (this.dirQueue.get(dir) === tail) this.dirQueue.delete(dir);
+    }
   }
 
   async remove(path: string): Promise<void> {
@@ -93,14 +109,28 @@ export class NoteImageAssetStore implements IVaultAssetStore {
   /** A picture that cannot be read is left out, as the bucket store does. */
   async fetchBlobs(paths: readonly string[]): Promise<Map<string, Blob>> {
     const out = new Map<string, Blob>();
-    const theirs = paths.filter((path) => !noteImagePathOf(path));
-    if (theirs.length) for (const [path, blob] of await this.bucket.fetchBlobs(theirs)) out.set(path, blob);
+    const theirs: string[] = [];
+    const local: string[] = [];
     for (const path of paths) {
-      if (theirs.includes(path)) continue;
-      try {
-        out.set(path, await this.fetchBlob(path));
-      } catch (error) {
-        if (!(error instanceof BlobNotFoundError)) console.warn(`picture ${path} could not be read`, error);
+      if (noteImagePathOf(path)) local.push(path);
+      else theirs.push(path);
+    }
+    if (theirs.length) {
+      for (const [path, blob] of await this.bucket.fetchBlobs(theirs)) out.set(path, blob);
+    }
+    if (local.length) {
+      const results = await Promise.all(
+        local.map(async (path): Promise<readonly [string, Blob] | null> => {
+          try {
+            return [path, await this.fetchBlob(path)] as const;
+          } catch (error) {
+            if (!(error instanceof BlobNotFoundError)) console.warn(`picture ${path} could not be read`, error);
+            return null;
+          }
+        }),
+      );
+      for (const entry of results) {
+        if (entry) out.set(entry[0], entry[1]);
       }
     }
     return out;

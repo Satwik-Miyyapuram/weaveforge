@@ -72,7 +72,9 @@ export function DatePicker({
 
   useLayoutEffect(() => {
     if (!open) return;
+    let rafId = 0;
     const place = () => {
+      rafId = 0;
       const b = btnRef.current?.getBoundingClientRect();
       const p = panelRef.current;
       if (!b || !p) return;
@@ -81,12 +83,17 @@ export function DatePicker({
       const top = below + p.offsetHeight > window.innerHeight - 12 && b.top - p.offsetHeight - 4 >= 12 ? b.top - p.offsetHeight - 4 : below;
       setPos({ top, left, visibility: "visible" });
     };
+    const schedule = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(place);
+    };
     place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", schedule, { passive: true });
+    window.addEventListener("scroll", schedule, { capture: true, passive: true });
     return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, { capture: true });
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
     };
   }, [open]);
 

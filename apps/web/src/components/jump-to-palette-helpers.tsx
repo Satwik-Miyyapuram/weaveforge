@@ -5,8 +5,9 @@ import type { SearchExcerpt } from "@weaveforge/core";
 import { readyCore } from "@/lib/rust-core";
 import { readStoredJson, writeStoredJson } from "@/lib/safe-storage";
 import type { RecentTargetKind } from "@/lib/parts-2";
-import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
-import type { HitSort, PaletteGroup, PaletteKey } from "@weaveforge/wasm";
+import type { CiteCompletion, CiteLinkCatalog } from "@/lib/hooks/use-cite-links";
+import type { HitSort, PaletteGroup, PaletteKey, PdfIndexSource } from "@weaveforge/wasm";
+import { searchPdfPassages } from "@/features/search/application/pdf-page-search";
 import { Button } from "./button";
 import { Chip, RowButton } from "./controls";
 
@@ -323,6 +324,53 @@ export function JumpToDiscoverRow({
       </RowButton>
     </div>
   );
+}
+
+/** Builds Ctrl+K passage entries from extracted PDF page text. */
+export function buildPdfPassageRows(
+  pdfSources: readonly PdfIndexSource[],
+  query: string,
+  items: readonly JumpItem[],
+  onOpen: (href: string) => void,
+): Entry[] {
+  if (query.trim().length < 2 || pdfSources.length === 0) return [];
+  const paperTitles = new Map(items.filter((i) => i.kind === "paper").map((i) => [i.id, i.title] as const));
+  return searchPdfPassages(pdfSources, query, paperTitles, 6).map((hit) => ({
+    group: "Papers" as const,
+    key: `pdf-page:${hit.paperId}:${hit.page}`,
+    label: `${hit.paperTitle} (p. ${hit.page})`,
+    meta: hit.snippet,
+    run: () => onOpen(hit.href),
+  }));
+}
+
+/** Converts a loaded cite-link catalog into flat palette jump items. */
+export function buildCatalogJumpItems(catalog: CiteLinkCatalog): JumpItem[] {
+  const completionByTitle = new Map(catalog.completions.map((item) => [item.title, item]));
+  return [
+    ...catalog.papers.map((item) => ({
+      ...(completionByTitle.get(item.title) ?? { title: item.title, label: item.title }),
+      id: item.id,
+      kind: "paper" as const,
+      href: `/papers?paper=${encodeURIComponent(item.id)}`,
+    })),
+    ...catalog.notes.map((item) => ({
+      title: item.title,
+      label: item.title,
+      detail: "note",
+      id: item.id,
+      kind: "note" as const,
+      href: `/notes?page=${encodeURIComponent(item.id)}`,
+    })),
+    ...catalog.sections.map((item) => ({
+      title: item.title,
+      label: item.title,
+      detail: "section",
+      id: item.id,
+      kind: "section" as const,
+      href: `/report?section=${encodeURIComponent(item.id)}`,
+    })),
+  ];
 }
 
 /** Single-line key legend and Shortcuts modal trigger at the bottom of the palette. */

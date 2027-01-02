@@ -312,25 +312,40 @@ function DocumentHostView({
   useEffect(() => {
     setLiveBody(body || null);
   }, [body]);
+  const [previewMode] = useMdPreviewMode();
+  const previewOn = inlinePreview && previewMode !== "off";
+  const previewOnRef = useRef(previewOn);
+  previewOnRef.current = previewOn;
+  const viewRef = useRef<EditorView | null>(null);
+  useEffect(() => {
+    if (previewOn && viewRef.current) {
+      setLiveBody(textOf(viewRef.current.state.doc));
+    }
+  }, [previewOn, textOf]);
   const metricsAsked = Boolean(onMetrics);
   const liveWatch = useCallback(
     (view: EditorView) => {
-      // The metrics report runs only where the pane asked for one; the live
-      // text is always kept, because the preview is always one toggle away.
+      viewRef.current = view;
+      // The metrics report runs only where the pane asked for one; liveBody is
+      // only populated when inline preview is active or on unmount.
       const inner = metricsAsked ? watch(view) : undefined;
-      setLiveBody(textOf(view.state.doc));
-      return inner;
+      if (previewOnRef.current) setLiveBody(textOf(view.state.doc));
+      return () => {
+        setLiveBody(textOf(view.state.doc));
+        if (viewRef.current === view) viewRef.current = null;
+        inner?.();
+      };
     },
     [metricsAsked, watch, textOf],
   );
   // Paste, undo and remote edits never fire a DOM input event, so the live
   // text follows CodeMirror's own change report.
   const onDocChange = useCallback((view: EditorView) => {
+    if (!previewOnRef.current && !metricsRef.current) return;
     const text = textOf(view.state.doc);
-    setLiveBody(text);
-    reportMetrics({ text, cursor: cursorAt(view) });
+    if (previewOnRef.current) setLiveBody(text);
+    if (metricsRef.current) reportMetrics({ text, cursor: cursorAt(view) });
   }, [reportMetrics, textOf]);
-  const [previewMode] = useMdPreviewMode();
 
   const imagePaste = useMemo<ImagePasteConfig | undefined>(() => {
     const store = imageStore(tab.kind, tab.id);
@@ -405,13 +420,15 @@ function DocumentHostView({
   // nothing to a paper lookup, so it is not passed.
   const sheetPaperId = tab.kind === "paper" ? tab.id : null;
 
+  const currentLiveBody = viewRef.current ? textOf(viewRef.current.state.doc) : liveBody;
+
   if (renderer === "ink") {
     // Ink: `InkHost` starts on the body's text layer and loads the `<name>.ink/` strokes itself.
     return (
       <InkHost
         noteId={tab.id}
         title={title}
-        body={surfaceBody(body, liveBody)}
+        body={surfaceBody(body, currentLiveBody)}
         deps={getContainer().ink}
         onSave={saveOnly}
         paperId={sheetPaperId}
@@ -423,7 +440,7 @@ function DocumentHostView({
     // Read mode of an ink note: the same sheet as Ink with the pen down, so
     // everything drawn on it — strokes, figures, diagrams, images — is there
     // to read. It takes no `onSave`: there is nothing to edit.
-    return <NoteReadView ink noteId={tab.id} body={surfaceBody(body, liveBody)} paperId={sheetPaperId} />;
+    return <NoteReadView ink noteId={tab.id} body={surfaceBody(body, currentLiveBody)} paperId={sheetPaperId} />;
   }
 
   if (renderer === "overleaf") {

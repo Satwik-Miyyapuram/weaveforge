@@ -6,7 +6,7 @@
 //! are compared whole, after `\r\n` and `\r` are read as `\n`, so the merged
 //! text always uses `\n`.
 
-use super::text_diff::{MAX_DIFF_CELLS, lcs_table, split_lines};
+use super::text_diff::{MAX_DIFF_CELLS, common_affixes, lcs_table, split_lines};
 
 /// What merging two edits of one base gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,21 +20,34 @@ pub enum TextMerge {
 
 /// For each line of `base`, the line of `side` it was kept as, if any.
 fn kept_lines(base: &[String], side: &[String]) -> Vec<Option<usize>> {
-    let table = lcs_table(base, side);
+    let (prefix, suffix) = common_affixes(base, side);
     let mut kept = vec![None; base.len()];
-    let (mut i, mut j) = (0, 0);
-    while let (Some(a), Some(b)) = (base.get(i), side.get(j)) {
-        if a == b {
-            if let Some(slot) = kept.get_mut(i) {
-                *slot = Some(j);
+    for (i, slot) in kept.iter_mut().take(prefix).enumerate() {
+        *slot = Some(i);
+    }
+    let base_mid = &base[prefix..base.len() - suffix];
+    let side_mid = &side[prefix..side.len() - suffix];
+    if !base_mid.is_empty() && !side_mid.is_empty() {
+        let table = lcs_table(base_mid, side_mid);
+        let (mut i, mut j) = (0, 0);
+        while let (Some(a), Some(b)) = (base_mid.get(i), side_mid.get(j)) {
+            if a == b {
+                if let Some(slot) = kept.get_mut(prefix + i) {
+                    *slot = Some(prefix + j);
+                }
+                i += 1;
+                j += 1;
+            } else if table.at(i + 1, j) >= table.at(i, j + 1) {
+                i += 1;
+            } else {
+                j += 1;
             }
-            i += 1;
-            j += 1;
-        } else if table.at(i + 1, j) >= table.at(i, j + 1) {
-            i += 1;
-        } else {
-            j += 1;
         }
+    }
+    let base_tail = base.len() - suffix;
+    let side_tail = side.len() - suffix;
+    for k in 0..suffix {
+        kept[base_tail + k] = Some(side_tail + k);
     }
     kept
 }

@@ -153,6 +153,23 @@ pub fn unique_cite_key(paper: &CiteKeyPaper, used: &[String]) -> String {
     key
 }
 
+/// [`resolve_cite_key`], made unique against a [`std::collections::HashSet`] of `used` keys in
+/// expected O(1) time per probe.
+#[must_use]
+pub fn unique_cite_key_in_set(
+    paper: &CiteKeyPaper,
+    used: &std::collections::HashSet<String>,
+) -> String {
+    let base = resolve_cite_key(paper);
+    let mut key = base.clone();
+    let mut n = 2_usize;
+    while used.contains(&key) {
+        key = format!("{base}_{n}");
+        n += 1;
+    }
+    key
+}
+
 /// Formats a cite key for insertion. Empty or whitespace keys yield `""`, and so does an unknown
 /// `format` (the TS union cannot produce one).
 #[must_use]

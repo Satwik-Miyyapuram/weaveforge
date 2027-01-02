@@ -356,7 +356,7 @@ async fn read_form(multipart: &mut Multipart) -> Result<UploadForm, Response> {
         match name.as_str() {
             "file" => {
                 let bytes = field.bytes().await.map_err(|err| form_error(&err))?;
-                form.file = Some((part_type, bytes.to_vec()));
+                form.file = Some((part_type, Vec::from(bytes)));
             }
             "bucket" | "path" | "contentType" => {
                 let text = field.text().await.map_err(|err| form_error(&err))?;

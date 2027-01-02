@@ -3,6 +3,7 @@
 //! `apps/web/src/features/reader/application/reader-references.ts`. The analysis itself stays in
 //! `reader_analysis`; the `Map` shapes the overlay reads are rebuilt in TS from the lists returned.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -10,13 +11,13 @@ use serde::{Deserialize, Serialize};
 
 use super::link_citations::{LinkCitationPage, covered_text_spans};
 use super::selection::SelectionPageTextItem;
-use super::text_units::{as_f64, collapse_whitespace, utf16_slice};
+use super::text_units::{as_f64, collapse_whitespace, utf16_slice, utf16_slice_units};
 use crate::reader_analysis::citation_assembly::page_text;
 use crate::reader_analysis::document_analysis::DocumentAnalysis;
 use crate::reader_analysis::document_analysis::{analyze_pdf_document, outline_item_of};
 use crate::reader_analysis::figure_mentions::FigureTarget;
 use crate::reader_analysis::outline::{OutlineReaderItem, OutlineTextItem, body_font_size};
-use crate::reader_analysis::text::{AnalysisPdfItem, mention_rects};
+use crate::reader_analysis::text::{AnalysisPdfItem, MentionRectIndex};
 use crate::reader_analysis::types::{
     AnalysisCitationMention, AnalysisParsedReference, AnalysisPdfPage,
 };
@@ -130,10 +131,14 @@ fn js_number(value: f64) -> String {
     format!("{value}")
 }
 
-/// The mention as it is printed, collapsed to one line and clipped to 57 units plus an ellipsis
-/// when longer than 60, so a mention spanning a line break still reads as one phrase.
-fn mention_label(text: &str, start: f64, end: f64) -> String {
-    let raw = collapse_whitespace(&utf16_slice(text, start, end));
+/// Canonical key for finite JS numbers (`-0.0` folds to `+0.0`).
+fn num_key(v: f64) -> Option<u64> {
+    v.is_finite().then(|| (v + 0.0).to_bits())
+}
+
+/// The mention as it is printed, collapsed to one line and clipped to 57 units plus an ellipsis.
+fn mention_label(units: &[u16], start: f64, end: f64) -> String {
+    let raw = collapse_whitespace(&utf16_slice_units(units, start, end));
     if utf16_len(&raw) > 60 {
         format!("{}…", utf16_slice(&raw, 0.0, 57.0))
     } else {
@@ -173,14 +178,14 @@ static NUMBER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[0-9]+
 /// ends, so it stays one mention listing all its entries.
 fn split_numeric_cluster(
     citation: &AnalysisCitationMention,
-    text: &str,
-    items: &[AnalysisPdfItem],
+    units: &[u16],
+    rect_index: Option<&MentionRectIndex<'_>>,
 ) -> Vec<CitationPart> {
     let indexes = &citation.reference_indexes;
     if indexes.len() < 2 {
         return vec![CitationPart::whole(citation)];
     }
-    let span = utf16_slice(text, citation.start, citation.end);
+    let span = utf16_slice_units(units, citation.start, citation.end);
     let is_range = RANGE_RE
         .as_ref()
         .is_some_and(|pattern| pattern.is_match(&span));
@@ -212,52 +217,30 @@ fn split_numeric_cluster(
             start,
             end,
             reference_indexes: vec![index],
-            rects: mention_rects(items, start, end),
+            rects: rect_index.map_or_else(Vec::new, |idx| idx.rects(start, end)),
         });
     }
     parts
 }
 
-/// The page text of the last page with this number (TS `Map` keeps the last entry).
-fn text_of(texts: &[(f64, String)], page: f64) -> String {
-    texts
-        .iter()
-        .rev()
-        .find(|(number, _)| *number == page)
-        .map_or_else(String::new, |(_, text)| text.clone())
-}
-
-/// The items of the first page with this number (TS `pages.find`).
-fn items_of(pages: &[AnalysisPdfPage], page: f64) -> &[AnalysisPdfItem] {
-    pages
-        .iter()
-        .find(|candidate| candidate.page_number == page)
-        .map_or(&[][..], |found| found.items.as_slice())
-}
-
 /// The mention hit list for one page, created on first use (TS `hitsFor`).
-fn hits_for(by_page: &mut Vec<PageMentions>, page: f64) -> &mut Vec<MentionHit> {
-    let index = match by_page.iter().position(|entry| entry.page_number == page) {
-        Some(index) => index,
-        None => {
-            by_page.push(PageMentions {
-                page_number: page,
-                mentions: Vec::new(),
-            });
-            by_page.len() - 1
-        }
+fn hits_for<'a>(
+    by_page: &'a mut Vec<PageMentions>,
+    slots: &mut HashMap<u64, usize>,
+    page: f64,
+) -> &'a mut Vec<MentionHit> {
+    let mut push = || {
+        by_page.push(PageMentions {
+            page_number: page,
+            mentions: Vec::new(),
+        });
+        by_page.len() - 1
+    };
+    let index = match num_key(page) {
+        Some(key) => *slots.entry(key).or_insert_with(push),
+        None => push(),
     };
     &mut by_page[index].mentions
-}
-
-/// The printed label of a bibliography entry, if it has a non-empty one.
-fn label_of(references: &[AnalysisParsedReference], index: f64) -> Option<&str> {
-    references
-        .iter()
-        .rev()
-        .find(|reference| reference.index == index)
-        .and_then(|reference| reference.label.as_deref())
-        .filter(|label| !label.is_empty())
 }
 
 /// Converts an analysis item to the selection item shape `covered_text_spans` reads.
@@ -285,29 +268,57 @@ pub fn index_from_analysis(
     analysis: &DocumentAnalysis,
     pages: &[AnalysisPdfPage],
 ) -> ReaderReferenceIndex {
-    let texts: Vec<(f64, String)> = pages
-        .iter()
-        .map(|page| (page.page_number, page_text(&page.items)))
-        .collect();
+    // Pre-encode page texts once (last page wins, matching JS Map) and index items (first wins).
+    let mut units_by_page: HashMap<u64, Vec<u16>> = HashMap::with_capacity(pages.len());
+    let mut rects_by_page: HashMap<u64, MentionRectIndex<'_>> = HashMap::with_capacity(pages.len());
+    for page in pages {
+        if let Some(key) = num_key(page.page_number) {
+            let _ = units_by_page.insert(key, page_text(&page.items).encode_utf16().collect());
+            let _ = rects_by_page
+                .entry(key)
+                .or_insert_with(|| MentionRectIndex::new(&page.items));
+        }
+    }
+    // Last reference with a given index wins, matching `label_of`.
+    let mut labels_by_ref: HashMap<u64, Option<&str>> =
+        HashMap::with_capacity(analysis.references.len());
+    for reference in &analysis.references {
+        if let Some(key) = num_key(reference.index) {
+            let _ = labels_by_ref.insert(
+                key,
+                reference.label.as_deref().filter(|label| !label.is_empty()),
+            );
+        }
+    }
+    let units_of = |page: f64| -> &[u16] {
+        num_key(page)
+            .and_then(|key| units_by_page.get(&key))
+            .map_or(&[][..], Vec::as_slice)
+    };
     let mut by_page: Vec<PageMentions> = Vec::new();
+    let mut page_slots: HashMap<u64, usize> = HashMap::new();
 
     for citation in &analysis.citations {
-        let text = text_of(&texts, citation.page);
-        let items = items_of(pages, citation.page);
-        for part in split_numeric_cluster(citation, &text, items) {
+        let units = units_of(citation.page);
+        let rect_index = num_key(citation.page).and_then(|key| rects_by_page.get(&key));
+        for part in split_numeric_cluster(citation, units, rect_index) {
             // The list's own labels (`[12]`, `12.`) are how the bibliography prints them. An
             // author-year list has none, and there the printed mention is the only honest label.
             let labels: Vec<&str> = part
                 .reference_indexes
                 .iter()
-                .filter_map(|&index| label_of(&analysis.references, index))
+                .filter_map(|&index| {
+                    num_key(index)
+                        .and_then(|key| labels_by_ref.get(&key).copied())
+                        .flatten()
+                })
                 .collect();
             let label = if labels.is_empty() {
-                mention_label(&text, part.start, part.end)
+                mention_label(units, part.start, part.end)
             } else {
                 labels.join(", ")
             };
-            hits_for(&mut by_page, citation.page).push(MentionHit {
+            hits_for(&mut by_page, &mut page_slots, citation.page).push(MentionHit {
                 key: part.id,
                 kind: MentionKind::Citation,
                 start: part.start,
@@ -324,8 +335,8 @@ pub fn index_from_analysis(
     }
 
     for figure in &analysis.figures {
-        let text = text_of(&texts, figure.page);
-        let hits = hits_for(&mut by_page, figure.page);
+        let units = units_of(figure.page);
+        let hits = hits_for(&mut by_page, &mut page_slots, figure.page);
         // A citation and a figure mention can overlap in a caption. The citation wins, since it is
         // the one with a record to show.
         if hits
@@ -344,7 +355,7 @@ pub fn index_from_analysis(
             kind: MentionKind::Figure,
             start: figure.start,
             end: figure.end,
-            label: mention_label(&text, figure.start, figure.end),
+            label: mention_label(units, figure.start, figure.end),
             url: None,
             ref_indexes: Vec::new(),
             rects: None,
@@ -360,7 +371,7 @@ pub fn index_from_analysis(
             Some(links) if !links.is_empty() => links,
             _ => continue,
         };
-        let text = text_of(&texts, page.page_number);
+        let units = units_of(page.page_number);
         let covered = covered_text_spans(
             &LinkCitationPage {
                 number: page.page_number,
@@ -368,7 +379,7 @@ pub fn index_from_analysis(
             },
             links,
         );
-        let hits = hits_for(&mut by_page, page.page_number);
+        let hits = hits_for(&mut by_page, &mut page_slots, page.page_number);
         for span in covered.spans {
             if span.end <= span.start {
                 continue;
@@ -393,7 +404,7 @@ pub fn index_from_analysis(
                     confidence: None,
                 });
             } else if let Some(dest) = &span.link.dest {
-                let dest_label = mention_label(&text, span.start, span.end);
+                let dest_label = mention_label(units, span.start, span.end);
                 let label = if dest_label.is_empty() {
                     format!("Page {}", js_number(dest.page))
                 } else {

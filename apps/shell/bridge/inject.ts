@@ -14,7 +14,6 @@ import {
   VAULT_WATCH_OVERFLOW_EVENT,
 } from "./desktop";
 import type { commands } from "./bindings";
-import { listen } from "./tauri-core";
 
 /** The generated menu and window commands this file calls. */
 type MenuCommands = Pick<
@@ -112,7 +111,9 @@ export function desktopBridge(
       let stopped = false;
       let unlisten: (() => void) | undefined;
       void events
-        .listen(MENU_CHANGE_EVENT, () => cb())
+        .listen(MENU_CHANGE_EVENT, () => {
+          if (!stopped) cb();
+        })
         .then((stop) => {
           if (stopped) stop();
           else unlisten = stop;
@@ -121,8 +122,10 @@ export function desktopBridge(
           console.warn("The menu will not follow window changes:", error);
         });
       return () => {
+        if (stopped) return;
         stopped = true;
         unlisten?.();
+        unlisten = undefined;
       };
     },
     // Fire and forget, like the Electron ipc send: a failed colour set is logged.
@@ -197,20 +200,4 @@ export function hideSystemMenu(event: MenuEvent, selectedText: string): void {
   const target = event.target as { closest?: (selector: string) => unknown } | null;
   if (target?.closest?.("input, textarea, [contenteditable]:not([contenteditable='false'])")) return;
   event.preventDefault();
-}
-
-const shellInfo = (globalThis as { __WEAVEFORGE_SHELL__?: ShellInfo })
-  .__WEAVEFORGE_SHELL__;
-if (shellInfo) {
-  // Bubble phase, so the page's own menus see the event first.
-  globalThis.addEventListener("contextmenu", (event) =>
-    hideSystemMenu(event, globalThis.getSelection?.()?.toString() ?? ""),
-  );
-  // Loaded on demand so importing this file in tests never loads the generated bindings.
-  void import("./bindings").then(({ commands: generated }) =>
-    install(globalThis as { weaveforge?: DesktopBridge }, shellInfo, {
-      commands: generated,
-      listen,
-    }),
-  );
 }

@@ -42,7 +42,12 @@ function readJson(file) {
 function isLoopbackUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    return (
+      url.protocol === "http:" &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }
@@ -106,8 +111,10 @@ async function forward(request) {
   const id = request.id ?? null;
   const { url, token } = settings();
   if (!isLoopbackUrl(url)) {
-    log(`refusing ${url}: only http://127.0.0.1 is allowed`);
-    return isNotification ? null : failure(id, -32000, "WeaveForge MCP only talks to 127.0.0.1.");
+    log(`refusing ${url}: only http://127.0.0.1, http://localhost, or http://[::1] is allowed`);
+    return isNotification
+      ? null
+      : failure(id, -32000, "WeaveForge MCP only talks to loopback (127.0.0.1, localhost, or [::1]).");
   }
   if (!token) return isNotification ? null : offline(request, `Not connected. ${CONNECT_HINT}`);
 
@@ -164,11 +171,50 @@ async function handleBatch(batch) {
 }
 
 function write(message) {
-  if (message) process.stdout.write(`${JSON.stringify(message)}\n`);
+  if (!message) return;
+  try {
+    process.stdout.write(`${JSON.stringify(message)}\n`);
+  } catch (error) {
+    if (error?.code === "EPIPE" || error?.code === "ERR_STREAM_DESTROYED") {
+      process.exit(0);
+    }
+    log(`stdout write failed: ${error?.message ?? error}`);
+  }
 }
+
+process.stdout.on("error", (error) => {
+  if (error?.code === "EPIPE" || error?.code === "ERR_STREAM_DESTROYED") {
+    process.exit(0);
+  }
+  log(`stdout error: ${error?.message ?? error}`);
+});
+
+const MAX_PENDING_HIGH = 64;
+const MAX_PENDING_LOW = 16;
 
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let queue = Promise.resolve();
+let pending = 0;
+let closed = false;
+
+function enqueue(task) {
+  pending += 1;
+  if (pending > MAX_PENDING_HIGH) {
+    lines.pause();
+  }
+  queue = queue
+    .then(task)
+    .catch((error) => {
+      log(error?.stack ?? String(error));
+    })
+    .finally(() => {
+      pending -= 1;
+      if (!closed && pending <= MAX_PENDING_LOW) {
+        lines.resume();
+      }
+    });
+}
+
 lines.on("line", (line) => {
   if (!line.trim()) return;
   let request;
@@ -185,7 +231,7 @@ lines.on("line", (line) => {
     return;
   }
   if (Array.isArray(request)) {
-    queue = queue.then(() =>
+    enqueue(() =>
       handleBatch(request).then(write, (error) => {
         log(error?.stack ?? String(error));
         write(failure(null, -32603, "Bridge error."));
@@ -194,11 +240,12 @@ lines.on("line", (line) => {
     return;
   }
   // In order, one at a time: clients match answers by id, but logs read better.
-  queue = queue.then(() => forward(request).then(write, (error) => {
+  enqueue(() => forward(request).then(write, (error) => {
     log(error?.stack ?? String(error));
     if (!isNotificationRequest(request)) write(failure(errorId(request), -32603, "Bridge error."));
   }));
 });
 lines.on("close", () => {
-  void queue.then(() => process.exit(0));
+  closed = true;
+  void queue.finally(() => process.exit(0));
 });

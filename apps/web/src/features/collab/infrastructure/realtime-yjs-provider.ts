@@ -90,6 +90,7 @@ export class RealtimeYjsProvider {
   private pending: Uint8Array[] = [];
   private mergeTimer: ReturnType<typeof setTimeout> | null = null;
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private dirty = false;
   private lastPersistedId = 0;
   private destroyed = false;
   // Seeding waits for the peers: see `maybeSeed`.
@@ -317,6 +318,7 @@ export class RealtimeYjsProvider {
 
   private onLocalUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === this) return;
+    this.dirty = true;
     this.pending.push(update);
     if (this.mergeTimer) return;
     this.mergeTimer = setTimeout(() => void this.flushOutbound(), MERGE_MS);
@@ -529,6 +531,7 @@ export class RealtimeYjsProvider {
       authorId: this.opts.authorId,
     });
     this.lastPersistedId = saved.id;
+    this.dirty = false;
   }
 
   private async maybeCompact() {
@@ -569,9 +572,11 @@ export class RealtimeYjsProvider {
 
   async destroy() {
     this.destroyed = true;
+    const hadPendingPersist = this.dirty || this.persistTimer !== null;
     this.opts.doc.off("update", this.onLocalUpdate);
     if (this.mergeTimer) clearTimeout(this.mergeTimer);
     if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = null;
     if (this.windowTimer) clearTimeout(this.windowTimer);
     if (this.fallbackTimer) clearTimeout(this.fallbackTimer);
     if (this.joinTimer) clearTimeout(this.joinTimer);
@@ -598,12 +603,15 @@ export class RealtimeYjsProvider {
     this.channel?.unsubscribe().catch((err) => this.opts.onError?.("leave", formatError(err)));
 
     // Forced: `destroyed` is already true above, and this is the flush that
-    // carries the last few seconds of typing into the log.
-    try {
-      await this.persistTail(true);
-      await this.maybeCompact();
-    } catch (err) {
-      this.opts.onError?.("persist", formatError(err));
+    // carries the last few seconds of typing into the log. Skip if no local
+    // edits were made (e.g. read-only / unedited view).
+    if (hadPendingPersist) {
+      try {
+        await this.persistTail(true);
+        await this.maybeCompact();
+      } catch (err) {
+        this.opts.onError?.("persist", formatError(err));
+      }
     }
   }
 }

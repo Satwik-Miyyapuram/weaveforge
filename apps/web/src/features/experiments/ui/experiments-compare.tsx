@@ -27,10 +27,12 @@ export function CompareView({
   experiments,
   selected,
   onToggle,
+  onSetSelected,
 }: {
   experiments: Experiment[];
   selected: string[];
   onToggle: (id: string) => void;
+  onSetSelected: (ids: string[]) => void;
 }) {
   const metricKeys = useMemo(() => readyCore().metricKeysOf(experiments), [experiments]);
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -82,9 +84,7 @@ export function CompareView({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  const topIds = rows.slice(0, 3).map((r) => r.id);
-                  for (const id of selected) if (!topIds.includes(id)) onToggle(id);
-                  for (const id of topIds) if (!selected.includes(id)) onToggle(id);
+                  onSetSelected(rows.slice(0, 3).map((r) => r.id));
                 }}
               >
                 Tick top 3
@@ -94,7 +94,7 @@ export function CompareView({
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    for (const id of selected) onToggle(id);
+                    onSetSelected([]);
                   }}
                 >
                   Clear
@@ -142,8 +142,9 @@ function OverlayCharts({ experiments, selected, picked }: { experiments: Experim
     [experiments],
   );
   const ids = ordered.map((e) => e.id).join(",");
-  // A hidden kept screen stops polling; showing it again refreshes at once.
+  // A hidden kept screen or one with no active running experiments stops polling.
   const onScreen = useScreenActive();
+  const hasRunning = ordered.some((e) => e.status === "running" && !readyCore().isStaleRunningExperiment(e));
   // One run failing to load shows as no curve for that run, not an error.
   const { data } = usePolledLoad(
     ids,
@@ -155,26 +156,43 @@ function OverlayCharts({ experiments, selected, picked }: { experiments: Experim
             .catch(() => [e.id, [] as MetricPoint[]] as const),
         ),
       ).then((entries) => Object.fromEntries(entries) as Record<string, MetricPoint[]>),
-    onScreen ? 5000 : null,
+    onScreen && hasRunning ? 5000 : null,
   );
 
   /** One stable series list per metric, so a chart only redraws when its data changes. */
   const seriesByMetric = useMemo(() => {
     const hist = data ?? {};
-    const names = new Set<string>();
-    Object.values(hist).forEach((pts) => pts.forEach((p) => names.add(p.metric)));
-    return [...names].sort().map((m) => [
-      m,
-      ordered
-        .map((e) => ({
-          id: e.id,
-          label: e.name,
-          color: runColor(selected, e.id) ?? "#0072b2",
-          zOrder: readyCore().experimentActivityAt(e),
-          points: (hist[e.id] ?? []).filter((p) => p.metric === m),
-        }))
-        .filter((s) => s.points.length > 0),
-    ] as const);
+    const byMetric = new Map<string, Map<string, MetricPoint[]>>();
+    for (const [id, pts] of Object.entries(hist)) {
+      for (const p of pts) {
+        let byRun = byMetric.get(p.metric);
+        if (!byRun) {
+          byRun = new Map<string, MetricPoint[]>();
+          byMetric.set(p.metric, byRun);
+        }
+        let list = byRun.get(id);
+        if (!list) {
+          list = [];
+          byRun.set(id, list);
+        }
+        list.push(p);
+      }
+    }
+    return [...byMetric.keys()].sort().map((m) => {
+      const byRun = byMetric.get(m)!;
+      return [
+        m,
+        ordered
+          .map((e) => ({
+            id: e.id,
+            label: e.name,
+            color: runColor(selected, e.id) ?? "#0072b2",
+            zOrder: readyCore().experimentActivityAt(e),
+            points: byRun.get(e.id) ?? [],
+          }))
+          .filter((s) => s.points.length > 0),
+      ] as const;
+    });
   }, [data, ordered, selected]);
 
   if (seriesByMetric.length === 0)

@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/search
   - crates/wf-core/src/search
-checked: 2026-12-25
+checked: 2027-01-02
 ---
 # Search
 
@@ -26,6 +26,12 @@ miss a typo inside a three-character acronym, such as `vea` for `β-VAE`.
 
 Type the acronym, such as `gan` for *Generative Adversarial Networks*. Search
 derives acronyms from each title when it builds the index.
+
+### Jump straight to a PDF passage from Ctrl+K
+
+1. Press `Ctrl+K` (or `⌘K`) from anywhere in the app and type a phrase or multi-word query (at least two characters).
+2. Under **PDF passages**, WeaveForge searches the extracted page text of papers in your active project and shows matching snippets with their page number (`p. N`).
+3. Click a passage (or press Enter) to open that paper directly in the PDF Reader on the matching page.
 
 ### Narrow a search with filters
 

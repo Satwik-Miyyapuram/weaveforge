@@ -7,15 +7,27 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use wf_core::dashboard::layout::{self, DashboardLayout, RglPosition};
 use wf_core::dashboard::packing::{CardLimit, LayoutItem};
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
 /// A thrown `Error` with the message; a bare string would reach JS without a name or stack.
 fn js_error(error: impl std::fmt::Display) -> JsError {
     JsError::new(&error.to_string())
 }
 
+fn js_val_error(value: JsValue) -> JsError {
+    JsError::new(
+        &value
+            .as_string()
+            .unwrap_or_else(|| "invalid input".to_owned()),
+    )
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsError> {
+    from_js_json_only(value).map_err(js_val_error)
+}
+
 fn js(value: &impl serde::Serialize) -> Result<JsValue, JsError> {
-    to_js(value).map_err(js_error)
+    to_js_json(value).map_err(js_val_error)
 }
 
 /// [`parse_dashboard_layout`](layout::parse_dashboard_layout); `null` when `lg` or `sm`
@@ -27,13 +39,13 @@ fn js(value: &impl serde::Serialize) -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = parseDashboardLayout, unchecked_return_type = "{ lg: { id: string; type: string; x: number; y: number; w: number; h: number; config?: Record<string, unknown> }[]; sm: { id: string; type: string; x: number; y: number; w: number; h: number; config?: Record<string, unknown> }[] } | null")]
 pub fn parse_dashboard_layout_js(
     #[wasm_bindgen(unchecked_param_type = "unknown")] raw: JsValue,
-) -> Result<JsValue, serde_wasm_bindgen::Error> {
+) -> Result<JsValue, JsValue> {
     let raw = if raw.is_undefined() {
         serde_json::Value::Null
     } else {
         serde_wasm_bindgen::from_value(raw)?
     };
-    to_js(&layout::parse_dashboard_layout(&raw))
+    to_js_json(&layout::parse_dashboard_layout(&raw))
 }
 
 /// [`default_layout`](layout::default_layout): the supervisor or the student default.
@@ -58,10 +70,9 @@ pub fn dashboard_merge_supervisor_cards_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] ids: JsValue,
 ) -> Result<JsValue, JsError> {
-    let layout_value: DashboardLayout =
-        serde_wasm_bindgen::from_value(layout_value).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
-    let ids: Vec<String> = serde_wasm_bindgen::from_value(ids).map_err(js_error)?;
+    let layout_value: DashboardLayout = read(layout_value)?;
+    let limits: Vec<CardLimit> = read(limits)?;
+    let ids: Vec<String> = read(ids)?;
     js(&layout::merge_supervisor_cards(&layout_value, &limits, &ids).map_err(js_error)?)
 }
 
@@ -77,9 +88,8 @@ pub fn dashboard_append_card_pair_js(
     id: &str,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<JsValue, JsError> {
-    let layout_value: DashboardLayout =
-        serde_wasm_bindgen::from_value(layout_value).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let layout_value: DashboardLayout = read(layout_value)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     js(&layout::append_card_pair(&layout_value, card_type, id, &limits).map_err(js_error)?)
 }
 
@@ -93,9 +103,8 @@ pub fn dashboard_sync_layouts_js(
     #[wasm_bindgen(unchecked_param_type = "B.DashboardLayout")] layout_value: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<JsValue, JsError> {
-    let layout_value: DashboardLayout =
-        serde_wasm_bindgen::from_value(layout_value).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let layout_value: DashboardLayout = read(layout_value)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     js(&layout::sync_dashboard_layouts(&layout_value, &limits).map_err(js_error)?)
 }
 
@@ -109,9 +118,8 @@ pub fn dashboard_finalize_layout_js(
     #[wasm_bindgen(unchecked_param_type = "B.DashboardLayout")] layout_value: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<JsValue, JsError> {
-    let layout_value: DashboardLayout =
-        serde_wasm_bindgen::from_value(layout_value).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let layout_value: DashboardLayout = read(layout_value)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     js(&layout::finalize_dashboard_layout(&layout_value, &limits).map_err(js_error)?)
 }
 
@@ -127,9 +135,9 @@ pub fn dashboard_merge_rgl_positions_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
     cols: f64,
 ) -> Result<JsValue, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
-    let rgl: Vec<RglPosition> = serde_wasm_bindgen::from_value(rgl).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
+    let rgl: Vec<RglPosition> = read(rgl)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     js(&layout::merge_rgl_positions(&items, &rgl, &limits, cols).map_err(js_error)?)
 }
 
@@ -143,8 +151,8 @@ pub fn dashboard_lg_needs_repair_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.LayoutItem[]")] items: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<bool, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     layout::lg_layout_needs_repair(&items, &limits).map_err(js_error)
 }
 
@@ -157,7 +165,7 @@ pub fn dashboard_lg_needs_repair_js(
 pub fn dashboard_layout_signature_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.LayoutItem[]")] items: JsValue,
 ) -> Result<String, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
     Ok(layout::layout_signature(&items))
 }
 
@@ -178,7 +186,7 @@ pub fn dashboard_sm_needs_repack_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.LayoutItem[]")] items: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<bool, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     layout::sm_layout_needs_repack(&items, &limits).map_err(js_error)
 }

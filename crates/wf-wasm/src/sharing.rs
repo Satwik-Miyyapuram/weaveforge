@@ -7,9 +7,9 @@ use wf_core::sharing::{
     self, NewCommentInput, NewShareInput, ShareGrant, ShareScope, ShareableType,
 };
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+type JsResult<T> = Result<T, JsValue>;
 
 /// [`is_blanket_share`](sharing::is_blanket_share); `null` or `undefined` means every resource.
 #[wasm_bindgen(js_name = isBlanketShare)]
@@ -46,7 +46,7 @@ pub fn files_mode_can_share_js(
     #[wasm_bindgen(unchecked_optional_param_type = "string | null | undefined")]
     resource_id: Option<String>,
 ) -> JsResult<bool> {
-    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    let resource_type = from_js_json_only(resource_type)?;
     Ok(sharing::files_mode_can_share(
         resource_type,
         resource_id.as_deref(),
@@ -66,7 +66,7 @@ pub fn files_mode_can_share_js(
 pub fn files_mode_shares_snapshot_js(
     #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] resource_type: JsValue,
 ) -> JsResult<bool> {
-    let resource_type = serde_wasm_bindgen::from_value(resource_type)?;
+    let resource_type = from_js_json_only(resource_type)?;
     Ok(sharing::files_mode_shares_snapshot(resource_type))
 }
 
@@ -85,7 +85,7 @@ pub fn share_supports_edit_access_js(
     #[wasm_bindgen(unchecked_optional_param_type = "string | null | undefined")]
     resource_id: Option<String>,
 ) -> JsResult<bool> {
-    let resource_type: ShareableType = serde_wasm_bindgen::from_value(resource_type)?;
+    let resource_type: ShareableType = from_js_json_only(resource_type)?;
     Ok(sharing::share_supports_edit_access(
         resource_type,
         resource_id.as_deref(),
@@ -107,8 +107,8 @@ pub fn share_covers_resource_js(
     resource_id: &str,
     owner_id: &str,
 ) -> JsResult<bool> {
-    let share: ShareScope = serde_wasm_bindgen::from_value(share)?;
-    let resource_type: ShareableType = serde_wasm_bindgen::from_value(resource_type)?;
+    let share: ShareScope = from_js_json_only(share)?;
+    let resource_type: ShareableType = from_js_json_only(resource_type)?;
     Ok(sharing::share_covers_resource(
         &share,
         resource_type,
@@ -132,8 +132,8 @@ pub fn share_allows_comment_js(
     resource_id: &str,
     owner_id: &str,
 ) -> JsResult<bool> {
-    let share: ShareGrant = serde_wasm_bindgen::from_value(share)?;
-    let resource_type: ShareableType = serde_wasm_bindgen::from_value(resource_type)?;
+    let share: ShareGrant = from_js_json_only(share)?;
+    let resource_type: ShareableType = from_js_json_only(resource_type)?;
     Ok(sharing::share_allows_comment(
         &share,
         resource_type,
@@ -157,8 +157,8 @@ pub fn share_allows_edit_js(
     resource_id: &str,
     owner_id: &str,
 ) -> JsResult<bool> {
-    let share: ShareGrant = serde_wasm_bindgen::from_value(share)?;
-    let resource_type: ShareableType = serde_wasm_bindgen::from_value(resource_type)?;
+    let share: ShareGrant = from_js_json_only(share)?;
+    let resource_type: ShareableType = from_js_json_only(resource_type)?;
     Ok(sharing::share_allows_edit(
         &share,
         resource_type,
@@ -204,8 +204,7 @@ pub fn normalize_share_input_js(
         let kind =
             js_sys::Reflect::get(&input, &JsValue::from_str("resourceType")).map_err(named)?;
         if let Some(kind) = kind.as_string() {
-            let known: Result<ShareableType, _> =
-                serde_wasm_bindgen::from_value(JsValue::from_str(&kind));
+            let known: Result<ShareableType, _> = from_js_json_only(JsValue::from_str(&kind));
             if known.is_err() {
                 return Err(named(JsValue::from_str(&format!(
                     "Unknown resource type \"{kind}\"."
@@ -213,11 +212,10 @@ pub fn normalize_share_input_js(
             }
         }
     }
-    let input: NewShareInput =
-        serde_wasm_bindgen::from_value(input).map_err(|error| named(error.into()))?;
+    let input: NewShareInput = from_js_json_only(input).map_err(named)?;
     let normalized = sharing::normalize_share_input(&input)
         .map_err(|message| named(JsValue::from_str(&message)))?;
-    to_js(&normalized).map_err(|error| named(error.into()))
+    to_js_json(&normalized).map_err(named)
 }
 
 /// [`normalize_comment_input`](sharing::normalize_comment_input).
@@ -231,11 +229,10 @@ pub fn normalize_comment_input_js(
     #[wasm_bindgen(unchecked_param_type = "B.NewCommentInput")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
     let named = |thrown: JsValue| named_error(thrown, "CommentValidationError");
-    let input: NewCommentInput =
-        serde_wasm_bindgen::from_value(input).map_err(|error| named(error.into()))?;
+    let input: NewCommentInput = from_js_json_only(input).map_err(named)?;
     let normalized = sharing::normalize_comment_input(&input)
         .map_err(|message| named(JsValue::from_str(&message)))?;
-    to_js(&normalized).map_err(|error| named(error.into()))
+    to_js_json(&normalized).map_err(named)
 }
 
 /// [`encode_share_link_token`](sharing::encode_share_link_token): unpadded base64url.
@@ -266,7 +263,7 @@ pub fn decode_share_link_token_js(encoded: &str) -> Result<Vec<u8>, JsValue> {
 pub fn member_name_map_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.MemberNameSource[]")] members: JsValue,
 ) -> JsResult<JsValue> {
-    let members: Vec<wf_core::member::MemberNameSource> = serde_wasm_bindgen::from_value(members)?;
+    let members: Vec<wf_core::member::MemberNameSource> = from_js_json_only(members)?;
     let names = js_sys::Map::new();
     for member in wf_core::member::member_name_map(&members) {
         let _ = names.set(
@@ -287,7 +284,7 @@ pub fn shared_resource_href_js(
     #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] kind: JsValue,
     resource_id: &str,
 ) -> JsResult<String> {
-    let kind: ShareableType = serde_wasm_bindgen::from_value(kind)?;
+    let kind: ShareableType = from_js_json_only(kind)?;
     Ok(sharing::shared_resource_href(kind, resource_id))
 }
 
@@ -300,7 +297,7 @@ pub fn shared_resource_href_js(
 pub fn shared_item_href_js(
     #[wasm_bindgen(unchecked_param_type = "B.SharedItem")] item: JsValue,
 ) -> JsResult<String> {
-    let item: sharing::SharedItem = serde_wasm_bindgen::from_value(item)?;
+    let item: sharing::SharedItem = from_js_json_only(item)?;
     Ok(sharing::shared_item_href(&item))
 }
 
@@ -313,7 +310,7 @@ pub fn shared_item_href_js(
 pub fn shared_item_type_label_js(
     #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] kind: JsValue,
 ) -> JsResult<String> {
-    let kind: ShareableType = serde_wasm_bindgen::from_value(kind)?;
+    let kind: ShareableType = from_js_json_only(kind)?;
     Ok(sharing::shared_item_type_label(kind))
 }
 
@@ -329,8 +326,8 @@ pub fn shared_item_type_label_js(
 pub fn shared_paper_annotation_summary_js(
     #[wasm_bindgen(unchecked_param_type = "Record<string, unknown> | undefined")] metadata: JsValue,
 ) -> JsResult<JsValue> {
-    let metadata: Option<serde_json::Value> = serde_wasm_bindgen::from_value(metadata)?;
-    to_js(&sharing::shared_paper_annotation_summary(metadata.as_ref()))
+    let metadata: Option<serde_json::Value> = from_js_json_only(metadata)?;
+    to_js_json(&sharing::shared_paper_annotation_summary(metadata.as_ref()))
 }
 
 /// [`default_share_link_expires_at`](sharing::default_share_link_expires_at): the default expiry
@@ -355,9 +352,9 @@ pub fn share_targets_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.Share[]")] shares: JsValue,
     #[wasm_bindgen(unchecked_param_type = "B.ShareableType")] kind: JsValue,
 ) -> JsResult<JsValue> {
-    let shares: Vec<sharing::Share> = serde_wasm_bindgen::from_value(shares)?;
-    let kind: ShareableType = serde_wasm_bindgen::from_value(kind)?;
-    to_js(&sharing::share_targets(&shares, kind))
+    let shares: Vec<sharing::Share> = from_js_json_only(shares)?;
+    let kind: ShareableType = from_js_json_only(kind)?;
+    to_js_json(&sharing::share_targets(&shares, kind))
 }
 
 /// [`SHAREABLE_TYPES`](sharing::SHAREABLE_TYPES): every type a share can cover.
@@ -367,7 +364,7 @@ pub fn share_targets_js(
 /// Fails if the list cannot be converted to a JS value.
 #[wasm_bindgen(js_name = shareableTypes, unchecked_return_type = "readonly B.ShareableType[]")]
 pub fn shareable_types_js() -> JsResult<JsValue> {
-    to_js(&sharing::SHAREABLE_TYPES)
+    to_js_json(&sharing::SHAREABLE_TYPES)
 }
 
 /// [`SHARE_LINK_DEFAULT_TTL_DAYS`](sharing::SHARE_LINK_DEFAULT_TTL_DAYS) as a JS number.
@@ -389,7 +386,7 @@ pub fn share_link_default_ttl_days_js() -> f64 {
 /// Fails only if the blocks cannot be converted to a JS value.
 #[wasm_bindgen(js_name = mergeBlocks, unchecked_return_type = "B.MergeBlock[]")]
 pub fn merge_blocks_js(base: &str, mine: &str, theirs: &str) -> JsResult<JsValue> {
-    to_js(&wf_core::sync::text_merge::merge_blocks(base, mine, theirs))
+    to_js_json(&wf_core::sync::text_merge::merge_blocks(base, mine, theirs))
 }
 
 /// [`resolve_blocks`](wf_core::sync::text_merge::resolve_blocks): the merged text for one pick
@@ -408,7 +405,7 @@ pub fn resolve_blocks_js(
     #[wasm_bindgen(unchecked_param_type = "B.MergePick[]")] picks: JsValue,
 ) -> JsResult<JsValue> {
     use wf_core::sync::text_merge::{MergeBlock, MergePick, resolve_blocks};
-    let blocks: Vec<MergeBlock> = serde_wasm_bindgen::from_value(blocks)?;
-    let picks: Vec<MergePick> = serde_wasm_bindgen::from_value(picks)?;
+    let blocks: Vec<MergeBlock> = from_js_json_only(blocks)?;
+    let picks: Vec<MergePick> = from_js_json_only(picks)?;
     Ok(resolve_blocks(&blocks, &picks).map_or(JsValue::NULL, |text| JsValue::from_str(&text)))
 }

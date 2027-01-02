@@ -5,7 +5,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::papers::bib_import::{self, BibImportPaper};
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
 type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 
@@ -20,9 +20,9 @@ type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 )]
 pub fn bib_paper_input_js(
     #[wasm_bindgen(unchecked_param_type = "B.BibImportPaper")] entry: JsValue,
-) -> JsResult<JsValue> {
-    let entry: BibImportPaper = serde_wasm_bindgen::from_value(entry)?;
-    to_js(&bib_import::bib_paper_input(&entry))
+) -> Result<JsValue, JsValue> {
+    let entry: BibImportPaper = from_js_json_only(entry)?;
+    to_js_json(&bib_import::bib_paper_input(&entry))
 }
 
 /// [`cite_key_of`](bib_import::cite_key_of) (TS `citeKeyOf`): the citation key of a paper's
@@ -54,8 +54,8 @@ pub fn plan_bib_import_js(
     text: &str,
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] existing_dois: Vec<String>,
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] existing_keys: Vec<String>,
-) -> JsResult<JsValue> {
-    to_js(&bib_import::plan_bib_import(
+) -> Result<JsValue, JsValue> {
+    to_js_json(&bib_import::plan_bib_import(
         file_name,
         text,
         &existing_dois,

@@ -17,9 +17,25 @@ import {
   appendActivityLog,
   type ActivityLogEntry,
 } from "../application/parts";
-import { ActivityCenter, ReaderPaperNoteSplit, ReaderSplitPanel } from "./reader-loop-panels";
 import { Button } from "@/components/button";
+import dynamic from "next/dynamic";
 import { DocumentToolbar } from "@/components/document-toolbar";
+const ActivityCenter = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ActivityCenter),
+  { ssr: false },
+);
+const ReaderPaperNoteSplit = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ReaderPaperNoteSplit),
+  { ssr: false },
+);
+const ReaderSplitPanel = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ReaderSplitPanel),
+  { ssr: false },
+);
+const FigureSnipOverlay = dynamic(
+  () => import("./figure-snip-overlay").then((m) => m.FigureSnipOverlay),
+  { ssr: false },
+);
 
 /** Reader route: renders a PDF via the source ladder and jumps to an optional locus. */
 export function ReaderScreen() {
@@ -48,6 +64,7 @@ export function ReaderScreen() {
   const [activity, setActivity] = useState<ActivityLogEntry[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const [paperNoteOpen, setPaperNoteOpen] = useState(false);
+  const [snipMode, setSnipMode] = useState(false);
   const [splitTitle, setSplitTitle] = useState("Untitled");
   const [splitBody, setSplitBody] = useState("");
   const [splitHref, setSplitHref] = useState("/report");
@@ -161,6 +178,15 @@ export function ReaderScreen() {
         )}
         <h1 className="reader-screen-title">{title ?? "Reader"}</h1>
         <div className="reader-screen-actions">
+          <Button
+            variant={snipMode ? "primary" : "ghost"}
+            size="sm"
+            aria-pressed={snipMode}
+            title="Drag a box over any figure, table, or equation to clip PNG + page backlink"
+            onClick={() => setSnipMode((v) => !v)}
+          >
+            Snip figure
+          </Button>
           {paperId && (
             <Button
               variant={paperNoteOpen ? "primary" : "ghost"}
@@ -229,6 +255,14 @@ export function ReaderScreen() {
         />
         </PaneErrorBoundary>
         </DocumentToolbar>
+      )}
+      {snipMode && (
+        <FigureSnipOverlay
+          active={snipMode}
+          paperId={paperId}
+          title={title}
+          onClose={() => setSnipMode(false)}
+        />
       )}
     </section>
   );

@@ -56,6 +56,13 @@ pub fn stroke_near_segment(
     to: (f64, f64),
     radius: f64,
 ) -> bool {
+    if !(radius > 0.0) || !radius.is_finite() {
+        return false;
+    }
+    let len = xs.len().min(ys.len());
+    if len == 0 {
+        return false;
+    }
     let (fx, fy) = from;
     let (tx, ty) = to;
     let steps = js_math::max(1.0, (js_math::hypot(tx - fx, ty - fy) / radius).ceil());
@@ -68,7 +75,7 @@ pub fn stroke_near_segment(
         let t = step as f64 / steps as f64;
         let px = fx + (tx - fx) * t;
         let py = fy + (ty - fy) * t;
-        if xs.len() == 1 {
+        if len == 1 {
             let dx = f64::from(xs[0]) - px;
             let dy = f64::from(ys[0]) - py;
             if dx * dx + dy * dy <= r2 {
@@ -76,7 +83,7 @@ pub fn stroke_near_segment(
             }
             continue;
         }
-        for i in 0..xs.len().saturating_sub(1) {
+        for i in 0..len.saturating_sub(1) {
             let d = distance_to_segment_squared(
                 px,
                 py,
@@ -216,5 +223,27 @@ mod tests {
             distance_to_segment_squared(3.0, 4.0, 0.0, 0.0, 0.0, 0.0),
             25.0
         );
+    }
+
+    #[test]
+    fn stroke_near_segment_handles_negative_radius_and_mismatched_slices() {
+        let xs = [0.0_f32, 10.0, 20.0];
+        let ys = [0.0_f32];
+        assert!(!stroke_near_segment(
+            &xs,
+            &[0.0, 0.0, 0.0],
+            (0.0, 0.0),
+            (10.0, 0.0),
+            -5.0
+        ));
+        assert!(!stroke_near_segment(
+            &xs,
+            &[0.0, 0.0, 0.0],
+            (0.0, 0.0),
+            (10.0, 0.0),
+            f64::NAN
+        ));
+        assert!(stroke_near_segment(&xs, &ys, (0.0, 0.0), (1.0, 0.0), 2.0));
+        assert!(!stroke_near_segment(&xs, &[], (0.0, 0.0), (1.0, 0.0), 2.0));
     }
 }

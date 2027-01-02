@@ -35,6 +35,8 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a refused upload may keep arriving before the connection is dropped unanswered.
 const MAX_REFUSAL_DRAIN: Duration = Duration::from_secs(30);
+/// How long writing and shutting down a response may take before dropping a stalled socket.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long `serve` waits after a failed accept, so it cannot spin.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 /// Most connections handled at once; past this a new one is closed unanswered, so a
@@ -291,11 +293,13 @@ async fn write_response(stream: &mut TcpStream, answer: &LocalApiResponse) {
         answer.content_type,
         answer.body.len(),
     );
-    let _ = stream.write_all(head.as_bytes()).await;
-    if !answer.body.is_empty() {
-        let _ = stream.write_all(answer.body.as_bytes()).await;
-    }
-    let _ = stream.shutdown().await;
+    let _ = timeout(WRITE_TIMEOUT, async {
+        if stream.write_all(head.as_bytes()).await.is_ok() && !answer.body.is_empty() {
+            let _ = stream.write_all(answer.body.as_bytes()).await;
+        }
+        let _ = stream.shutdown().await;
+    })
+    .await;
 }
 
 /// The reason phrase for the statuses this API uses.

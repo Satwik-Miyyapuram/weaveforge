@@ -10,15 +10,27 @@ use wasm_bindgen::{JsCast, JsValue};
 use wf_core::dashboard::fit;
 use wf_core::dashboard::packing::{self, CardLimit, LayoutItem};
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
 /// A thrown `Error` with the message; a bare string would reach JS without a name or stack.
 fn js_error(error: impl std::fmt::Display) -> JsError {
     JsError::new(&error.to_string())
 }
 
+fn js_val_error(value: JsValue) -> JsError {
+    JsError::new(
+        &value
+            .as_string()
+            .unwrap_or_else(|| "invalid input".to_owned()),
+    )
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsError> {
+    from_js_json_only(value).map_err(js_val_error)
+}
+
 fn js(value: &impl serde::Serialize) -> Result<JsValue, JsError> {
-    to_js(value).map_err(js_error)
+    to_js_json(value).map_err(js_val_error)
 }
 
 /// [`floors`](packing::floors) for one card type on a grid `cols` wide.
@@ -34,7 +46,7 @@ pub fn dashboard_layout_floors_js(
     #[wasm_bindgen(unchecked_param_type = "B.CardLimit")] limit: JsValue,
     cols: f64,
 ) -> Result<JsValue, JsError> {
-    let limit: CardLimit = serde_wasm_bindgen::from_value(limit).map_err(js_error)?;
+    let limit: CardLimit = read(limit)?;
     js(&packing::floors(&limit, cols))
 }
 
@@ -49,8 +61,8 @@ pub fn dashboard_normalize_item_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
     cols: f64,
 ) -> Result<JsValue, JsError> {
-    let item: LayoutItem = serde_wasm_bindgen::from_value(item).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let item: LayoutItem = read(item)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     let out = packing::normalize_item(&item, &limits, cols).map_err(js_error)?;
     js(&out)
 }
@@ -65,7 +77,7 @@ pub fn dashboard_compact_vertical_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.LayoutItem[]")] items: JsValue,
     cols: f64,
 ) -> Result<JsValue, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
     js(&packing::compact_vertical(&items, cols))
 }
 
@@ -79,8 +91,8 @@ pub fn dashboard_pack_sm_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.LayoutItem[]")] items: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
 ) -> Result<JsValue, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     let out = packing::pack_sm(&items, &limits).map_err(js_error)?;
     js(&out)
 }
@@ -96,8 +108,8 @@ pub fn dashboard_close_gaps_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.CardLimit[]")] limits: JsValue,
     cols: f64,
 ) -> Result<JsValue, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
-    let limits: Vec<CardLimit> = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
+    let limits: Vec<CardLimit> = read(limits)?;
     let out = packing::close_gaps(&items, &limits, cols).map_err(js_error)?;
     js(&out)
 }
@@ -121,11 +133,10 @@ pub fn fit_layout_to_content_js(
     #[wasm_bindgen(unchecked_param_type = "ReadonlyMap<string, number>")] measured: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Readonly<Record<string, number>>")] max_heights: JsValue,
 ) -> Result<JsValue, JsError> {
-    let items: Vec<LayoutItem> = serde_wasm_bindgen::from_value(items).map_err(js_error)?;
+    let items: Vec<LayoutItem> = read(items)?;
     let measured: HashMap<String, f64> =
         serde_wasm_bindgen::from_value(measured).map_err(js_error)?;
-    let max_heights: HashMap<String, f64> =
-        serde_wasm_bindgen::from_value(max_heights).map_err(js_error)?;
+    let max_heights: HashMap<String, f64> = read(max_heights)?;
     js(&fit::fit_layout_to_content(&items, &measured, &max_heights))
 }
 
@@ -157,7 +168,7 @@ pub fn stored_heights_js(rgl: &Array, stored: JsValue) -> Result<Array, JsError>
         ids.push(id.as_string().unwrap_or_default());
         heights.push(h.as_f64().unwrap_or(f64::NAN));
     }
-    let stored: Vec<LayoutItem> = serde_wasm_bindgen::from_value(stored).map_err(js_error)?;
+    let stored: Vec<LayoutItem> = read(stored)?;
     let out = Array::new();
     for (row, h) in rgl.iter().zip(fit::stored_heights(&ids, &heights, &stored)) {
         let copy = Object::assign(&Object::new(), row.unchecked_ref());

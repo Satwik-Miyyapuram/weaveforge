@@ -2,19 +2,22 @@
 
 import { readyCore } from "@/lib/rust-core";
 import { paperHref } from "@/features/papers";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
 import type { Paper, PaperFieldDef, PaperFieldValueData, ReadingListTreeNode } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
-import { AI_PROPOSALS_CHANGED_EVENT, latestGate } from "@/lib/parts";
+import { AI_PROPOSALS_CHANGED_EVENT, downloadTextFile, latestGate } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
 import { useTransientFlag } from "@/lib/hooks/use-copy-feedback";
 import { Select } from "@/components/select";
 import { MultiSelect } from "@/components/multi-select";
-import { buildProposeFillPrompt, emptyCellPaperIds, extractionCsv, extractionMarkdown, flattenPaperRows, relationTitles, type ExtractionColumnId, type ExtractionRow, type PendingFieldFill } from "../application/parts";
+import { buildProposeFillPrompt, emptyCellPaperIds, flattenPaperRows, relationTitles, type ExtractionRow, type PendingFieldFill } from "../application/parts";
+import { extractionLatex, matrixCsv, matrixMarkdown, type MatrixColumnId } from "../application/extraction-latex";
+import { normalizeBibtexKeys, papersToRis } from "../application/list-ris-bib";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/button";
+import { CardMenu } from "@/components/card-menu";
 import { Table } from "@/components/table";
 
 function isFillableField(def: PaperFieldDef): boolean {
@@ -33,7 +36,7 @@ export function ExtractionTable({
 }) {
   const [defs, setDefs] = useState<PaperFieldDef[]>([]);
   const [rows, setRows] = useState<ExtractionRow[]>([]);
-  const [columns, setColumns] = useState<ExtractionColumnId[]>(["title", "year", "status"]);
+  const [columns, setColumns] = useState<MatrixColumnId[]>(["title", "authors", "year", "venue", "status"]);
   const [pending, setPending] = useState<PendingFieldFill[]>([]);
   // Cells being saved, keyed by pendingKey(paperId, fieldId): only that cell waits (P2-176).
   const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
@@ -61,7 +64,13 @@ export function ExtractionTable({
     setColumns((prev) => {
       const fieldCols = nextDefs.map((d) => `field:${d.id}` as const);
       const kept = prev.filter(
-        (c) => c === "title" || c === "year" || c === "status" || fieldCols.includes(c as `field:${string}`),
+        (c) =>
+          c === "title" ||
+          c === "authors" ||
+          c === "venue" ||
+          c === "year" ||
+          c === "status" ||
+          fieldCols.includes(c as `field:${string}`),
       );
       const missing = fieldCols.filter((c) => !kept.includes(c));
       return [...kept, ...missing];
@@ -96,6 +105,8 @@ export function ExtractionTable({
   const availableColumns = useMemo(() => {
     return [
       { value: "title", label: "Title" },
+      { value: "authors", label: "Authors" },
+      { value: "venue", label: "Venue" },
       { value: "year", label: "Year" },
       { value: "status", label: "Status" },
       ...defs.map((d) => ({ value: `field:${d.id}`, label: d.name })),
@@ -118,35 +129,55 @@ export function ExtractionTable({
     return pending.filter((p) => paperIds.has(p.paperId)).length;
   }, [pending, rows]);
 
-  async function saveCell(paperId: string, fieldId: string, value: PaperFieldValueData | null) {
-    const key = readyCore().pendingKey(paperId, fieldId);
-    setSaving((prev) => new Set(prev).add(key));
-    setError(null);
-    try {
-      await getContainer().paperFields.setPaperFieldValue(paperId, fieldId, value);
-      await reload();
-    } catch (err) {
-      setError(formatError(err));
-    } finally {
-      setSaving((prev) => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
-    }
-  }
+  const defById = useMemo(() => new Map(defs.map((d) => [d.id, d])), [defs]);
 
-  async function copy(kind: "md" | "csv") {
+  const saveCell = useCallback(
+    async (paperId: string, fieldId: string, value: PaperFieldValueData | null) => {
+      const key = readyCore().pendingKey(paperId, fieldId);
+      setSaving((prev) => new Set(prev).add(key));
+      setError(null);
+      try {
+        await getContainer().paperFields.setPaperFieldValue(paperId, fieldId, value);
+        await reload();
+      } catch (err) {
+        setError(formatError(err));
+      } finally {
+        setSaving((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [reload],
+  );
+
+  async function copy(kind: "md" | "csv" | "latex") {
     const text =
-      kind === "md"
-        ? extractionMarkdown(rows, defs, columns)
-        : extractionCsv(rows, defs, columns);
+      kind === "latex"
+        ? extractionLatex(rows, defs, columns, node.list.name)
+        : kind === "md"
+          ? matrixMarkdown(rows, defs, columns)
+          : matrixCsv(rows, defs, columns);
     try {
       await navigator.clipboard.writeText(text);
-      flashMsg(kind === "md" ? "Copied markdown table" : "Copied CSV");
+      flashMsg(
+        kind === "latex"
+          ? "Copied LaTeX table"
+          : kind === "md"
+            ? "Copied markdown table"
+            : "Copied CSV",
+      );
     } catch (err) {
       setError(`Clipboard unavailable: ${formatError(err)}`);
     }
+  }
+
+  function downloadCsv() {
+    const csv = matrixCsv(rows, defs, columns);
+    const slug = node.list.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "matrix";
+    downloadTextFile(`${slug}-matrix.csv`, csv, "text/csv;charset=utf-8");
+    flashMsg("Downloaded CSV");
   }
 
   async function copyProposePrompt(fieldId: string) {
@@ -189,6 +220,20 @@ export function ExtractionTable({
     }
   }
 
+  function downloadBibtex() {
+    const listPapers = rows.map((r) => r.paper);
+    const normalized = normalizeBibtexKeys(readyCore().libraryBibtex(listPapers));
+    downloadTextFile("reading-list.bib", normalized, "application/x-bibtex;charset=utf-8");
+    flashMsg(`Downloaded reading-list.bib (${listPapers.length})`);
+  }
+
+  function downloadRis() {
+    const listPapers = rows.map((r) => r.paper);
+    const ris = papersToRis(listPapers);
+    downloadTextFile("reading-list.ris", ris, "application/x-research-info-systems;charset=utf-8");
+    flashMsg(`Downloaded reading-list.ris (${listPapers.length})`);
+  }
+
   return (
     <div className="extraction-table">
       <div className="extraction-table-toolbar">
@@ -196,19 +241,38 @@ export function ExtractionTable({
           id={`extract-cols-${node.list.id}`}
           values={columns}
           onChange={(next) =>
-            setColumns(next.length ? (next as ExtractionColumnId[]) : ["title"])
+            setColumns(next.length ? (next as MatrixColumnId[]) : ["title"])
           }
           allLabel="Columns"
           ariaLabel="Table columns"
           options={availableColumns}
         />
-        <Button variant="ghost" size="sm" onClick={() => void copy("md")}>
-          Copy markdown
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => void copy("csv")}>
-          Copy CSV
-        </Button>
-        {msg && <span className="muted">{msg}</span>}
+        <CardMenu
+          label="Export table"
+          items={[
+            {
+              id: "copy-group",
+              label: "Copy",
+              onSelect: () => undefined,
+              submenu: [
+                { id: "copy-latex", label: "LaTeX (booktabs)", onSelect: () => void copy("latex") },
+                { id: "copy-md", label: "Markdown", onSelect: () => void copy("md") },
+                { id: "copy-csv", label: "CSV", onSelect: () => void copy("csv") },
+              ],
+            },
+            {
+              id: "download-group",
+              label: "Download",
+              onSelect: () => undefined,
+              submenu: [
+                { id: "dl-csv", label: "CSV (.csv)", onSelect: downloadCsv },
+                { id: "dl-bib", label: "BibTeX (.bib)", onSelect: downloadBibtex },
+                { id: "dl-ris", label: "RIS (.ris)", onSelect: downloadRis },
+              ],
+            },
+          ]}
+        />
+        {msg && <span className="muted" role="status" aria-live="polite">{msg}</span>}
       </div>
       {listPendingCount > 0 && (
         <p className="extraction-pending-banner" role="status">
@@ -273,7 +337,7 @@ export function ExtractionTable({
                         <ExtractionCell
                           row={row}
                           column={column}
-                          defs={defs}
+                          def={fieldId ? defById.get(fieldId) : undefined}
                           titleById={titleById}
                           disabled={readOnly || (cellKey !== null && saving.has(cellKey))}
                           onSave={saveCell}
@@ -289,17 +353,17 @@ export function ExtractionTable({
   );
 }
 
-function ExtractionCell({
+const ExtractionCell = memo(function ExtractionCell({
   row,
   column,
-  defs,
+  def,
   titleById,
   disabled,
   onSave,
 }: {
   row: ExtractionRow;
-  column: ExtractionColumnId;
-  defs: PaperFieldDef[];
+  column: MatrixColumnId;
+  def: PaperFieldDef | undefined;
   titleById: ReadonlyMap<string, string>;
   disabled: boolean;
   onSave: (paperId: string, fieldId: string, value: PaperFieldValueData | null) => void;
@@ -311,11 +375,12 @@ function ExtractionCell({
       </Button>
     );
   }
+  if (column === "authors") return <span>{row.paper.authors?.length ? row.paper.authors.join(", ") : "—"}</span>;
+  if (column === "venue") return <span>{row.paper.venue || "—"}</span>;
   if (column === "year") return <span>{row.paper.year ?? "—"}</span>;
   if (column === "status") return <span>{readyCore().enumLabel("paperStatus", row.paper.status)}</span>;
 
   const fieldId = column.slice("field:".length);
-  const def = defs.find((d) => d.id === fieldId);
   const value = row.values.get(fieldId);
   if (!def) return <span>—</span>;
 
@@ -383,7 +448,7 @@ function ExtractionCell({
       onCommit={(next) => onSave(row.paper.id, fieldId, next)}
     />
   );
-}
+});
 
 function ExtractionTextCell({
   kind,

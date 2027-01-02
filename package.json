@@ -1,6 +1,6 @@
 {
   "name": "weaveforge",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "private": true,
   "description": "Open-source, modular tracker for a masters thesis (papers, experiments, logbook, report, meetings).",
   "license": "AGPL-3.0-only",
@@ -57,7 +57,7 @@
     "check:docs-freshness": "node scripts/check-docs-freshness.mjs",
     "check:docs": "node --test \"scripts/lib/test/*.test.mjs\" scripts/user-docs/demo-bridge.test.mjs && node scripts/update-docs.mjs --check && node scripts/build-atlas.mjs --check && node scripts/check-ui-names.mjs",
     "check:ci-parity": "node scripts/check-ci-parity.mjs",
-    "bindings": "cargo run -p wf-bindings --locked",
+    "bindings": "node scripts/build-bindings.mjs",
     "build:wasm": "node scripts/build-wasm.mjs",
     "generate:rust": "npm run bindings && npm run build:wasm",
     "generate": "npm run generate:rust && node scripts/build-map.mjs",

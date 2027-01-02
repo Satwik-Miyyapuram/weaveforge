@@ -127,7 +127,7 @@ pub fn tokenize(text: &str, options: &TokenizerOptions) -> Vec<String> {
             }
         }
         let lower = process_term(raw, options);
-        push_script_runs(&lower, &mut seen);
+        push_script_runs(lower, &mut seen);
     }
     debug_assert!(seen.iter().all(|token| !token.is_empty()));
     seen.into_iter().collect()
@@ -140,11 +140,18 @@ pub fn tokenize(text: &str, options: &TokenizerOptions) -> Vec<String> {
 #[must_use]
 pub fn index_terms(text: &str, options: &TokenizerOptions) -> Vec<String> {
     let tokens = tokenize(text, options);
+    let len = tokens.len();
     let terms: Vec<String> = tokens
-        .iter()
-        .map(|token| process_term(token, options))
+        .into_iter()
+        .map(|token| {
+            if token.is_ascii() && !token.bytes().any(|b| b.is_ascii_uppercase()) {
+                token
+            } else {
+                process_term(&token, options)
+            }
+        })
         .collect();
-    debug_assert_eq!(terms.len(), tokens.len());
+    debug_assert_eq!(terms.len(), len);
     debug_assert!(terms.iter().all(|term| term.len() <= text.len() * 3));
     terms
 }
@@ -191,7 +198,12 @@ fn push_unique(seen: &mut IndexSet<String>, token: String) {
 
 /// Walks a lowercased raw token, grouping runs of CJK and non-CJK characters.
 /// `lower` is empty when Arabic folding removed every char; then nothing is added.
-fn push_script_runs(lower: &str, seen: &mut IndexSet<String>) {
+fn push_script_runs(lower: String, seen: &mut IndexSet<String>) {
+    // ASCII characters are never CJK, so the whole token is one non-CJK run.
+    if lower.is_ascii() {
+        push_unique(seen, lower);
+        return;
+    }
     let mut buffer = String::new();
     let mut buffer_is_cjk = false;
     for ch in lower.chars() {
@@ -213,13 +225,12 @@ fn push_script_runs(lower: &str, seen: &mut IndexSet<String>) {
 /// Emits one script run: CJK as unigrams and bigrams, anything else whole.
 fn push_run(run: &str, cjk: bool, seen: &mut IndexSet<String>) {
     debug_assert!(!run.is_empty());
-    let tokens = if cjk {
-        cjk_tokens(run)
+    if cjk {
+        for token in cjk_tokens(run) {
+            push_unique(seen, token);
+        }
     } else {
-        vec![run.to_owned()]
-    };
-    for token in tokens {
-        push_unique(seen, token);
+        push_unique(seen, run.to_owned());
     }
 }
 

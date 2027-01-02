@@ -263,7 +263,54 @@ import type { ReadonlyInput as R } from "../src/readonly-input.js";"#;
 /// and maps into a JS `Map`, while the generated types say `null` and a plain
 /// object; `json_compatible` produces those.
 fn to_js<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
-    value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    let json = serde_json::to_string(value)
+        .map_err(|error| serde_wasm_bindgen::Error::new(error.to_string()))?;
+    js_sys::JSON::parse(&json).map_err(|error| serde_wasm_bindgen::Error::new(format!("{error:?}")))
+}
+
+/// Converts a value to JS via a single JSON string round-trip (`serde_json` + `JSON.parse`),
+/// avoiding per-field `Reflect::set` FFI calls on large arrays and nested objects.
+pub(crate) fn to_js_json<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    let json =
+        serde_json::to_string(value).map_err(|error| JsValue::from_str(&error.to_string()))?;
+    js_sys::JSON::parse(&json)
+}
+
+/// Reads a JS value via `serde_wasm_bindgen::from_value` (which is ~3× smaller in WASM codegen
+/// than monomorphizing `serde_json::Deserializer` across hundreds of `wf-wasm` structs).
+pub(crate) fn from_js_json_only<T: serde::de::DeserializeOwned>(
+    value: JsValue,
+) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value).map_err(Into::into)
+}
+
+/// Optional array argument read via [`from_js_json_only`]; `None`, `undefined`, or `null` is empty.
+pub(crate) fn from_js_json_only_opt<T: serde::de::DeserializeOwned>(
+    value: Option<JsValue>,
+) -> Result<Vec<T>, JsValue> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(v) if v.is_undefined() || v.is_null() => Ok(Vec::new()),
+        Some(v) => from_js_json_only(v),
+    }
+}
+
+/// Reads a JS value via `serde_wasm_bindgen::from_value`.
+#[allow(dead_code)]
+pub(crate) fn from_js_json<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value).map_err(Into::into)
+}
+
+/// Optional array argument read via [`from_js_json`]; `None`, `undefined`, or `null` is empty.
+#[allow(dead_code)]
+pub(crate) fn from_js_json_opt<T: serde::de::DeserializeOwned>(
+    value: Option<JsValue>,
+) -> Result<Vec<T>, JsValue> {
+    match value {
+        None => Ok(Vec::new()),
+        Some(v) if v.is_undefined() || v.is_null() => Ok(Vec::new()),
+        Some(v) => from_js_json(v),
+    }
 }
 
 /// [`wf_core::core_info`] as a plain JS object (`CoreInfo` in `bindings.ts`).

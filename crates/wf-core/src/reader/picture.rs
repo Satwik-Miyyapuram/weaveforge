@@ -5,7 +5,6 @@
 //! syncs, undoes and deletes like every other mark. The comment carries the crop (`c=`) and
 //! the stacking order (`z=`) after the alt text.
 
-use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -201,7 +200,7 @@ pub fn page_pictures(annotations: &[ReaderAnnotation], page_height: f64) -> Vec<
         });
     }
     // Stable sort: pictures with one z keep the order they were placed in.
-    out.sort_by(|a, b| a.z.partial_cmp(&b.z).unwrap_or(Ordering::Equal));
+    out.sort_by(|a, b| a.z.total_cmp(&b.z));
     out
 }
 

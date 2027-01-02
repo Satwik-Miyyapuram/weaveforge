@@ -42,10 +42,15 @@ export function loadMathRenderer(): Promise<MathRenderer> {
   inFlight ??= Promise.all([
     import("katex"),
     typeof window !== "undefined" ? import("katex/dist/katex.min.css").catch(() => {}) : Promise.resolve(),
-  ]).then(([module]) => {
-    loaded = { renderToString: module.renderToString as MathRenderer["renderToString"] };
-    return loaded;
-  });
+  ])
+    .then(([module]) => {
+      loaded = { renderToString: module.renderToString as MathRenderer["renderToString"] };
+      return loaded;
+    })
+    .catch((err) => {
+      inFlight = null;
+      throw err;
+    });
   return inFlight;
 }
 

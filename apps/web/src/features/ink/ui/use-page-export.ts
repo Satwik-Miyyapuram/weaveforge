@@ -116,8 +116,8 @@ export async function composeWithFigures(
 ): Promise<Blob> {
   if (figures.length === 0) return ink;
   const inkBitmap = await createImageBitmap(ink);
+  const canvas = document.createElement("canvas");
   try {
-    const canvas = document.createElement("canvas");
     canvas.width = Math.round(pageSize.width * scale);
     canvas.height = Math.round(pageSize.height * scale);
     const context = canvas.getContext("2d");
@@ -163,6 +163,8 @@ export async function composeWithFigures(
       ),
     );
   } finally {
+    canvas.width = 0;
+    canvas.height = 0;
     inkBitmap.close();
   }
 }
@@ -185,31 +187,32 @@ async function savedPageInk(
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(extent.width * scale);
   canvas.height = Math.round(extent.height * scale);
-  const context = canvas.getContext("2d");
-  if (!context) return null;
-  if (paperFill) {
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  if (background) {
-    const bitmap = await createImageBitmap(background);
-    try {
-      context.drawImage(bitmap, 0, 0, pageSize.width * scale, pageSize.height * scale);
-    } finally {
-      bitmap.close();
+  try {
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    if (paperFill) {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
     }
+    if (background) {
+      const bitmap = await createImageBitmap(background);
+      try {
+        context.drawImage(bitmap, 0, 0, pageSize.width * scale, pageSize.height * scale);
+      } finally {
+        bitmap.close();
+      }
+    }
+    if (drawn.length > 0) {
+      drawInkStrokes(context, drawn, scale, readInkTuning());
+    }
+    return await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((blob) => resolve(blob), "image/png"),
+    );
+  } finally {
+    // Drop the backing store now, not at the next collection.
+    canvas.width = 0;
+    canvas.height = 0;
   }
-  if (drawn.length > 0) {
-    drawInkStrokes(context, drawn, scale, readInkTuning());
-  }
-  return new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((blob) => {
-      // Drop the backing store now, not at the next collection.
-      canvas.width = 0;
-      canvas.height = 0;
-      resolve(blob);
-    }, "image/png"),
-  );
 }
 
 /**

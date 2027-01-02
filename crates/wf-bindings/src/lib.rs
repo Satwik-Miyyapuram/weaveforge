@@ -693,16 +693,28 @@ fn drop_skipped_none(ty: &mut specta::datatype::DataType) {
 /// [`BindingsError::Export`] when rendering fails; [`BindingsError::Io`] when a directory or the file cannot be written.
 pub fn write(path: &std::path::Path) -> Result<(), BindingsError> {
     let fresh = render()?;
+    if std::fs::read_to_string(path).ok().as_deref() == Some(fresh.as_str()) {
+        return Ok(());
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|source| BindingsError::Io {
             path: dir.to_path_buf(),
             source,
         })?;
     }
-    std::fs::write(path, fresh).map_err(|source| BindingsError::Io {
-        path: path.to_path_buf(),
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    std::fs::write(&tmp, fresh).map_err(|source| BindingsError::Io {
+        path: tmp.clone(),
         source,
-    })
+    })?;
+    if let Err(source) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(BindingsError::Io {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
+    Ok(())
 }
 
 /// Types added by the TS-removal batches.

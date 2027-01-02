@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  type Paper,
   type ReportSection,
   type ReportSectionTreeNode,
 } from "@weaveforge/core";
@@ -15,10 +17,13 @@ import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { useDetailBack, useDetailPushFlag } from "@/lib/hooks/use-detail-back";
-import { emptyArray, emptyMap } from "@/lib/parts";
+import { downloadTextFile, emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { ReportScreenData } from "@/features/report/application/parts";
-import { SectionNote } from "./section-note";
+const SectionNote = dynamic(
+  () => import("./section-note").then((m) => m.SectionNote),
+  { ssr: false },
+);
 import { rememberRecentTarget } from "@/lib/parts-2";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
@@ -26,9 +31,15 @@ import { navTransition } from "@/lib/view-transition";
 import { SectionRow, SectionCard } from "./section-card";
 import { progressOf, collectSectionIds, patchSectionInTree, flattenParentOptions, sectionsEyebrow } from "./report-section-tree";
 import { Button } from "@/components/button";
-import { AddButton } from "@/components/header-actions";
-import { deferDelete, useHiddenKeys } from "@/lib/toast/index";
+import { AddButton, MoreMenu } from "@/components/header-actions";
+import { deferDelete, showToast, useHiddenKeys } from "@/lib/toast/index";
 import { sectionKey } from "./remove-section";
+import { readyCore } from "@/lib/rust-core";
+import { extractCitedPapers, formatReferenceList, normalizeBibtexCiteKeys, type ReferenceStyle } from "../application/report-bibliography";
+const SubmissionReadinessModal = dynamic(
+  () => import("./submission-readiness-modal").then((m) => m.SubmissionReadinessModal),
+  { ssr: false },
+);
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -42,6 +53,8 @@ export function ReportScreen() {
   const searchParams = useSearchParams();
   const [error, setError] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
+  const [readinessData, setReadinessData] = useState<{ sections: ReportSection[]; papers: Paper[] } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [openId, setOpenId] = useState<string | null>(null);
   const [guestSection, setGuestSection] = useState<ReportSection | null>(null);
@@ -222,11 +235,145 @@ export function ReportScreen() {
     return <ScreenLoading status="Loading report…" />;
   }
 
+  async function hydrateOwnedSections(): Promise<ReportSection[]> {
+    const c = getContainer();
+    return Promise.all(
+      ownedFlat.map((s) =>
+        s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+      ),
+    );
+  }
+
+  async function exportUsedBibliography(mode: "bib-copy" | "bib-download" | ReferenceStyle) {
+    try {
+      const c = getContainer();
+      const [papers, hydrated] = await Promise.all([c.papers.listPapers(), hydrateOwnedSections()]);
+      const cited = extractCitedPapers(hydrated, papers);
+      if (cited.length === 0) {
+        showToast("No cited papers found in your report sections yet.");
+        return;
+      }
+      if (mode === "bib-copy" || mode === "bib-download") {
+        const bib = normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited));
+        if (mode === "bib-download") {
+          downloadTextFile("references.bib", bib, "application/x-bibtex;charset=utf-8");
+          showToast(`Downloaded references.bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
+        } else {
+          await navigator.clipboard.writeText(bib);
+          showToast(`Copied used .bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
+        }
+        return;
+      }
+      const formatted = formatReferenceList(cited, mode);
+      await navigator.clipboard.writeText(formatted);
+      showToast(`Copied ${cited.length} ${mode.toUpperCase()} reference${cited.length === 1 ? "" : "s"}`);
+    } catch {
+      showToast("Could not export bibliography");
+    }
+  }
+
+  async function exportShareableHtmlBundle() {
+    try {
+      const c = getContainer();
+      const [papers, expData, hydrated] = await Promise.all([
+        c.papers.listPapers(),
+        c.experiments.loadScreenData().catch(() => ({ experiments: [] })),
+        hydrateOwnedSections(),
+      ]);
+      const cited = extractCitedPapers(hydrated, papers);
+      const bib = cited.length > 0 ? normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited)) : "";
+      const { buildShareableResearchBundleHtml } = await import("../application/research-bundle-html");
+      const html = buildShareableResearchBundleHtml({
+        projectTitle: "WeaveForge Research Bundle",
+        sections: hydrated,
+        papers,
+        experiments: expData.experiments,
+        bibtexText: bib,
+      });
+      downloadTextFile("weaveforge-research-bundle.html", html, "text/html;charset=utf-8");
+      showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
+    } catch {
+      showToast("Could not export research bundle");
+    }
+  }
+
   return (
     <section className="screen report-screen">
       <ScreenHead title="Report" eyebrow={sectionsEyebrow(ownedFlat.length, tree.filter((n) => ownedIds.has(n.section.id)))}>
         <AddButton label="New section" onClick={() => setComposeOpen(true)} />
+        {ownedFlat.length > 0 && (
+          <MoreMenu
+            items={[
+              {
+                id: "copy-group",
+                label: "Copy",
+                onSelect: () => undefined,
+                submenu: [
+                  {
+                    id: "copy-used-bib",
+                    label: "Used BibTeX (.bib)",
+                    title: "Copy BibTeX for only the papers cited in this report",
+                    onSelect: () => void exportUsedBibliography("bib-copy"),
+                  },
+                  {
+                    id: "copy-refs-ieee",
+                    label: "References (IEEE)",
+                    title: "Copy numbered IEEE reference list for cited papers",
+                    onSelect: () => void exportUsedBibliography("ieee"),
+                  },
+                  {
+                    id: "copy-refs-apa",
+                    label: "References (APA)",
+                    title: "Copy APA reference list for cited papers",
+                    onSelect: () => void exportUsedBibliography("apa"),
+                  },
+                ],
+              },
+              {
+                id: "download-group",
+                label: "Download",
+                onSelect: () => undefined,
+                submenu: [
+                  {
+                    id: "download-used-bib",
+                    label: "Used BibTeX (references.bib)",
+                    title: "Download a .bib file containing only the papers cited in this report",
+                    onSelect: () => void exportUsedBibliography("bib-download"),
+                  },
+                  {
+                    id: "export-html-bundle",
+                    label: "Shareable HTML bundle",
+                    title: "Download a self-contained offline HTML report with references and experiments for supervisors or co-authors",
+                    onSelect: () => void exportShareableHtmlBundle(),
+                  },
+                ],
+              },
+              {
+                id: "pre-submit-check",
+                label: "Pre-submission check & Venue LaTeX",
+                title: "Audit empty sections, unresolved citations, missing metadata, and export NeurIPS/ICML/ICLR/IEEE/ACM/Thesis main.tex",
+                onSelect: () => {
+                  const c = getContainer();
+                  void Promise.all([c.papers.listPapers(), hydrateOwnedSections()])
+                    .then(([papers, sections]) => {
+                      setReadinessData({ sections, papers });
+                      setReadinessOpen(true);
+                    })
+                    .catch(() => showToast("Could not load pre-submission data"));
+                },
+              },
+            ]}
+          />
+        )}
       </ScreenHead>
+
+      {readinessOpen && readinessData && (
+        <SubmissionReadinessModal
+          sections={readinessData.sections}
+          papers={readinessData.papers}
+          onClose={() => setReadinessOpen(false)}
+        />
+      )}
 
       {composeOpen && (
         <Modal

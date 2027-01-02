@@ -99,15 +99,25 @@ export function glassBackingSize(
   };
 }
 
+function isCrtScanlinesActive(): boolean {
+  const root = document.documentElement;
+  return root.dataset.theme === "crt" && root.dataset.scanlines !== "off";
+}
+
 export function CrtGlass() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     let dprQuery: MediaQueryList | null = null;
+    let ro: ResizeObserver | null = null;
+    let rafId = 0;
+    let active = false;
+
     const draw = () => {
+      rafId = 0;
       const dpr = window.devicePixelRatio || 1;
-      const shown = getComputedStyle(canvas).display !== "none";
+      const shown = isCrtScanlinesActive() && getComputedStyle(canvas).display !== "none";
       const { width, height } = glassBackingSize(shown, window.innerWidth, window.innerHeight, dpr);
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
@@ -115,26 +125,60 @@ export function CrtGlass() {
       }
       const g = shown ? canvas.getContext("2d") : null;
       if (g) drawGlass(g, width, height, dpr);
-      // A zoom or a move to another screen changes the ratio without always resizing.
-      dprQuery?.removeEventListener("change", draw);
-      dprQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
-      dprQuery.addEventListener("change", draw);
+      dprQuery?.removeEventListener("change", scheduleDraw);
+      dprQuery = null;
+      if (active) {
+        // A zoom or a move to another screen changes the ratio without always resizing.
+        dprQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
+        dprQuery.addEventListener("change", scheduleDraw);
+      }
     };
-    draw();
-    window.addEventListener("resize", draw);
-    // A theme or scanlines switch shows or hides the overlay without a resize, and
-    // `body:has(.ink-canvas) .crt-glass { display: none; }` toggles visibility via DOM changes.
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(draw) : null;
-    ro?.observe(canvas);
-    const themeObserver = new MutationObserver(draw);
+
+    const scheduleDraw = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(draw);
+    };
+
+    const detachActive = () => {
+      if (!active) return;
+      active = false;
+      window.removeEventListener("resize", scheduleDraw);
+      dprQuery?.removeEventListener("change", scheduleDraw);
+      dprQuery = null;
+      ro?.disconnect();
+      ro = null;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (canvas.width !== 0 || canvas.height !== 0) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+
+    const syncTheme = () => {
+      if (!isCrtScanlinesActive()) {
+        detachActive();
+        return;
+      }
+      if (!active) {
+        active = true;
+        window.addEventListener("resize", scheduleDraw);
+        ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleDraw) : null;
+        ro?.observe(canvas);
+      }
+      draw();
+    };
+
+    syncTheme();
+    const themeObserver = new MutationObserver(syncTheme);
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["data-theme", "data-scanlines"],
     });
     return () => {
-      window.removeEventListener("resize", draw);
-      dprQuery?.removeEventListener("change", draw);
-      ro?.disconnect();
+      detachActive();
       themeObserver.disconnect();
       canvas.width = 0;
       canvas.height = 0;

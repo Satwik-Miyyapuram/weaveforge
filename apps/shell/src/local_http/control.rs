@@ -277,13 +277,13 @@ impl LocalApiControl {
         let mut state = self.state.lock().await;
         let first = args.first().unwrap_or(&Value::Null);
         let reply = match name {
-            "local-api-state" => Ok(self.snapshot(&state, None)),
+            "local-api-state" => Ok(self.snapshot(&state, None).await),
             "local-api-set" => self.set(&mut state, first).await,
-            "local-api-token-create" => self.create_token(&state, first),
-            "local-api-token-revoke" => self.revoke(&state, first),
+            "local-api-token-create" => self.create_token(&state, first).await,
+            "local-api-token-revoke" => self.revoke(&state, first).await,
             "mcp-connect" => self.connect(&mut state).await,
-            "mcp-disconnect" => self.disconnect(&state),
-            "mcp-open-client" => self.open_client(first),
+            "mcp-disconnect" => self.disconnect(&state).await,
+            "mcp-open-client" => self.open_client(first).await,
             _ => Err("Unknown channel.".to_owned()),
         };
         match reply {
@@ -295,10 +295,10 @@ impl LocalApiControl {
     /// Starts serving at app start when the switch is on and a token exists.
     pub async fn resume(&self) {
         let mut state = self.state.lock().await;
-        if !self.enabled() {
+        if !self.enabled().await {
             return;
         }
-        self.remember(&self.read_tokens());
+        self.remember(&self.read_tokens().await);
         if lock(&self.grants).is_empty() {
             return;
         }
@@ -311,8 +311,13 @@ impl LocalApiControl {
         stop(&mut state).await;
     }
 
-    fn enabled(&self) -> bool {
-        matches!(self.deps.prefs.read(PREF), Ok(Some(PrefValue::Flag(true))))
+    async fn enabled(&self) -> bool {
+        let prefs = Arc::clone(&self.deps.prefs);
+        tokio::task::spawn_blocking(move || {
+            matches!(prefs.read(PREF), Ok(Some(PrefValue::Flag(true))))
+        })
+        .await
+        .unwrap_or(false)
     }
 
     /// Starts the server unless it runs; the reason when the port is not free.
@@ -350,8 +355,14 @@ impl LocalApiControl {
         })
     }
 
-    fn read_tokens(&self) -> Vec<TokenRecord> {
-        let Ok(Some(stored)) = self.deps.secrets.read(SECRET) else {
+    async fn read_tokens(&self) -> Vec<TokenRecord> {
+        let secrets = Arc::clone(&self.deps.secrets);
+        let stored = tokio::task::spawn_blocking(move || secrets.read(SECRET))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let Some(stored) = stored else {
             return Vec::new();
         };
         if stored.is_empty() {
@@ -363,20 +374,26 @@ impl LocalApiControl {
             for record in &mut records {
                 record.legacy = false;
             }
-            if let Err(err) = self.write_tokens(&records) {
+            if let Err(err) = self.write_tokens(&records).await {
                 eprintln!("[local-api] failed to rewrite migrated token store: {err}");
             }
         }
         records
     }
 
-    fn write_tokens(&self, tokens: &[TokenRecord]) -> Result<(), String> {
-        if tokens.is_empty() {
-            self.deps.secrets.clear(SECRET)?;
+    async fn write_tokens(&self, tokens: &[TokenRecord]) -> Result<(), String> {
+        let secrets = Arc::clone(&self.deps.secrets);
+        let payload = if tokens.is_empty() {
+            None
         } else {
-            let text = serde_json::to_string(tokens).map_err(|e| e.to_string())?;
-            self.deps.secrets.write(SECRET, &text)?;
-        }
+            Some(serde_json::to_string(tokens).map_err(|e| e.to_string())?)
+        };
+        tokio::task::spawn_blocking(move || match payload {
+            None => secrets.clear(SECRET),
+            Some(text) => secrets.write(SECRET, &text),
+        })
+        .await
+        .map_err(|e| format!("Token store task failed: {e}"))??;
         self.remember(tokens);
         Ok(())
     }
@@ -398,21 +415,25 @@ impl LocalApiControl {
     }
 
     /// The saved connection, when its token is still live.
-    fn saved_mcp(&self, tokens: &[TokenRecord]) -> Option<McpConnection> {
-        read_mcp_connection(&self.deps.paths.file).filter(|saved| {
-            tokens
-                .iter()
-                .any(|t| t.id == saved.token_id && t.hash == hash_local_api_token(&saved.token))
-        })
+    async fn saved_mcp(&self, tokens: &[TokenRecord]) -> Option<McpConnection> {
+        let file = self.deps.paths.file.clone();
+        let saved = tokio::task::spawn_blocking(move || read_mcp_connection(&file))
+            .await
+            .ok()
+            .flatten()?;
+        tokens
+            .iter()
+            .any(|t| t.id == saved.token_id && t.hash == hash_local_api_token(&saved.token))
+            .then_some(saved)
     }
 
-    fn snapshot(&self, state: &State, issued: Option<(String, String)>) -> Value {
-        let tokens = self.read_tokens();
+    async fn snapshot(&self, state: &State, issued: Option<(String, String)>) -> Value {
+        let tokens = self.read_tokens().await;
         let used: HashMap<String, u64> = lock(&self.grants)
             .iter()
             .filter_map(|g| g.used_at.map(|at| (g.id.clone(), at)))
             .collect();
-        let saved = self.saved_mcp(&tokens);
+        let saved = self.saved_mcp(&tokens).await;
         let url = self.url();
         let shown: Vec<Value> = tokens
             .iter()
@@ -426,12 +447,15 @@ impl LocalApiControl {
         if let Some(saved) = &saved {
             mcp["tokenId"] = json!(saved.token_id);
         }
-        let (changed, skipped) = &*lock(&self.rewrites);
-        if !changed.is_empty() || !skipped.is_empty() {
-            mcp["rewrites"] = shown_rewrites(changed, skipped);
+        let (changed, skipped) = lock(&self.rewrites).clone();
+        if (!changed.is_empty() || !skipped.is_empty())
+            && let Ok(rewrites) =
+                tokio::task::spawn_blocking(move || shown_rewrites(&changed, &skipped)).await
+        {
+            mcp["rewrites"] = rewrites;
         }
         let mut snap = json!({
-            "enabled": state.running.is_some() && self.enabled(),
+            "enabled": state.running.is_some() && self.enabled().await,
             "url": url,
             "tokens": shown,
             "mcp": mcp,
@@ -446,29 +470,30 @@ impl LocalApiControl {
     }
 
     /// Saves the switch, or says why it did not stick.
-    fn save_enabled(&self, on: bool) -> Result<(), String> {
-        self.deps
-            .prefs
-            .write(PREF, Some(PrefValue::Flag(on)))
+    async fn save_enabled(&self, on: bool) -> Result<(), String> {
+        let prefs = Arc::clone(&self.deps.prefs);
+        tokio::task::spawn_blocking(move || prefs.write(PREF, Some(PrefValue::Flag(on))))
+            .await
+            .map_err(|e| format!("Could not save the setting: {e}"))?
             .map_err(|m| format!("Could not save the setting: {m}"))
     }
 
     async fn set(&self, state: &mut State, enabled: &Value) -> Reply {
         if enabled != &Value::Bool(true) {
             // Tokens survive switching off, so scripts work again once it is back on.
-            self.save_enabled(false)?;
+            self.save_enabled(false).await?;
             stop(state).await;
             state.start_error = None;
-            return Ok(self.snapshot(state, None));
+            return Ok(self.snapshot(state, None).await);
         }
-        self.remember(&self.read_tokens());
-        self.save_enabled(true)?;
+        self.remember(&self.read_tokens().await);
+        self.save_enabled(true).await?;
         let _ = self.start_if_enabled(state).await;
-        Ok(self.snapshot(state, None))
+        Ok(self.snapshot(state, None).await)
     }
 
-    fn create_token(&self, state: &State, request: &Value) -> Reply {
-        let tokens = self.read_tokens();
+    async fn create_token(&self, state: &State, request: &Value) -> Reply {
+        let tokens = self.read_tokens().await;
         if tokens.len() >= MAX_LOCAL_API_TOKENS {
             return Err(format!(
                 "At most {MAX_LOCAL_API_TOKENS} tokens. Revoke one first."
@@ -488,29 +513,33 @@ impl LocalApiControl {
         let id = record.id.clone();
         let mut next = tokens;
         next.push(record);
-        self.write_tokens(&next)?;
+        self.write_tokens(&next).await?;
         // The only time the token itself leaves the shell.
-        Ok(self.snapshot(state, Some((id, token))))
+        Ok(self.snapshot(state, Some((id, token))).await)
     }
 
-    fn revoke(&self, state: &State, id: &Value) -> Reply {
+    async fn revoke(&self, state: &State, id: &Value) -> Reply {
         let Some(id) = id.as_str().filter(|id| !id.is_empty()) else {
             return Err("That is not a token to revoke.".to_owned());
         };
-        let tokens = self.read_tokens();
-        let saved = self.saved_mcp(&tokens);
+        let tokens = self.read_tokens().await;
+        let saved = self.saved_mcp(&tokens).await;
         let kept: Vec<TokenRecord> = tokens.into_iter().filter(|t| t.id != id).collect();
-        self.write_tokens(&kept)?;
+        self.write_tokens(&kept).await?;
         // A revoked token in the file would only make clients fail with a 401.
         if saved.is_some_and(|s| s.token_id == id) {
-            remove_mcp_connection(&self.deps.paths.file).map_err(|e| e.to_string())?;
+            let file = self.deps.paths.file.clone();
+            tokio::task::spawn_blocking(move || remove_mcp_connection(&file))
+                .await
+                .map_err(|e| format!("Remove MCP connection task failed: {e}"))?
+                .map_err(|e| e.to_string())?;
         }
-        Ok(self.snapshot(state, None))
+        Ok(self.snapshot(state, None).await)
     }
 
     async fn connect(&self, state: &mut State) -> Reply {
-        let tokens = self.read_tokens();
-        let (connection, issued) = match self.saved_mcp(&tokens) {
+        let tokens = self.read_tokens().await;
+        let (connection, issued) = match self.saved_mcp(&tokens).await {
             Some(saved) => (saved, false),
             None => {
                 if tokens.len() >= MAX_LOCAL_API_TOKENS {
@@ -527,7 +556,7 @@ impl LocalApiControl {
                 let token_id = record.id.clone();
                 let mut next = tokens.clone();
                 next.push(record);
-                self.write_tokens(&next)?;
+                self.write_tokens(&next).await?;
                 (
                     McpConnection {
                         url: String::new(),
@@ -545,77 +574,109 @@ impl LocalApiControl {
             api_url,
             ..connection
         };
-        if let Err(error) =
-            write_mcp_connection(&self.deps.paths, &connection, &(self.deps.tools)())
-        {
+        let paths = self.deps.paths.clone();
+        let tools = (self.deps.tools)();
+        let write_result =
+            tokio::task::spawn_blocking(move || write_mcp_connection(&paths, &connection, &tools))
+                .await
+                .map_err(|e| format!("Write MCP connection task failed: {e}"))?;
+        if let Err(error) = write_result {
             let mut message = format!(
                 "Could not write {}: {error}",
                 self.deps.paths.file.display()
             );
             // A token no client file names is one nobody can use; if it stays, say where to revoke it.
-            if issued && let Err(kept) = self.write_tokens(&tokens) {
+            if issued && let Err(kept) = self.write_tokens(&tokens).await {
                 message.push_str(&format!(
                     " The new token could not be removed ({kept}); revoke it in Access tokens."
                 ));
             }
             return Err(message);
         }
-        self.remember(&self.read_tokens());
-        self.save_enabled(true)?;
+        self.remember(&self.read_tokens().await);
+        self.save_enabled(true).await?;
         let _ = self.start_if_enabled(state).await;
-        Ok(self.snapshot(state, None))
+        Ok(self.snapshot(state, None).await)
     }
 
-    fn disconnect(&self, state: &State) -> Reply {
-        let tokens = self.read_tokens();
-        if let Some(saved) = read_mcp_connection(&self.deps.paths.file) {
+    async fn disconnect(&self, state: &State) -> Reply {
+        let tokens = self.read_tokens().await;
+        let read_file = self.deps.paths.file.clone();
+        let saved = tokio::task::spawn_blocking(move || read_mcp_connection(&read_file))
+            .await
+            .map_err(|e| format!("Read MCP connection task failed: {e}"))?;
+        if let Some(saved) = saved {
             let kept: Vec<TokenRecord> = tokens
                 .into_iter()
                 .filter(|t| t.id != saved.token_id)
                 .collect();
-            self.write_tokens(&kept)?;
+            self.write_tokens(&kept).await?;
         }
-        remove_mcp_connection(&self.deps.paths.file).map_err(|e| e.to_string())?;
-        Ok(self.snapshot(state, None))
+        let remove_file = self.deps.paths.file.clone();
+        tokio::task::spawn_blocking(move || remove_mcp_connection(&remove_file))
+            .await
+            .map_err(|e| format!("Remove MCP connection task failed: {e}"))?
+            .map_err(|e| e.to_string())?;
+        Ok(self.snapshot(state, None).await)
     }
 
-    fn open_client(&self, client: &Value) -> Reply {
+    async fn open_client(&self, client: &Value) -> Reply {
         let Some(client) = client.as_str().filter(|c| MCP_OPEN_CLIENTS.contains(c)) else {
             return Err("Unknown client.".to_owned());
         };
-        if self.saved_mcp(&self.read_tokens()).is_none() {
+        if self.saved_mcp(&self.read_tokens().await).await.is_none() {
             return Err("Connect first.".to_owned());
         }
         let launch = mcp_launch(&self.deps.paths, &self.deps.exe);
+        let opener = Arc::clone(&self.deps.opener);
         match client {
-            "cursor" => self.deps.opener.open_url(&cursor_install_link(&launch))?,
-            "vscode" => self.deps.opener.open_url(&vscode_install_link(&launch))?,
+            "cursor" => {
+                let url = cursor_install_link(&launch);
+                tokio::task::spawn_blocking(move || opener.open_url(&url))
+                    .await
+                    .map_err(|e| format!("Opener task failed: {e}"))??;
+            }
+            "vscode" => {
+                let url = vscode_install_link(&launch);
+                tokio::task::spawn_blocking(move || opener.open_url(&url))
+                    .await
+                    .map_err(|e| format!("Opener task failed: {e}"))??;
+            }
             _ => {
-                let bridge = self.bridge_bytes()?;
-                let file = write_mcpb(
-                    &self.deps.paths,
-                    &bridge,
-                    &(self.deps.tools)(),
-                    &self.deps.version,
-                    &launch,
-                )
+                let bridge = self.bridge_bytes().await?;
+                let paths = self.deps.paths.clone();
+                let tools = (self.deps.tools)();
+                let version = self.deps.version.clone();
+                let file = tokio::task::spawn_blocking(move || {
+                    write_mcpb(&paths, &bridge, &tools, &version, &launch)
+                })
+                .await
+                .map_err(|e| format!("MCP bundle task failed: {e}"))?
                 .map_err(|e| e.to_string())?;
-                self.deps.opener.open_path(&file).map_err(|failed| {
-                    format!("Claude Desktop did not open {}: {failed}", file.display())
-                })?;
+                tokio::task::spawn_blocking(move || {
+                    opener.open_path(&file).map_err(|failed| {
+                        format!("Claude Desktop did not open {}: {failed}", file.display())
+                    })
+                })
+                .await
+                .map_err(|e| format!("Opener task failed: {e}"))??;
             }
         }
         Ok(Value::Null)
     }
 
-    fn bridge_bytes(&self) -> Result<Vec<u8>, String> {
+    async fn bridge_bytes(&self) -> Result<Vec<u8>, String> {
         let source = self
             .deps
             .paths
             .bridge_source
-            .as_ref()
+            .clone()
             .ok_or("This build ships no MCP bridge.")?;
-        std::fs::read(source).map_err(|e| format!("Could not read {}: {e}", source.display()))
+        tokio::task::spawn_blocking(move || {
+            std::fs::read(&source).map_err(|e| format!("Could not read {}: {e}", source.display()))
+        })
+        .await
+        .map_err(|e| format!("Bridge read task failed: {e}"))?
     }
 }
 

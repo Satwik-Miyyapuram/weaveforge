@@ -1,7 +1,6 @@
 //! Port of packages/core/src/search/personalized-pagerank.ts (Monte Carlo personalized PageRank).
 //! Pure: the TS `rng` option is the `rng` parameter here, so tests can inject a sequence.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::js_collate::locale_compare;
@@ -55,14 +54,70 @@ pub struct RelatedNode {
     pub score: f64,
 }
 
-type Adjacency<'a> = HashMap<&'a str, &'a [String]>;
+struct DenseGraph<'a> {
+    seed_idx: usize,
+    idx_to_id: Vec<&'a str>,
+    adj: Vec<Vec<usize>>,
+}
 
-fn index_edges(graph: &WikiGraph) -> Adjacency<'_> {
-    graph
-        .edges
-        .iter()
-        .map(|entry| (entry.node.as_str(), entry.neighbours.as_slice()))
-        .collect()
+fn build_dense_graph<'a>(graph: &'a WikiGraph, seed: &str) -> Option<DenseGraph<'a>> {
+    // Keep last edge list per node key, matching HashMap::collect semantics.
+    let mut edge_slots: HashMap<&'a str, &'a [String]> = HashMap::with_capacity(graph.edges.len());
+    for entry in &graph.edges {
+        let _ = edge_slots.insert(entry.node.as_str(), entry.neighbours.as_slice());
+    }
+    if !edge_slots.contains_key(seed) {
+        return None;
+    }
+
+    let mut id_to_idx: HashMap<&'a str, usize> = HashMap::with_capacity(edge_slots.len());
+    let mut idx_to_id: Vec<&'a str> = Vec::with_capacity(edge_slots.len());
+    let mut adj: Vec<Vec<usize>> = Vec::with_capacity(edge_slots.len());
+
+    let intern = |id: &'a str,
+                  id_to_idx: &mut HashMap<&'a str, usize>,
+                  idx_to_id: &mut Vec<&'a str>,
+                  adj: &mut Vec<Vec<usize>>|
+     -> usize {
+        if let Some(&idx) = id_to_idx.get(id) {
+            idx
+        } else {
+            let idx = idx_to_id.len();
+            let _ = id_to_idx.insert(id, idx);
+            idx_to_id.push(id);
+            adj.push(Vec::new());
+            idx
+        }
+    };
+
+    for entry in &graph.edges {
+        let _ = intern(
+            entry.node.as_str(),
+            &mut id_to_idx,
+            &mut idx_to_id,
+            &mut adj,
+        );
+    }
+    for (&node, &neighbours) in &edge_slots {
+        let u = intern(node, &mut id_to_idx, &mut idx_to_id, &mut adj);
+        let mut row = Vec::with_capacity(neighbours.len());
+        for nb in neighbours {
+            row.push(intern(
+                nb.as_str(),
+                &mut id_to_idx,
+                &mut idx_to_id,
+                &mut adj,
+            ));
+        }
+        adj[u] = row;
+    }
+
+    let seed_idx = *id_to_idx.get(seed)?;
+    Some(DenseGraph {
+        seed_idx,
+        idx_to_id,
+        adj,
+    })
 }
 
 /// One walk step from `current` (TS loop body). Draws `rng` in the same order as TS.
@@ -72,14 +127,14 @@ fn index_edges(graph: &WikiGraph) -> Adjacency<'_> {
     clippy::cast_sign_loss,
     reason = "index is floored and checked non-negative before indexing"
 )]
-fn step<'a>(
-    adjacency: &Adjacency<'a>,
-    current: &'a str,
-    seed: &'a str,
+fn step(
+    adj: &[Vec<usize>],
+    current: usize,
+    seed: usize,
     damping: f64,
     rng: &mut impl FnMut() -> f64,
-) -> &'a str {
-    let neighbours = adjacency.get(current).copied().unwrap_or(&[]);
+) -> usize {
+    let neighbours = &adj[current];
     // The teleport draw always happens first, even at a dead end.
     if rng() < damping || neighbours.is_empty() {
         return seed;
@@ -87,25 +142,11 @@ fn step<'a>(
     let index = (rng() * neighbours.len() as f64).floor();
     // A NaN or out-of-range draw teleports, as an undefined JS index does.
     let next = if index >= 0.0 {
-        neighbours.get(index as usize)
+        neighbours.get(index as usize).copied()
     } else {
         None
     };
-    next.map_or(seed, String::as_str)
-}
-
-/// Add one visit to `node`, keeping first-visit order (TS `record`).
-fn record<'a>(
-    visits: &mut Vec<(&'a str, f64)>,
-    slots: &mut HashMap<&'a str, usize>,
-    node: &'a str,
-) {
-    if let Some(&slot) = slots.get(node) {
-        visits[slot].1 += 1.0;
-    } else {
-        let _ = slots.insert(node, visits.len());
-        visits.push((node, 1.0));
-    }
+    next.unwrap_or(seed)
 }
 
 /// Visit probabilities from `seed`, in first-visit order (TS `personalizedPageRank`).
@@ -119,33 +160,35 @@ pub fn personalized_page_rank(
     options: &PprOptions,
     rng: &mut impl FnMut() -> f64,
 ) -> Vec<NodeScore> {
-    let adjacency = index_edges(graph);
-    if !adjacency.contains_key(seed) {
+    let Some(dense) = build_dense_graph(graph, seed) else {
         return Vec::new();
-    }
+    };
     let num_walks = options.num_walks.unwrap_or(DEFAULT_NUM_WALKS);
     let max_steps = options.max_steps.unwrap_or(DEFAULT_MAX_STEPS);
     let damping = options.damping.unwrap_or(DEFAULT_DAMPING);
 
-    let mut visits: Vec<(&str, f64)> = Vec::new();
-    let mut slots: HashMap<&str, usize> = HashMap::new();
+    let mut visits: Vec<f64> = vec![0.0; dense.idx_to_id.len()];
+    let mut order: Vec<usize> = Vec::new();
     for _ in 0..num_walks {
-        let mut current = seed;
+        let mut current = dense.seed_idx;
         for _ in 0..max_steps {
-            current = step(&adjacency, current, seed, damping, rng);
-            record(&mut visits, &mut slots, current);
+            current = step(&dense.adj, current, dense.seed_idx, damping, rng);
+            if visits[current] == 0.0 {
+                order.push(current);
+            }
+            visits[current] += 1.0;
         }
     }
 
-    let total = visits.iter().fold(0.0, |sum, (_, count)| sum + count);
+    let total = order.iter().fold(0.0, |sum, &idx| sum + visits[idx]);
     if total <= 0.0 {
         return Vec::new();
     }
-    visits
+    order
         .into_iter()
-        .map(|(node, count)| NodeScore {
-            node: node.to_owned(),
-            score: count / total,
+        .map(|idx| NodeScore {
+            node: dense.idx_to_id[idx].to_owned(),
+            score: visits[idx] / total,
         })
         .collect()
 }
@@ -171,8 +214,7 @@ pub fn related_by_ppr(
         .collect();
     related.sort_by(|a, b| {
         b.score
-            .partial_cmp(&a.score)
-            .unwrap_or(Ordering::Equal)
+            .total_cmp(&a.score)
             .then_with(|| locale_compare(&a.id, &b.id))
     });
     related.truncate(limit);

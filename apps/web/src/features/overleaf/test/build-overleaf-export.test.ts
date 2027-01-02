@@ -437,3 +437,27 @@ test("buildOverleafExportPackage output stays byte-identical to the Rust-built p
   );
   assert.deepEqual(out.warnings, ["Report has no sections — main.tex is an empty shell."]);
 });
+
+test("buildOverleafExportPackage preserves LaTeX-mode sections verbatim without double-escaping", () => {
+  const latexTree: ReportSectionTreeNode[] = [
+    {
+      section: {
+        id: "sec-latex",
+        title: "Method",
+        status: "drafting",
+        wordCount: 15,
+        sortOrder: 0,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        notes: "\\subsection{Objective}\nWe optimize \\textbf{ELBO} via \\cite{paper_p1} with $a_1 + b_2$.",
+      },
+      children: [],
+    },
+  ];
+  const result = buildOverleafExportPackage(latexTree, papers, { title: "LaTeX Demo" });
+  const main = result.files.find((f) => f.path === "main.tex")!.contents;
+  assert.ok(
+    main.includes("\\subsection{Objective}\nWe optimize \\textbf{ELBO} via \\cite{paper_p1} with $a_1 + b_2$."),
+    main,
+  );
+  assert.ok(!main.includes("\\textbackslash"), main);
+});

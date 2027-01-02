@@ -2,6 +2,7 @@
 //! actually cites, and one `references.bib` entry per paper. Ported from the former TS
 //! overleaf/application/bibtex-export.ts.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -130,6 +131,7 @@ fn escape_bib_field(value: &str) -> String {
 #[must_use]
 pub fn collect_cited_keys(latex: &str) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let Some(re) = CITE_RE.as_ref() else {
         return keys;
     };
@@ -138,7 +140,7 @@ pub fn collect_cited_keys(latex: &str) -> Vec<String> {
         for raw in list.split(',') {
             let key = js_trim(raw);
             // `\nocite{*}` names every entry, not a key.
-            if !key.is_empty() && key != "*" && !keys.iter().any(|k| k == key) {
+            if !key.is_empty() && key != "*" && seen.insert(key) {
                 keys.push(key.to_owned());
             }
         }
@@ -243,12 +245,14 @@ fn cite_paper(paper: &BibPaper) -> CiteKeyPaper {
 /// The cite key of each paper, in order, each made unique against the keys before it.
 #[must_use]
 pub fn paper_cite_keys(papers: &[BibPaper]) -> Vec<String> {
-    let mut used: Vec<String> = Vec::with_capacity(papers.len());
+    let mut out: Vec<String> = Vec::with_capacity(papers.len());
+    let mut used: HashSet<String> = HashSet::with_capacity(papers.len());
     for paper in papers {
-        let key = cite_key::unique_cite_key(&cite_paper(paper), &used);
-        used.push(key);
+        let key = cite_key::unique_cite_key_in_set(&cite_paper(paper), &used);
+        let _ = used.insert(key.clone());
+        out.push(key);
     }
-    used
+    out
 }
 
 /// The `.bib` text for entries already rendered, one blank line apart. `% (empty)` when none.

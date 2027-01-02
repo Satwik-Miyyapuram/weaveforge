@@ -10,12 +10,13 @@
  * - **One worker, one door.** Everything goes through `pen.send`; a second worker would double geometry.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { PromptDialog } from "@/components/prompt-dialog";
 import { ToolbarSlot } from "@/components/toolbar-slot";
 import { INK_A4_HEIGHT, INK_A4_WIDTH, type InkHand, type InkPaper, type InkNoteMeta, type RecognisedLine } from "@weaveforge/core";
 import { readyCore, typedCore } from "@/lib/rust-core";
 import { useWikilinkNavigation } from "@/lib/hooks/use-cite-links";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 
 import { INK_RENDER_COLOURS, type InkPalette } from "../render/parts-1";
 import type { InkWorkerMessage } from "../application/capture-protocol";
@@ -68,7 +69,14 @@ import { pasteFromClipboard } from "./ink-paste-menu";
 
 export type { InkHostDeps, InkHostPage, InkHostProps } from "./ink-host-types";
 
-export function InkHost({
+export function InkHost(props: InkHostProps) {
+  const held = useHeldWhileHidden(15_000);
+  const lastPageRef = useRef(props.initialPage ?? 0);
+  if (!held) return null;
+  return <InkHostInner {...props} initialPage={lastPageRef.current} lastPageRef={lastPageRef} />;
+}
+
+function InkHostInner({
   noteId,
   title,
   body,
@@ -77,8 +85,10 @@ export function InkHost({
   onSave,
   paperId = null,
   board,
-}: InkHostProps) {
+  lastPageRef,
+}: InkHostProps & { lastPageRef: MutableRefObject<number> }) {
   const [pageIndex, setPageIndex] = useState(initialPage);
+  lastPageRef.current = pageIndex;
   /**
    * The page on screen, live: an upload may resolve after the reader moved on, so async flows check
    * this rather than the `pageIndex` they closed over.

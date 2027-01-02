@@ -105,3 +105,18 @@ test("githubRemotePdfSources asks the shell once a minute", async () => {
   await githubRemotePdfSources({ isDesktop: true, fetchFn, now: () => 4e9 + 61_000 });
   assert.equal(calls, 2);
 });
+
+test("githubRemotePdfSources skips probing in docs-demo mode", async () => {
+  const g = globalThis as { window?: { weaveforge?: { version?: string; fetchTitle?: () => void } } };
+  const prevWindow = g.window;
+  let asked = false;
+  const fetchFn = (async () => ((asked = true), new Response(null, { status: 204 }))) as unknown as typeof fetch;
+  try {
+    g.window = { weaveforge: { version: "docs-demo", fetchTitle() {} } };
+    assert.deepEqual(await githubRemotePdfSources({ fetchFn, now: () => 5e9 }), {});
+    assert.equal(asked, false);
+  } finally {
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+  }
+});

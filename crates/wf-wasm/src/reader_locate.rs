@@ -9,9 +9,7 @@ use wf_core::reader::locate::{
     next_match_index, point_in_polygon,
 };
 
-use super::to_js;
-
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+use super::{from_js_json_only, to_js_json};
 
 /// [`point_in_polygon`]: is `(x, y)` inside the flat `x, y` polygon.
 #[wasm_bindgen(js_name = pointInPolygon)]
@@ -35,8 +33,8 @@ pub fn ink_paths_in_polygon_js(
     #[wasm_bindgen(unchecked_param_type = "readonly (readonly number[])[]")] paths: JsValue,
     #[wasm_bindgen(unchecked_param_type = "readonly number[]")] polygon: &[f64],
     share: Option<f64>,
-) -> JsResult<bool> {
-    let paths: Vec<Vec<f64>> = serde_wasm_bindgen::from_value(paths)?;
+) -> Result<bool, JsValue> {
+    let paths: Vec<Vec<f64>> = from_js_json_only(paths)?;
     let slices: Vec<&[f64]> = paths.iter().map(Vec::as_slice).collect();
     Ok(ink_paths_in_polygon(
         &slices,
@@ -54,9 +52,9 @@ pub fn ink_paths_in_polygon_js(
 pub fn find_document_matches_js(
     #[wasm_bindgen(unchecked_param_type = "readonly { pageIndex: number; text: string }[]")] pages: JsValue,
     query: &str,
-) -> JsResult<JsValue> {
-    let pages: Vec<DocumentPageText> = serde_wasm_bindgen::from_value(pages)?;
-    to_js(&find_document_matches(&pages, query))
+) -> Result<JsValue, JsValue> {
+    let pages: Vec<DocumentPageText> = from_js_json_only(pages)?;
+    to_js_json(&find_document_matches(&pages, query))
 }
 
 /// [`next_match_index`]: wraparound step; -1 when `total` is 0.

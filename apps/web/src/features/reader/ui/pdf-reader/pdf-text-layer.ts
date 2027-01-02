@@ -71,11 +71,24 @@ function shouldScaleText(item: PageTextItem): boolean {
 }
 
 let measureContext: CanvasRenderingContext2D | null | undefined;
+let measureFont = "";
 
-/** A canvas never added to the page: it measures text and holds no bitmap. */
+/** A canvas never added to the page: 0x0 so it measures text and holds no bitmap. */
 function context(): CanvasRenderingContext2D | null {
-  measureContext ??= document.createElement("canvas").getContext("2d");
+  if (measureContext === undefined) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 0;
+    canvas.height = 0;
+    measureContext = canvas.getContext("2d");
+  }
   return measureContext;
+}
+
+function setMeasureFont(ctx: CanvasRenderingContext2D, font: string): void {
+  if (measureFont !== font) {
+    ctx.font = font;
+    measureFont = font;
+  }
 }
 
 const ascents = new Map<string, number>();
@@ -87,7 +100,7 @@ function fontAscent(family: string): number {
   const ctx = context();
   let ratio = DEFAULT_FONT_ASCENT;
   if (ctx) {
-    ctx.font = `30px ${family}`;
+    setMeasureFont(ctx, `30px ${family}`);
     const metrics = ctx.measureText("");
     const ascent = metrics.fontBoundingBoxAscent;
     const descent = Math.abs(metrics.fontBoundingBoxDescent);
@@ -146,7 +159,7 @@ export function createPdfTextLayer(
     span.style.fontFamily = family;
     let transform = minSize > 1 ? `scale(${1 / minSize})` : "";
     if (item.str && ctx && shouldScaleText(item) && item.width) {
-      ctx.font = `${fontHeight * scale}px ${family}`;
+      setMeasureFont(ctx, `${(fontHeight * scale).toFixed(2)}px ${family}`);
       const natural = ctx.measureText(item.str).width;
       if (natural > 0) transform = `scaleX(${(item.width * scale) / natural}) ${transform}`;
     }

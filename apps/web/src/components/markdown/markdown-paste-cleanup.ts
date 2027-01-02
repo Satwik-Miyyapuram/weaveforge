@@ -4,6 +4,7 @@ import { EditorSelection, type ChangeSpec, type StateCommand } from "@codemirror
 import { EditorView, type Command, type KeyBinding } from "@codemirror/view";
 import type { CommaPlacement, PasteSettings, PdfTextOptions } from "@weaveforge/wasm";
 import { afterUrlPaste, type RemotePasteOptions } from "@/components/markdown/markdown-remote-paste";
+import { delimitedToLatexTable, delimitedToMarkdownTable, looksLikeTabularPaste } from "@/components/markdown/csv-table-convert";
 import { readyCore } from "@/lib/rust-core";
 import { showToast } from "@/lib/toast";
 
@@ -110,6 +111,26 @@ function handlePaste(
 
   const document = view.state.doc.toString();
   if (readyCore().pasteLandsInVerbatimContext(document, view.state.selection.main.from)) return false;
+
+  // Multi-line CSV/TSV pasted directly while writing becomes a Markdown table in
+  // one undoable step, with a 1-click "Copy LaTeX" option in the toast.
+  if (looksLikeTabularPaste(raw)) {
+    const mdTable = delimitedToMarkdownTable(raw);
+    if (mdTable) {
+      event.preventDefault();
+      insertAsOneStep(view, mdTable);
+      showToast("Pasted as Markdown table", {
+        label: "Copy LaTeX",
+        run: () => {
+          void navigator.clipboard
+            .writeText(delimitedToLatexTable(raw))
+            .then(() => showToast("Copied LaTeX table"))
+            .catch(() => showToast("Clipboard unavailable"));
+        },
+      });
+      return true;
+    }
+  }
 
   const result = readyCore().cleanPastedText(raw, current);
 

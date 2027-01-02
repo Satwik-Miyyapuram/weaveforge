@@ -26,9 +26,9 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the helper has to print its ready line.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Close the .NET helper process after this long with no requests, reclaiming its RSS.
-const IDLE_EVICT: Duration = Duration::from_secs(300);
+const IDLE_EVICT: Duration = Duration::from_secs(60);
 /// How often the idle watcher checks `last_used`.
-const IDLE_WATCH_EVERY: Duration = Duration::from_secs(60);
+const IDLE_WATCH_EVERY: Duration = Duration::from_secs(15);
 /// Longest protocol line accepted from the helper, in bytes.
 pub const INK_MAX_LINE_BYTES: usize = 1024 * 1024;
 
@@ -351,6 +351,7 @@ pub struct InkRecogniser {
     ready_timeout: Duration,
     diagnostic: Diagnostic,
     slot: Arc<Mutex<Slot>>,
+    start_gate: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -387,6 +388,20 @@ struct Session {
 struct Slot {
     disposed: bool,
     session: Option<Arc<Session>>,
+    /// Remember a `false` haptics probe across idle shutdowns so non-haptic
+    /// machines do not respawn the .NET helper just to probe haptics again.
+    haptics_unavailable: bool,
+}
+
+#[derive(Serialize)]
+struct RecogniseOut<'a> {
+    id: u64,
+    r#type: &'static str,
+    lines: &'a [InkRecognitionLineInput],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vocabulary: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lang: Option<&'a str>,
 }
 
 impl InkRecogniser {
@@ -400,6 +415,7 @@ impl InkRecogniser {
             ready_timeout: options.ready_timeout,
             diagnostic: options.on_diagnostic,
             slot: Arc::new(Mutex::new(Slot::default())),
+            start_gate: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -417,21 +433,26 @@ impl InkRecogniser {
             .ready_session()
             .await
             .ok_or_else(|| INK_NOT_AVAILABLE.to_owned())?;
-        let mut body = json!({"type": "recognise", "lines": request.lines});
-        if let Some(object) = body.as_object_mut() {
-            if let Some(vocabulary) = request.vocabulary {
-                let _ = object.insert("vocabulary".to_owned(), json!(vocabulary));
-            }
-            if let Some(lang) = request.lang {
-                let _ = object.insert("lang".to_owned(), json!(lang));
-            }
-        }
-        let reply = self.ask(&session, body).await?;
+        let reply = self
+            .ask_serialized(&session, |id| {
+                serde_json::to_string(&RecogniseOut {
+                    id,
+                    r#type: "recognise",
+                    lines: &request.lines,
+                    vocabulary: request.vocabulary.as_deref(),
+                    lang: request.lang.as_deref(),
+                })
+                .unwrap_or_default()
+            })
+            .await?;
         serde_json::from_value(reply).map_err(|_| INK_FAILED.to_owned())
     }
 
     /// Asks the helper whether haptics are available; the answer is cached.
     pub async fn haptics_available(&self) -> bool {
+        if lock_or_recover(&self.slot).haptics_unavailable {
+            return false;
+        }
         let Some(session) = self.ready_session().await else {
             return false;
         };
@@ -441,10 +462,14 @@ impl InkRecogniser {
         }
         let Ok(reply) = self.ask(&session, json!({"type": "haptics-probe"})).await else {
             lock_or_recover(&session.shared.state).haptics = Some(false);
+            lock_or_recover(&self.slot).haptics_unavailable = true;
             return false;
         };
         let available = reply.get("available").and_then(Value::as_bool) == Some(true);
         lock_or_recover(&session.shared.state).haptics = Some(available);
+        if !available {
+            lock_or_recover(&self.slot).haptics_unavailable = true;
+        }
         available
     }
 
@@ -501,44 +526,63 @@ impl InkRecogniser {
             .filter(|session| session.shared.is_open())
     }
 
-    fn live_or_start(&self) -> Option<Arc<Session>> {
-        let mut slot = lock_or_recover(&self.slot);
-        if slot.disposed {
-            return None;
+    async fn live_or_start(&self) -> Option<Arc<Session>> {
+        if let Some(session) = self.live_session() {
+            return Some(session);
         }
-        // Drop a dead session so its child is killed; the next call starts a fresh one.
-        if slot
-            .session
-            .as_ref()
-            .is_some_and(|session| !session.shared.is_open())
-        {
-            slot.session = None;
-        }
-        if slot.session.is_none()
-            && let Some(executable) = self.executable.as_deref()
-        {
-            match (self.spawner)(executable) {
-                Ok((writer, reader)) => {
-                    slot.session = Some(Session::start(
-                        writer,
-                        reader,
-                        Arc::clone(&self.diagnostic),
-                        Arc::downgrade(&self.slot),
-                    ));
+        let _start = self.start_gate.lock().await;
+        let executable = {
+            let mut slot = lock_or_recover(&self.slot);
+            if slot.disposed {
+                return None;
+            }
+            // Drop a dead session so its child is killed; the next call starts a fresh one.
+            if slot
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.shared.is_open())
+            {
+                slot.session = None;
+            }
+            if let Some(session) = slot.session.clone() {
+                return Some(session);
+            }
+            self.executable.clone()?
+        };
+        let spawner = Arc::clone(&self.spawner);
+        let spawned = {
+            let executable = executable.clone();
+            tokio::task::spawn_blocking(move || spawner(&executable))
+                .await
+                .unwrap_or_else(|err| Err(io::Error::other(err)))
+        };
+        match spawned {
+            Ok((writer, reader)) => {
+                let mut slot = lock_or_recover(&self.slot);
+                if slot.disposed {
+                    return None;
                 }
-                Err(error) => (self.diagnostic)(&format!(
+                let session = Session::start(
+                    writer,
+                    reader,
+                    Arc::clone(&self.diagnostic),
+                    Arc::downgrade(&self.slot),
+                );
+                slot.session = Some(Arc::clone(&session));
+                Some(session)
+            }
+            Err(error) => {
+                (self.diagnostic)(&format!(
                     "{INK_START_FAILED} {}: {error}",
                     executable.display()
-                )),
+                ));
+                None
             }
         }
-        slot.session
-            .clone()
-            .filter(|session| session.shared.is_open())
     }
 
     async fn ready_session(&self) -> Option<Arc<Session>> {
-        let session = self.live_or_start()?;
+        let session = self.live_or_start().await?;
         let mut ready = session.shared.ready.subscribe();
         let outcome = tokio::time::timeout(
             self.ready_timeout,
@@ -569,6 +613,16 @@ impl InkRecogniser {
     }
 
     async fn ask(&self, session: &Session, mut body: Value) -> Reply {
+        self.ask_serialized(session, move |id| {
+            if let Some(object) = body.as_object_mut() {
+                let _ = object.insert("id".to_owned(), json!(id));
+            }
+            body.to_string()
+        })
+        .await
+    }
+
+    async fn ask_serialized(&self, session: &Session, encode: impl FnOnce(u64) -> String) -> Reply {
         let (id, reply) = {
             let mut state = lock_or_recover(&session.shared.state);
             if !state.open {
@@ -581,10 +635,7 @@ impl InkRecogniser {
             let _ = state.pending.insert(id, sender);
             (id, receiver)
         };
-        if let Some(object) = body.as_object_mut() {
-            let _ = object.insert("id".to_owned(), json!(id));
-        }
-        if !session.send(body.to_string()) {
+        if !session.send(encode(id)) {
             let _ = lock_or_recover(&session.shared.state).pending.remove(&id);
             let reason = if session.outbox.is_closed() {
                 INK_STOPPED

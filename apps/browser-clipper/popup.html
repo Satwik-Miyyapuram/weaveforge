@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeaveForge Clipper</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="head">
+      <div class="brand">
+        <strong>WeaveForge Clipper</strong>
+        <span id="status-dot" class="dot" role="img" title="Connection status" aria-label="Connection status"></span>
+      </div>
+      <button id="toggle-settings" class="btn-ghost" type="button">Connection</button>
+    </header>
+
+    <section id="settings-panel" class="panel hidden">
+      <label class="field">
+        <span>Local API URL</span>
+        <input id="api-url" type="url" value="http://127.0.0.1:27123/mcp" />
+      </label>
+      <label class="field">
+        <span>Local token (from Settings → AI &amp; MCP)</span>
+        <input id="api-token" type="password" placeholder="Paste your WeaveForge local token" />
+      </label>
+      <div class="row">
+        <button id="save-settings" class="btn-primary" type="button">Save &amp; connect</button>
+        <span id="settings-msg" class="muted"></span>
+      </div>
+    </section>
+
+    <main id="clip-main">
+      <div class="tabs" role="tablist">
+        <button id="tab-paper" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="paper-fields">Save paper</button>
+        <button id="tab-note" class="tab" type="button" role="tab" aria-selected="false" aria-controls="note-fields">Clip note</button>
+      </div>
+
+      <label class="field">
+        <span>Project</span>
+        <select id="project-select">
+          <option value="">Default project</option>
+        </select>
+      </label>
+
+      <div id="paper-fields" class="stack" role="tabpanel" aria-labelledby="tab-paper">
+        <label class="field">
+          <span>Title</span>
+          <input id="paper-title" type="text" placeholder="Paper title" />
+        </label>
+        <label class="field">
+          <span>Authors (comma-separated)</span>
+          <input id="paper-authors" type="text" placeholder="A. Author, B. Author" />
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>Year</span>
+            <input id="paper-year" type="number" min="1000" max="3000" placeholder="2026" />
+          </label>
+          <label class="field">
+            <span>DOI / arXiv</span>
+            <input id="paper-doi" type="text" placeholder="10.48550/arXiv..." />
+          </label>
+        </div>
+        <label class="field">
+          <span>URL</span>
+          <input id="paper-url" type="url" placeholder="https://..." />
+        </label>
+      </div>
+
+      <div id="note-fields" class="stack hidden" role="tabpanel" aria-labelledby="tab-note">
+        <label class="field">
+          <span>Note title</span>
+          <input id="note-title" type="text" placeholder="Page title" />
+        </label>
+        <label class="field">
+          <span>Markdown body</span>
+          <textarea id="note-body" rows="6" placeholder="Clipped content..."></textarea>
+        </label>
+      </div>
+
+      <div class="footer">
+        <button id="submit-btn" class="btn-primary full" type="button">Save to WeaveForge</button>
+        <p id="result-msg" class="msg" role="status" aria-live="polite"></p>
+      </div>
+    </main>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

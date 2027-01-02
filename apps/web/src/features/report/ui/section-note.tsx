@@ -1,7 +1,7 @@
 "use client";
 
 import { InlineError } from "@/components/form-error";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { materializeBlobImages, REPORT_STATUSES, type ReportSection, type ReportStatus } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { BackButton } from "@/components/back-button";
@@ -26,6 +26,20 @@ import { Button } from "@/components/button";
 import { Modal, ModalActions } from "@/components/modal";
 import { ViewSwitch } from "@/components/view-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
+import dynamic from "next/dynamic";
+import { Markdown } from "@/components/markdown/markdown";
+const LatexSectionEditor = dynamic(
+  () => import("./latex-section-editor").then((m) => m.LatexSectionEditor),
+  { ssr: false },
+);
+import {
+  latexToMarkdownPreview,
+  loadSectionFormat,
+  markdownToLatexDraft,
+  saveSectionFormat,
+  type SectionFormat,
+} from "../application/latex-section";
+import { paperCiteKey } from "../application/report-bibliography";
 
 /** A section is text only in DocumentModeSwitch; Read toggles cleanly beside it. */
 const SECTION_MODES = ["edit"] as const;
@@ -63,21 +77,28 @@ export function SectionNote({
   const [busy, setBusy] = useState(false);
   // A section opens in Text, as in the Editor; a reader without rights reads.
   const [mode, setMode] = useState<SectionMode>("edit");
+  const [format, setFormat] = useState<SectionFormat>(() => loadSectionFormat(section.id, section.notes ?? ""));
+  const [draftNotes, setDraftNotes] = useState<string>(section.notes ?? "");
   const editing = !readOnly && mode === "edit";
+
+  useEffect(() => {
+    setDraftNotes(section.notes ?? "");
+  }, [section.id, section.notes]);
+
   const [saveError, setSaveError] = useState<string | null>(null);
   const [readView, setReadView] = useState(false);
   const [editDetailsOpen, setEditDetailsOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(section.title);
   const [editBusy, setEditBusy] = useState(false);
   // Filled in while the editor is on screen, so the buttons can insert at the caret.
-  const editorHandle = useRef<EditorHandle | null>(null);
+  const editorHandle = useRef<(EditorHandle & { flush?: () => string | null; getText?: () => string }) | null>(null);
   const { completions } = useCiteLinkCatalog();
   const [citationFormat, setCitationFormat] = useCitationFormatPreference();
   const [pickingArtifact, setPickingArtifact] = useState(false);
   const [visual, setVisual] = useMdVisualMode();
   const previewSection = usePreviewSideSection(mode);
 
-  const hasNotes = Boolean(section.notes?.trim());
+  const hasNotes = Boolean(draftNotes.trim());
   const { words, target, pct: progress } = rolled ?? readyCore().sectionProgress({ section, children: [] });
   const meta = [
     target ? `${words.toLocaleString()} / ${target.toLocaleString()} words` : `${words.toLocaleString()} words`,
@@ -132,6 +153,61 @@ export function SectionNote({
     [onReplace, runSave, section.id],
   );
 
+  /** Flushes the active editor buffer (LaTeX or Markdown) and updates local draft state. */
+  function flushActiveEditor(): string {
+    const handle = editorHandle.current;
+    if (handle?.flush) {
+      const flushed = handle.flush();
+      if (flushed !== null) {
+        setDraftNotes(flushed);
+        return flushed;
+      }
+    }
+    const live = handle?.getText?.() ?? handle?.text?.();
+    if (live !== undefined) {
+      setDraftNotes(live);
+      if (live !== (section.notes ?? "")) {
+        void saveNotes(live);
+      }
+      return live;
+    }
+    return draftNotes;
+  }
+
+  function switchFormat(next: SectionFormat) {
+    if (next === format) return;
+    flushActiveEditor();
+    setFormat(next);
+    saveSectionFormat(section.id, next);
+  }
+
+  function toggleReadView(nextRead: boolean) {
+    if (nextRead && !readView) {
+      flushActiveEditor();
+    }
+    setReadView(nextRead);
+  }
+
+  function convertDraftToLatex() {
+    const liveBody = editorHandle.current?.getText?.() ?? editorHandle.current?.text?.() ?? draftNotes;
+    const byTitle = new Map(
+      completions
+        .filter((c) => c.paper)
+        .map((c) => {
+          const p = c.paper!;
+          return [
+            c.title.toLowerCase(),
+            paperCiteKey({ bibtex: p.bibtex, authors: [...p.authors], year: p.year }),
+          ] as const;
+        }),
+    );
+    const converted = markdownToLatexDraft(liveBody, (t) => byTitle.get(t.toLowerCase()) ?? null);
+    setDraftNotes(converted);
+    setFormat("latex");
+    saveSectionFormat(section.id, "latex");
+    void saveNotes(converted);
+  }
+
   /**
    * A snippet from the pickers: at the caret while editing, else added to the
    * end of the section, which stays in Read so the reader sees it land.
@@ -142,7 +218,9 @@ export function SectionNote({
       editor.insert(`\n\n${snippet}\n`);
       return;
     }
-    void saveNotes(`${(section.notes ?? "").trimEnd()}\n\n${snippet}\n`);
+    const next = `${draftNotes.trimEnd()}\n\n${snippet}\n`;
+    setDraftNotes(next);
+    void saveNotes(next);
   }
 
   // Back to the report at once; the delete runs when the Undo toast closes.
@@ -165,15 +243,26 @@ export function SectionNote({
         />
         <div className="record-actions">
           {!readOnly && (
-            <ViewSwitch
-              label="Section view"
-              value={readView ? "read" : "edit"}
-              onChange={(next) => setReadView(next === "read")}
-              options={[
-                { value: "edit", label: "Edit" },
-                { value: "read", label: "Read" },
-              ]}
-            />
+            <>
+              <ViewSwitch
+                label="Section format"
+                value={format}
+                onChange={(next) => switchFormat(next as SectionFormat)}
+                options={[
+                  { value: "markdown", label: "Markdown" },
+                  { value: "latex", label: "LaTeX" },
+                ]}
+              />
+              <ViewSwitch
+                label="Section view"
+                value={readView ? "read" : "edit"}
+                onChange={(next) => toggleReadView(next === "read")}
+                options={[
+                  { value: "edit", label: "Edit" },
+                  { value: "read", label: "Read" },
+                ]}
+              />
+            </>
           )}
           <CommentsToggle
             resourceType="report_section"
@@ -192,6 +281,15 @@ export function SectionNote({
               <CardMenu
                 label="More section actions"
                 items={[
+                  ...(format === "markdown" && hasNotes
+                    ? [
+                        {
+                          id: "convert-to-latex",
+                          label: "Convert draft to LaTeX",
+                          onSelect: convertDraftToLatex,
+                        },
+                      ]
+                    : []),
                   {
                     id: "edit-details",
                     label: "Rename section…",
@@ -276,31 +374,48 @@ export function SectionNote({
             )}
             {/* The Editor's own document host, as a section tab mounts it:
                 Edit and Read here are that code, not a copy of it. */}
-            <DocumentToolbar
-              lead={!readOnly && !readView ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
-              end={!readOnly && !readView ? <DocumentViewToggles mode={mode} visual={visual} onVisual={setVisual} /> : undefined}
-              editor={editing && !readView ? editorHandle : undefined}
-              onError={setSaveError}
-              insertItems={
-                editing && !busy
-                  ? [{ label: "Experiment figure or table…", title: "Insert an experiment figure or results table", onSelect: () => setPickingArtifact(true) }]
-                  : undefined
-              }
-              moreSections={editing ? [...(previewSection ? [previewSection] : []), citeAsSection(citationFormat, setCitationFormat)] : undefined}
-            >
-            <DocumentBody
-              key={editorKey}
-              tab={{ kind: "report_section", id: section.id }}
-              mode={editing && !readView ? "edit" : "read"}
-              body={section.notes ?? ""}
-              completions={completions}
-              citationFormat={citationFormat}
-              skipArtifactResolve={sharedContent}
-              onSave={readOnly ? async () => undefined : saveNotes}
-              handleRef={editorHandle}
-              onError={setSaveError}
-            />
-            </DocumentToolbar>
+            {format === "latex" ? (
+              editing && !readView ? (
+                <LatexSectionEditor
+                  key={`${editorKey}-latex`}
+                  value={draftNotes}
+                  completions={completions}
+                  readOnly={readOnly}
+                  onSave={readOnly ? async () => undefined : saveNotes}
+                  handleRef={editorHandle}
+                />
+              ) : (
+                <div className="summary">
+                  <Markdown>{latexToMarkdownPreview(draftNotes)}</Markdown>
+                </div>
+              )
+            ) : (
+              <DocumentToolbar
+                lead={!readOnly && !readView ? <DocumentModeSwitch modes={SECTION_MODES} mode={mode} onMode={setMode} /> : undefined}
+                end={!readOnly && !readView ? <DocumentViewToggles mode={mode} visual={visual} onVisual={setVisual} /> : undefined}
+                editor={editing && !readView ? editorHandle : undefined}
+                onError={setSaveError}
+                insertItems={
+                  editing && !busy
+                    ? [{ label: "Experiment figure or table…", title: "Insert an experiment figure or results table", onSelect: () => setPickingArtifact(true) }]
+                    : undefined
+                }
+                moreSections={editing ? [...(previewSection ? [previewSection] : []), citeAsSection(citationFormat, setCitationFormat)] : undefined}
+              >
+              <DocumentBody
+                key={editorKey}
+                tab={{ kind: "report_section", id: section.id }}
+                mode={editing && !readView ? "edit" : "read"}
+                body={draftNotes}
+                completions={completions}
+                citationFormat={citationFormat}
+                skipArtifactResolve={sharedContent}
+                onSave={readOnly ? async () => undefined : saveNotes}
+                handleRef={editorHandle}
+                onError={setSaveError}
+              />
+              </DocumentToolbar>
+            )}
           </div>
         )}
         {saveError && <InlineError>{saveError}</InlineError>}

@@ -4,17 +4,37 @@
 
 use std::collections::HashMap;
 
-use js_sys::{Array, Map, Object, Reflect, Set};
-use serde::de::DeserializeOwned;
+use js_sys::Array;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wf_core::relations::graph_build::{self, GraphBuildInput};
 
-use super::to_js;
+use super::{from_js_json_only, from_js_json_only_opt, to_js_json};
 
-/// The items of an optional array argument; `undefined` is empty.
-fn items<T: DeserializeOwned>(value: Option<JsValue>) -> Result<Vec<T>, serde_wasm_bindgen::Error> {
-    value.map_or_else(|| Ok(Vec::new()), serde_wasm_bindgen::from_value)
+#[wasm_bindgen(inline_js = r#"
+export function hydrateGraphBuildResult(raw) {
+    const neighbors = new Map();
+    const links = raw.data.links;
+    for (let i = 0; i < links.length; i++) {
+        const l = links[i];
+        let a = neighbors.get(l.source);
+        if (!a) { a = new Set(); neighbors.set(l.source, a); }
+        a.add(l.target);
+        let b = neighbors.get(l.target);
+        if (!b) { b = new Set(); neighbors.set(l.target, b); }
+        b.add(l.source);
+    }
+    return {
+        data: raw.data,
+        neighbors,
+        tagToPapers: new Map(Object.entries(raw.tagToPapers)),
+        tagToNotes: new Map(Object.entries(raw.tagToNotes)),
+    };
+}
+"#)]
+extern "C" {
+    #[wasm_bindgen(js_name = hydrateGraphBuildResult)]
+    fn hydrate_graph_build_result(raw: JsValue) -> JsValue;
 }
 
 /// List id to member ids, from a `Map` of `Set`s; `undefined` is empty.
@@ -34,23 +54,6 @@ fn membership_of(
             Ok((id, ids))
         })
         .collect()
-}
-
-/// `record[key]` as a `Map` in `Object.entries` order, each value wrapped in a `Set` when `as_sets`.
-fn map_of(record: &JsValue, key: &str, as_sets: bool) -> Result<Map, JsValue> {
-    let record: Object = Reflect::get(record, &JsValue::from_str(key))?.unchecked_into();
-    let out = Map::new();
-    for entry in Object::entries(&record).iter() {
-        let entry: Array = entry.unchecked_into();
-        let value = entry.get(1);
-        let value = if as_sets {
-            Set::new(&value).into()
-        } else {
-            value
-        };
-        let _ = out.set(&entry.get(0), &value);
-    }
-    Ok(out)
 }
 
 /// [`build_graph_data`](graph_build::build_graph_data): nodes, links and lookups for one graph view.
@@ -80,36 +83,15 @@ pub fn build_graph_data_js(
     >,
 ) -> Result<JsValue, JsValue> {
     let input = GraphBuildInput {
-        papers: serde_wasm_bindgen::from_value(papers)?,
-        relations: serde_wasm_bindgen::from_value(relations)?,
-        settings: serde_wasm_bindgen::from_value(settings)?,
+        papers: from_js_json_only(papers)?,
+        relations: from_js_json_only(relations)?,
+        settings: from_js_json_only(settings)?,
         membership: membership_of(membership)?,
-        lists: items(lists)?,
-        notes: items(notes)?,
-        sections: items(sections)?,
-        experiments: items(experiments)?,
+        lists: from_js_json_only_opt(lists)?,
+        notes: from_js_json_only_opt(notes)?,
+        sections: from_js_json_only_opt(sections)?,
+        experiments: from_js_json_only_opt(experiments)?,
     };
-    let raw = to_js(&graph_build::build_graph_data(&input))?;
-    let out = Object::new();
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("data"),
-        &Reflect::get(&raw, &JsValue::from_str("data"))?,
-    )?;
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("neighbors"),
-        &map_of(&raw, "neighbors", true)?.into(),
-    )?;
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("tagToPapers"),
-        &map_of(&raw, "tagToPapers", false)?.into(),
-    )?;
-    let _ = Reflect::set(
-        &out,
-        &JsValue::from_str("tagToNotes"),
-        &map_of(&raw, "tagToNotes", false)?.into(),
-    )?;
-    Ok(out.into())
+    let raw = to_js_json(&graph_build::build_graph_data_parts(&input))?;
+    Ok(hydrate_graph_build_result(raw))
 }

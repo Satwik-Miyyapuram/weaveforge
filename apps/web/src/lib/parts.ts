@@ -61,7 +61,13 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // Defer revocation so WebKit/Tauri webviews finish initiating the download.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Triggers a browser download of a UTF-8 text payload under the given filename. */
+export function downloadTextFile(filename: string, content: string, mimeType: string): void {
+  downloadBlob(new Blob([content], { type: mimeType }), filename);
 }
 
 /**

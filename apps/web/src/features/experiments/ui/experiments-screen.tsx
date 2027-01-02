@@ -20,7 +20,7 @@ import { CardColumns } from "@/components/card-columns";
 import { ShareButton, usePinnedOwnerNames } from "@/features/sharing";
 import { usePersistedState } from "@/lib/hooks/parts";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
-import { emptyArray, emptyMap } from "@/lib/parts";
+import { downloadTextFile, emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { ExperimentsScreenData } from "@/features/experiments/application/parts";
 import { desktop } from "@/lib/desktop/desktop-bridge";
@@ -42,6 +42,7 @@ import { Button } from "@/components/button";
 import { AddButton, MoreMenu } from "@/components/header-actions";
 import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { readyCore } from "@/lib/rust-core";
+import { experimentsToCsv, experimentsToLatex } from "../application/experiment-latex";
 
 type ExperimentsViewData = ExperimentsScreenData & { ownerNames: Map<string, string> };
 
@@ -169,8 +170,12 @@ export function ExperimentsScreen() {
 
   const ticked = useMemo(() => tickedRaw ?? visible.slice(0, 3).map((e) => e.id), [tickedRaw, visible]);
   const toggleTicked = useCallback(
-    (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]),
-    [ticked],
+    (id: string) =>
+      setTicked((prev) => {
+        const cur = prev ?? visible.slice(0, 3).map((e) => e.id);
+        return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      }),
+    [visible],
   );
   const eyebrow = useMemo(() => {
     const base = experimentsEyebrow(items);
@@ -211,6 +216,43 @@ export function ExperimentsScreen() {
                     // One page holds every token (DA-132); its form starts on Experiments.
                     onSelect: () => router.push("/settings#settings-tokens"),
                   }]
+                : []),
+              ...(visible.length > 0
+                ? [
+                    {
+                      id: "copy-latex",
+                      label: "Copy LaTeX table",
+                      title: "Copy visible or ticked runs as a publication-ready booktabs LaTeX table with bold best metrics",
+                      onSelect: () => {
+                        const target =
+                          view === "compare" && ticked.length > 0
+                            ? visible.filter((e) => ticked.includes(e.id))
+                            : visible;
+                        const tex = experimentsToLatex(target, {
+                          isLowerBetter: (k) => readyCore().metricLowerIsBetter(k),
+                          caption: "Experiment comparison",
+                        });
+                        void navigator.clipboard
+                          .writeText(tex)
+                          .then(() => showToast(`Copied LaTeX table (${target.length} run${target.length === 1 ? "" : "s"})`))
+                          .catch(() => showToast("Clipboard unavailable"));
+                      },
+                    },
+                    {
+                      id: "download-csv",
+                      label: "Download CSV",
+                      title: "Download visible or ticked experiment runs as CSV",
+                      onSelect: () => {
+                        const target =
+                          view === "compare" && ticked.length > 0
+                            ? visible.filter((e) => ticked.includes(e.id))
+                            : visible;
+                        const csv = experimentsToCsv(target);
+                        downloadTextFile("experiments.csv", csv, "text/csv;charset=utf-8");
+                        showToast(`Downloaded experiments.csv (${target.length} run${target.length === 1 ? "" : "s"})`);
+                      },
+                    },
+                  ]
                 : []),
               ...(items.length > 0
                 ? [{
@@ -316,7 +358,7 @@ export function ExperimentsScreen() {
 
       {visible.length > 0 &&
         (view === "compare" ? (
-          <CompareView experiments={visible} selected={ticked} onToggle={toggleTicked} />
+          <CompareView experiments={visible} selected={ticked} onToggle={toggleTicked} onSetSelected={setTicked} />
         ) : (
           // Masonry like Papers and Notes, wider: a run card carries charts and chips.
           <CardColumns

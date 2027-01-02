@@ -188,9 +188,14 @@ export function useInkPageLifecycle(deps: InkPageLifecycleDeps) {
     setSelection([]);
     recognitionReset();
     let live = true;
-    void requestModel().then((model) => {
-      if (live) recognitionOnModelLoaded(model, metaRef.current.engine);
-    });
+    void requestModel().then(
+      (model) => {
+        if (live) recognitionOnModelLoaded(model, metaRef.current.engine);
+      },
+      () => {
+        // Worker disposed or unavailable before answering; ignore.
+      },
+    );
     return () => {
       live = false;
     };

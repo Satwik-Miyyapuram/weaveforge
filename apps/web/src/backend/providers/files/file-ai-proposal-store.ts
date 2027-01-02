@@ -51,9 +51,27 @@ function findSecretKey(value: unknown, at: string): string | null {
 }
 
 export class FileAiProposalStore implements IAiProposalStore {
+  /** Per-id FIFO queue so concurrent claims/saves cannot double-execute a proposal. */
+  private readonly queue = new Map<string, Promise<unknown>>();
+
   constructor(private readonly fs: IWorkspaceFs) {}
 
-  async save(proposal: AiWriteProposal): Promise<void> {
+  private enqueue<R>(id: string, fn: () => Promise<R>): Promise<R> {
+    const prior = this.queue.get(id) ?? Promise.resolve();
+    const run = prior.then(fn);
+    const tail = run.catch(() => undefined);
+    this.queue.set(id, tail);
+    void tail.then(() => {
+      if (this.queue.get(id) === tail) this.queue.delete(id);
+    });
+    return run;
+  }
+
+  save(proposal: AiWriteProposal): Promise<void> {
+    return this.enqueue(proposal.id, () => this.saveNow(proposal));
+  }
+
+  private async saveNow(proposal: AiWriteProposal): Promise<void> {
     const secret = findSecretKey(proposal, "");
     if (secret) {
       throw new Error(`Not saved: this would put a secret (${secret}) in a workspace file that syncs.`);
@@ -80,12 +98,33 @@ export class FileAiProposalStore implements IAiProposalStore {
     return (await this.listAll()).filter((p) => p.status === "pending");
   }
 
-  async claimPending(id: string): Promise<boolean> {
-    // Single device: read-then-write is the atomic step.
-    const current = await this.getById(id);
-    if (current?.status !== "pending") return false;
-    await this.save({ ...current, status: "executing" });
-    return true;
+  claimPending(id: string): Promise<boolean> {
+    return this.enqueue(id, async () => {
+      const path = this.pathOf(id);
+      if (!(await this.fs.stat(path))) return false;
+      let raw: string;
+      let parsed: unknown;
+      try {
+        raw = await this.fs.readText(path);
+        parsed = JSON.parse(raw);
+      } catch {
+        return false;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+      const current = parsed as AiWriteProposal;
+      if (current.status !== "pending") return false;
+      const next: AiWriteProposal = { ...current, status: "executing" };
+      const secret = findSecretKey(next, "");
+      if (secret) {
+        throw new Error(`Not saved: this would put a secret (${secret}) in a workspace file that syncs.`);
+      }
+      const nextText = `${JSON.stringify(next, null, 2)}\n`;
+      if (this.fs.writeTextIf) {
+        return this.fs.writeTextIf(path, nextText, raw);
+      }
+      await this.fs.writeFile(path, nextText);
+      return true;
+    });
   }
 
   private pathOf(id: string): string {

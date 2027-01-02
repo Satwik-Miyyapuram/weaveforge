@@ -310,11 +310,11 @@ export default function CanvasEditor({ path, body, onSave, filePaths, onOpenFile
   /** The ids plus the nodes inside any group among them: a group carries its members, as in Obsidian. */
   const withMembers = useCallback((selection: ReadonlySet<string>): Set<string> => {
     const ids = new Set(selection);
+    const groups = fileRef.current.nodes.filter((node) => selection.has(node.id) && node.type === "group");
+    if (groups.length === 0) return ids;
     const text = JSON.stringify(fileRef.current);
-    for (const node of fileRef.current.nodes) {
-      if (selection.has(node.id) && node.type === "group") {
-        for (const member of readyCore().canvasGroupMembers(text, node.id)) ids.add(member);
-      }
+    for (const node of groups) {
+      for (const member of readyCore().canvasGroupMembers(text, node.id)) ids.add(member);
     }
     return ids;
   }, []);

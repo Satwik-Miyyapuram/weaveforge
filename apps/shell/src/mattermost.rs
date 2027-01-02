@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -413,14 +413,14 @@ async fn sign_in_window(
     if app.get_webview_window(SIGNIN_LABEL).is_none() {
         open_window(app, &MATTERMOST_WINDOW, login).map_err(|()| SIGN_IN_NOT_OPENED.to_owned())?;
     }
-    let client = post_client().map_err(|_| SERVER_UNREACHABLE.to_owned())?;
+    let client = shared_post_client()?;
     let cookies = WindowCookies {
         app: app.clone(),
         server: tauri::Url::parse(server.as_str()).map_err(|_| BAD_SERVER_URL.to_owned())?,
         label: SIGNIN_LABEL,
         cookie: SESSION_COOKIE,
     };
-    let (client_ref, server_ref) = (&client, &server);
+    let (client_ref, server_ref) = (client, &server);
     let token =
         wait_for_token(
             &cookies,
@@ -506,6 +506,15 @@ async fn refusal_body(mut reply: reqwest::Response) -> String {
         .to_owned()
 }
 
+static MATTERMOST_CLIENT: OnceLock<Result<reqwest::Client, ()>> = OnceLock::new();
+
+fn shared_post_client() -> Result<&'static reqwest::Client, String> {
+    MATTERMOST_CLIENT
+        .get_or_init(|| post_client().map_err(|_| ()))
+        .as_ref()
+        .map_err(|()| SERVER_UNREACHABLE.to_owned())
+}
+
 /// Builds the HTTP client for Mattermost requests with redirects explicitly disabled so Bearer
 /// tokens are never forwarded across redirect hops, and with a custom DNS resolver that blocks
 /// link-local, cloud metadata, unspecified, multicast, and broadcast addresses after resolution.
@@ -543,8 +552,8 @@ pub async fn mattermost_sign_in(
 #[tauri::command]
 #[specta::specta]
 pub async fn mattermost_post(post: MattermostPost) -> Result<MattermostReply, ShellError> {
-    let client = post_client().map_err(|_| ShellError::from(SERVER_UNREACHABLE.to_owned()))?;
-    post_with(&client, &post, POST_TIMEOUT)
+    let client = shared_post_client().map_err(ShellError::from)?;
+    post_with(client, &post, POST_TIMEOUT)
         .await
         .map_err(ShellError::from)
 }

@@ -1,6 +1,8 @@
 //! PostgREST calls made as the caller (anon key + the caller's bearer), as the web's
 //! `sdkDbForUserToken` does, so row-level security applies to the caller.
 
+use std::time::Duration;
+
 use reqwest::{Method, Response};
 use serde_json::Value;
 
@@ -9,6 +11,8 @@ use crate::capped_body::{REPLY_CAP, read_capped};
 /// Largest 2xx reply read from PostgREST. Selects here are per-user or paged, so a
 /// reply this big means something is wrong; it fails as an unexpected reply.
 const DB_REPLY_CAP: usize = 32 * 1024 * 1024;
+/// Total per-request timeout for PostgREST calls.
+const DB_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A failed database call: the PostgREST error code when there is one, and a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +223,7 @@ impl<'a> UserDb<'a> {
         let mut request = self
             .client
             .request(method, url)
+            .timeout(DB_TIMEOUT)
             .header("apikey", self.anon_key)
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Accept", "application/json");

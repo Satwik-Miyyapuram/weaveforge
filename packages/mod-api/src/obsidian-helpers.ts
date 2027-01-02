@@ -58,14 +58,16 @@ export function createObsidianPlatform() {
 
 export async function obsidianRequestUrl(
   request: string | { url: string; method?: string; headers?: Record<string, string>; body?: string },
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
   const url = typeof request === "string" ? request : request.url;
   const init =
     typeof request === "string"
       ? undefined
       : { method: request.method, headers: request.headers, body: request.body };
-  const res = await fetch(url, init);
-  const text = await res.text();
+  const res = await fetchFn(url, init);
+  const arrayBuffer = await res.arrayBuffer();
+  const text = new TextDecoder().decode(arrayBuffer);
   let json: unknown = undefined;
   try {
     json = JSON.parse(text);
@@ -76,7 +78,7 @@ export async function obsidianRequestUrl(
   res.headers.forEach((v, k) => {
     headers[k] = v;
   });
-  return { status: res.status, headers, text, json, arrayBuffer: new TextEncoder().encode(text).buffer };
+  return { status: res.status, headers, text, json, arrayBuffer };
 }
 
 export class ObsidianScope {

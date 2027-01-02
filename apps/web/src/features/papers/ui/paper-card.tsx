@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { paperKey, removePaper } from "./remove-paper";
@@ -15,10 +15,11 @@ import { readyCore } from "@/lib/rust-core";
 import { copyPaperAs } from "./copy-paper";
 import { runStatusChange } from "./status-change";
 import { paperRowMenuItems, rowHasRemoteReader } from "./paper-row-menu";
+import { getPaperPriority, readPaperLastPage, setPaperPriority, type ReadingPriority } from "../application/reading-priority";
 import { useRouter } from "next/navigation";
 
 /** Compact paper card in the grid; clicking opens the full note page. */
-export function PaperCard({
+export const PaperCard = memo(function PaperCard({
   paper,
   readOnly = false,
   isPinned = false,
@@ -38,12 +39,13 @@ export function PaperCard({
   readOnly?: boolean;
   isPinned?: boolean;
   sharedByName?: string;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
   onReplace: (p: Paper) => void;
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  const handleOpen = useCallback(() => onOpen(paper.id), [onOpen, paper.id]);
 
   function changeStatus(status: PaperStatus) {
     void runStatusChange(
@@ -85,11 +87,25 @@ export function PaperCard({
 
   const snippet = readyCore().cardSnippet(paper.summary ?? "");
 
+  const [priority, setPriority] = useState<ReadingPriority>(() => getPaperPriority(paper.id));
+  const lastPage = useMemo(() => readPaperLastPage(paper.id), [paper.id]);
+  const fullMeta = [
+    ...metaBits,
+    ...(lastPage ? [`p. ${lastPage}`] : []),
+    ...(priority === "high" ? ["★ High priority"] : priority === "low" ? ["Low priority"] : []),
+  ];
+
+  function togglePriority() {
+    const next: ReadingPriority = priority === "high" ? "normal" : "high";
+    setPaperPriority(paper.id, next);
+    setPriority(next);
+  }
+
   return (
     <EntityCard
       className="paper-card"
       tone={paper.status}
-      onActivate={onOpen}
+      onActivate={handleOpen}
       // Rows imported before titles were cleaned still carry the filename.
       title={readyCore().titleFromFileName(paper.title)}
       badge={readOnly ? <PinnedPaperBadge ownerName={sharedByName} /> : undefined}
@@ -102,7 +118,7 @@ export function PaperCard({
           label="Reading status"
         />
       }
-      meta={metaBits.length > 0 ? metaBits.join(" · ") : undefined}
+      meta={fullMeta.length > 0 ? fullMeta.join(" · ") : undefined}
       tags={paper.tags}
       // Status stays on the card — it is the one control worth a tap, and the
       // reason the cards are scanned. Share, filing and delete are occasional
@@ -120,12 +136,17 @@ export function PaperCard({
             extraItems={[
               ...paperRowMenuItems({
                 hasReader: rowHasRemoteReader(paper),
-                openNote: onOpen,
+                openNote: handleOpen,
                 openReader: () => router.push(readyCore().buildLocusLink({ paperId: paper.id })),
                 copyReference: () => void copyPaperAs("reference", paper, getContainer().papers),
                 copyBibtex: () => void copyPaperAs("bibtex", paper, getContainer().papers),
               }).filter((i) => i.id !== "open-note"),
               ...(readOnly ? [] : [
+                {
+                  id: "priority",
+                  label: priority === "high" ? "Remove high priority (this device)" : "Mark high priority (this device)",
+                  onSelect: togglePriority,
+                },
                 { id: "list", label: "Add to list", onSelect: () => {}, submenu: () => <ListPicker target={{ kind: "paper", id: paper.id }} /> },
               ]),
             ]}
@@ -139,4 +160,4 @@ export function PaperCard({
       </div>
     </EntityCard>
   );
-}
+});

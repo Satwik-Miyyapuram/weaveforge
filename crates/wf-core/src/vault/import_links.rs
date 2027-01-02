@@ -1,7 +1,7 @@
 //! Notes import rules: which files are read, and wikilink rewrites after titles are auto-suffixed.
 //! A port of the pure parts of `apps/web/src/features/vault/application/parts.ts`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::papers::js_regex::compile;
 use crate::reader_analysis::lines::{js_trim, js_trim_end};
 use crate::sync::folder_layout::strip_kind_suffix;
-use crate::vault::page::{FENCE_RE, INLINE_CODE_RE, normalize_title_key, unique_title};
+use crate::vault::page::{FENCE_RE, INLINE_CODE_RE, normalize_title_key, unique_title_with_set};
 
 /// `/\[\[([^\[\]\n]+?)\]\]/g`: a wikilink, with its inner text captured.
 static WIKILINK_RE: LazyLock<Option<Regex>> =
@@ -152,7 +152,7 @@ pub fn plan_import_titles(
     note_names: &[String],
     existing_titles: &[String],
 ) -> ImportTitlePlan {
-    let mut used: Vec<String> = existing_titles
+    let mut used: HashSet<String> = existing_titles
         .iter()
         .map(|title| normalize_title_key(title))
         .collect();
@@ -177,9 +177,9 @@ pub fn plan_import_titles(
 
 /// Picks the unique title for `base`, records its key in `used`, and logs a rename when the title
 /// differs from `base`.
-fn take_title(base: &str, used: &mut Vec<String>, plan: &mut ImportTitlePlan) -> String {
-    let title = unique_title(base, used.as_slice());
-    used.push(normalize_title_key(&title));
+fn take_title(base: &str, used: &mut HashSet<String>, plan: &mut ImportTitlePlan) -> String {
+    let title = unique_title_with_set(base, used);
+    let _ = used.insert(normalize_title_key(&title));
     if title != base {
         plan.renamed.push(ImportRename {
             from: base.to_owned(),

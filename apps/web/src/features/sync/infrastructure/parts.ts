@@ -102,6 +102,7 @@ export class GitLabLogExporter {
         commit_message: plan.deleteCommitMessage,
       }),
     });
+    if (res.status === 404 || res.status === 400) return;
     if (!res.ok) {
       const d = await res.text().catch(() => "");
       throw new Error(`GitLab delete failed (${res.status}). ${d}`.trim());

@@ -33,3 +33,12 @@ test("every entity directory names its type, at the root and inside a project", 
     assert.equal(parseWorkspaceFile(`thesis--8d7317/${dir}/x.md`, "body")?.type, expected, dir);
   }
 });
+
+test("parseWorkspaceFile delegates to Rust and parses .canvas files", () => {
+  const canvas = parseWorkspaceFile("thesis--8d7317/notes/map.canvas", '{"nodes":[]}');
+  assert.ok(canvas);
+  assert.equal(canvas.type, "vault_page");
+  assert.equal(canvas.kind, "canvas");
+  assert.equal(canvas.title, "map");
+  assert.equal(Boolean(canvas.canvasMapBroken), false);
+});

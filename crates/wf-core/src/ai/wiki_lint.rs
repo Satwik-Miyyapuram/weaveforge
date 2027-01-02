@@ -204,26 +204,57 @@ pub fn lint_wiki(pages: &[WikiPageRef], other_titles: &[String]) -> LintReport {
         }
     }
 
-    // Near-duplicates, pairwise, over pages that are not already exact duplicates.
-    // One trigram set per title, built once.
+    // Near-duplicates, over pages that are not already exact duplicates.
+    // Inverted trigram index avoids O(N^2) pairwise checks while preserving exact
+    // lexicographical (i, j) emission order.
     let exact: HashSet<&str> = findings.iter().map(|f| f.page_id.as_str()).collect();
     let items: Vec<(&WikiPageRef, HashSet<[u16; 3]>)> = pages
         .iter()
         .filter(|p| !exact.contains(p.id.as_str()))
         .map(|p| (p, title_trigrams(&p.title)))
         .collect();
+    let mut postings: HashMap<[u16; 3], Vec<usize>> = HashMap::new();
+    for (idx, (_, grams)) in items.iter().enumerate() {
+        for &gram in grams {
+            postings.entry(gram).or_default().push(idx);
+        }
+    }
+    let mut shared_counts: Vec<u32> = vec![0; items.len()];
+    let mut touched: Vec<usize> = Vec::new();
+    let mut matches: Vec<usize> = Vec::new();
     for (i, (a, grams_a)) in items.iter().enumerate() {
-        for (b, grams_b) in items.iter().skip(i + 1) {
-            // Overlap is at most the smaller set over the larger, so a pair whose
-            // sizes alone rule it out is skipped without comparing.
-            let (x, y) = (grams_a.len(), grams_b.len());
-            if (x.min(y) as f64) < NEAR_DUPLICATE_THRESHOLD * (x.max(y) as f64) {
+        let x = grams_a.len();
+        if x == 0 {
+            continue;
+        }
+        for gram in grams_a {
+            if let Some(list) = postings.get(gram) {
+                let start = list.partition_point(|&j| j <= i);
+                for &j in &list[start..] {
+                    if shared_counts[j] == 0 {
+                        touched.push(j);
+                    }
+                    shared_counts[j] += 1;
+                }
+            }
+        }
+        matches.clear();
+        for &j in &touched {
+            let shared = shared_counts[j] as usize;
+            shared_counts[j] = 0;
+            let y = items[j].1.len();
+            if y == 0 || (x.min(y) as f64) < NEAR_DUPLICATE_THRESHOLD * (x.max(y) as f64) {
                 continue;
             }
-            let similarity = trigram_overlap(grams_a, grams_b);
-            if similarity < NEAR_DUPLICATE_THRESHOLD || similarity == 1.0 {
-                continue;
+            let similarity = (shared as f64) / (x.max(y) as f64);
+            if (NEAR_DUPLICATE_THRESHOLD..1.0).contains(&similarity) {
+                matches.push(j);
             }
+        }
+        touched.clear();
+        matches.sort_unstable();
+        for &j in &matches {
+            let b = items[j].0;
             findings.push(LintFinding {
                 related_page_id: Some(a.id.clone()),
                 ..finding(
@@ -354,7 +385,8 @@ fn title_trigrams(value: &str) -> HashSet<[u16; 3]> {
     padded.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
 }
 
-/// Shared trigrams over the larger set, 0 when either is empty.
+/// Shared trigrams over the larger set, 0 when either is empty (oracle for tests).
+#[cfg(test)]
 #[allow(
     clippy::cast_precision_loss,
     reason = "trigram counts stay far below 2^52"
@@ -384,17 +416,17 @@ fn without_frontmatter(body: &str) -> &str {
 }
 
 /// Applies `f` to each line; JS line terminators (`\n`, `\r`, U+2028, U+2029) end a line.
-fn map_js_lines(text: &str, f: impl Fn(&str) -> String) -> String {
+fn map_js_lines<'a>(text: &'a str, f: impl Fn(&'a str) -> &'a str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = 0;
     for (i, c) in text.char_indices() {
         if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
-            out.push_str(&f(&text[start..i]));
+            out.push_str(f(&text[start..i]));
             out.push(c);
             start = i + c.len_utf8();
         }
     }
-    out.push_str(&f(&text[start..]));
+    out.push_str(f(&text[start..]));
     out
 }
 
@@ -422,24 +454,25 @@ fn remove_matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> String {
 
 /// UTF-16 length of the body with frontmatter, headings, bullets, links, quotes and tags removed.
 fn content_length(body: &str) -> usize {
-    let text = map_js_lines(without_frontmatter(body), |line| {
+    let mut text = map_js_lines(without_frontmatter(body), |line| {
         if is_heading(line) {
-            String::new()
+            ""
         } else {
-            line.to_owned()
+            strip_bullet(line)
         }
     });
-    let text = map_js_lines(&text, |line| strip_bullet(line).to_owned());
-    let text = remove_matches(&WIKILINK_RE, &text);
-    let text = text.replace("_Not written yet._", "");
-    let text = map_js_lines(&text, |line| {
-        if line.starts_with('>') {
-            String::new()
-        } else {
-            line.to_owned()
-        }
-    });
-    let text = remove_matches(&TAG_RE, &text);
+    if text.contains("[[") {
+        text = remove_matches(&WIKILINK_RE, &text);
+    }
+    if text.contains("_Not written yet._") {
+        text = text.replace("_Not written yet._", "");
+    }
+    if text.contains('>') {
+        text = map_js_lines(&text, |line| if line.starts_with('>') { "" } else { line });
+    }
+    if text.contains('#') {
+        text = remove_matches(&TAG_RE, &text);
+    }
     js_trim(&text).encode_utf16().count()
 }
 
@@ -552,5 +585,56 @@ mod tests {
         let dup = order.iter().position(|k| *k == LintKind::Duplicate);
         let dead = order.iter().position(|k| *k == LintKind::DeadLink);
         assert!(dup.is_some() && dead.is_some() && dup < dead);
+    }
+
+    #[test]
+    fn inverted_trigram_index_matches_pairwise_oracle() {
+        let mut pages = vec![
+            page("p0", "Variational Autoencoder", LONG),
+            page("p1", "Variational Autoencoders", LONG),
+            page("p2", "Graph Neural Network", LONG),
+            page("p3", "Graph Neural Networks", LONG),
+            page("p4", "Attention Mechanism", LONG),
+            page("p5", "Attention Mechanisms", LONG),
+            page("p6", "", LONG),
+            page("p7", "Café Résumé", LONG),
+            page("p8", "Café Résumés", LONG),
+        ];
+        for i in 0..120 {
+            pages.push(page(
+                &format!("n{i}"),
+                &format!("Unique Research Topic Number {i:03}"),
+                LONG,
+            ));
+        }
+
+        let report = lint_wiki(&pages, &[]);
+        let got: Vec<(String, String)> = report
+            .findings
+            .iter()
+            .filter(|f| f.kind == LintKind::NearDuplicate)
+            .map(|f| {
+                (
+                    f.related_page_id.clone().unwrap_or_default(),
+                    f.page_id.clone(),
+                )
+            })
+            .collect();
+
+        let grams: Vec<(&WikiPageRef, HashSet<[u16; 3]>)> = pages
+            .iter()
+            .map(|p| (p, title_trigrams(&p.title)))
+            .collect();
+        let mut want: Vec<(String, String)> = Vec::new();
+        for (i, (a, ga)) in grams.iter().enumerate() {
+            for (b, gb) in grams.iter().skip(i + 1) {
+                let s = trigram_overlap(ga, gb);
+                if (NEAR_DUPLICATE_THRESHOLD..1.0).contains(&s) {
+                    want.push((a.id.clone(), b.id.clone()));
+                }
+            }
+        }
+        assert_eq!(got, want);
+        assert!(want.len() >= 4);
     }
 }

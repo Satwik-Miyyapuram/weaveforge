@@ -24,7 +24,8 @@ import { commandRegistry, paletteCommands, paletteProviderRegistry } from "@/lib
 import type { ModPaletteHit } from "@weaveforge/mod-api";
 import { useTheme } from "@/lib/hooks/use-theme";
 import { desktop } from "@/lib/desktop/desktop-bridge";
-import type { PaletteGroup } from "@weaveforge/wasm";
+import type { PaletteGroup, PdfIndexSource } from "@weaveforge/wasm";
+import { loadCachedPdfTexts } from "@/features/search/application/pdf-page-search";
 import { showNewProject, useProject } from "@/features/projects";
 import { CloseButton } from "./button";
 import { Chip, RowButton } from "./controls";
@@ -32,30 +33,11 @@ import { OverlayScrollbar } from "./overlay-scrollbar";
 import { ViewSwitch } from "./view-switch";
 import { OPEN_SEARCH_EVENT, takePendingOpen } from "./open-search-palette";
 import {
-  chordOf,
-  commandMatches,
-  formatMatchedPages,
-  groupPaletteRows,
-  HIT_GROUP,
-  HIT_SORTS,
-  isInDocument,
-  isLiteratureChord,
-  JumpPreview,
-  JumpToDiscoverRow,
-  JumpToFooter,
-  JumpToHistory,
-  matchingPages,
-  PALETTE_KINDS,
-  PALETTE_MODES,
-  rankTitleMatches,
-  readHistory,
-  renderHighlightedTitle,
-  sortHits,
-  writeHistory,
-  type ActivePaletteMode,
-  type Entry,
-  type JumpItem,
-  type PaletteSort,
+  buildCatalogJumpItems, buildPdfPassageRows, chordOf, commandMatches, formatMatchedPages, groupPaletteRows,
+  HIT_GROUP, HIT_SORTS, isInDocument, isLiteratureChord, JumpPreview, JumpToDiscoverRow,
+  JumpToFooter, JumpToHistory, matchingPages, PALETTE_KINDS, PALETTE_MODES, rankTitleMatches,
+  readHistory, renderHighlightedTitle, sortHits, writeHistory,
+  type ActivePaletteMode, type Entry, type JumpItem, type PaletteSort,
 } from "./jump-to-palette-helpers";
 
 /**
@@ -101,6 +83,19 @@ export function JumpToPalette() {
     paletteProviderRegistry.list,
   );
   const [modPaletteHits, setModPaletteHits] = useState<ModPaletteHit[]>([]);
+  const [pdfSources, setPdfSources] = useState<PdfIndexSource[]>([]);
+  useEffect(() => {
+    if (!open) {
+      setPdfSources([]);
+      setItems([]);
+      setLibraryPapers([]);
+      return;
+    }
+    let live = true;
+    const pid = getContainer().projects.context.projectId ?? null;
+    void loadCachedPdfTexts(pid).then((loaded) => { if (live) setPdfSources(loaded); });
+    return () => { live = false; };
+  }, [open]);
   useEffect(() => {
     const q = query.trim();
     if (!open || mode !== "search" || q.length < 2 || paletteProviders.length === 0) {
@@ -139,36 +134,31 @@ export function JumpToPalette() {
     writeHistory(next);
   }, []);
 
+  const reloadGenRef = useRef(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reloadGenRef.current += 1;
+    };
+  }, []);
+
   const reload = useCallback(async () => {
+    const gen = ++reloadGenRef.current;
     const catalog = await loadCiteLinkCatalog();
-    const completionByTitle = new Map(catalog.completions.map((item) => [item.title, item]));
-    const all: JumpItem[] = [
-      ...catalog.papers.map((item) => ({
-        ...(completionByTitle.get(item.title) ?? { title: item.title, label: item.title }),
-        id: item.id,
-        kind: "paper" as const,
-        href: `/papers?paper=${encodeURIComponent(item.id)}`,
-      })),
-      ...catalog.notes.map((item) => ({
-        title: item.title,
-        label: item.title,
-        detail: "note",
-        id: item.id,
-        kind: "note" as const,
-        href: `/notes?page=${encodeURIComponent(item.id)}`,
-      })),
-      ...catalog.sections.map((item) => ({
-        title: item.title,
-        label: item.title,
-        detail: "section",
-        id: item.id,
-        kind: "section" as const,
-        href: `/report?section=${encodeURIComponent(item.id)}`,
-      })),
-    ];
+    if (!mountedRef.current || gen !== reloadGenRef.current) return;
+    const all = buildCatalogJumpItems(catalog);
     const projectId = getContainer().projects.context.projectId;
     setItems(pinRecentTargets(all, readRecentTargets(projectId)));
-    void getContainer().papers.loadScreenData().then((d) => setLibraryPapers(d.papers)).catch(() => undefined);
+    void getContainer()
+      .papers.loadScreenData()
+      .then((d) => {
+        if (mountedRef.current && gen === reloadGenRef.current) {
+          setLibraryPapers(d.papers);
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   const openPalette = useCallback((next: ActivePaletteMode = "search") => {
@@ -191,8 +181,12 @@ export function JumpToPalette() {
     // Read on each open: the workspace entries change with the folder.
     void desktop()
       ?.menuModel?.()
-      .then((groups) => setMenuActions(menuPaletteActions(groups)))
-      .catch(() => setMenuActions([]));
+      .then((groups) => {
+        if (mountedRef.current) setMenuActions(menuPaletteActions(groups));
+      })
+      .catch(() => {
+        if (mountedRef.current) setMenuActions([]);
+      });
   }, [reload]);
 
   useEffect(() => {
@@ -524,18 +518,22 @@ export function JumpToPalette() {
       ...matchingPages(actions, query).map((action) => ({ ...action, group: "Actions" as const })),
     ];
 
+    const pdfRows = buildPdfPassageRows(pdfSources, query, items, (href) => leave(() => router.push(href))());
+
     // Active search defaults to a single relevance-ranked Results list across
     // papers, notes, and sections; choosing "By type" splits them into buckets.
     if (query.trim() && sort !== "type") {
       const grouped: { label: string; rows: Entry[] }[] = [];
       if (hitRows.length > 0) grouped.push({ label: "Results", rows: hitRows });
+      if (pdfRows.length > 0) grouped.push({ label: "PDF passages", rows: pdfRows });
       if (pageRows.length > 0) grouped.push({ label: "Pages", rows: pageRows });
       if (actionRows.length > 0) grouped.push({ label: "Actions", rows: actionRows });
       return grouped;
     }
 
-    return groupPaletteRows([...pageRows, ...hitRows, ...actionRows]);
-  }, [mode, pages, query, sorted, sort, router, menuActions, mac, commands, go, modPaletteHits]);
+    const byType = groupPaletteRows([...pageRows, ...hitRows, ...actionRows]);
+    return pdfRows.length > 0 ? [...byType, { label: "PDF passages", rows: pdfRows }] : byType;
+  }, [mode, pages, query, sorted, sort, router, menuActions, mac, commands, go, modPaletteHits, items, pdfSources]);
 
   /** Turn a fruitless search into the note it was looking for. */
   const createFromQuery = useCallback(async () => {

@@ -1,7 +1,6 @@
 //! Related-paper hits from Semantic Scholar and OpenAlex (TS `fetch-related-papers.ts` mappers).
 //! The HTTP fetching stays in TypeScript; this module holds the field rules.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -349,11 +348,7 @@ pub fn collect_new_hits(input: RelatedPaperCollectInput) -> RelatedPaperCollectO
 /// Most cited first. A missing hit or citation count ranks as zero. Equal counts keep their order.
 #[must_use]
 pub fn sort_by_citations(mut hits: Vec<Option<RelatedPaperHit>>) -> Vec<Option<RelatedPaperHit>> {
-    hits.sort_by(|a, b| {
-        citation_rank(b.as_ref())
-            .partial_cmp(&citation_rank(a.as_ref()))
-            .unwrap_or(Ordering::Equal)
-    });
+    hits.sort_by(|a, b| citation_rank(b.as_ref()).total_cmp(&citation_rank(a.as_ref())));
     hits
 }
 

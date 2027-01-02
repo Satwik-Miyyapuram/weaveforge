@@ -108,7 +108,10 @@ export function useInkLayout(deps: InkLayoutDeps) {
     };
     refresh();
     const observer = new MutationObserver(refresh);
-    observer.observe(document.documentElement, { attributes: true });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "data-mode", "data-custom-theme", "style", "class"],
+    });
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", refresh);
     // A theme's stylesheet can land after the first paint.
@@ -156,8 +159,19 @@ export function useInkLayout(deps: InkLayoutDeps) {
     };
     send({ type: "resize", width: box.width, height: box.height, dpr });
     camera();
-    scroller.addEventListener("scroll", camera, { passive: true });
-    return () => scroller.removeEventListener("scroll", camera);
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        camera();
+      });
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    };
     // `backend` is in the list so a renderer that came up after the first
     // layout gets the layout again; `view` and `pageSize` because the canvas
     // was just resized to them.

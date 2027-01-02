@@ -11,7 +11,9 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::lines::js_trim;
-use super::outline::{OutlineReaderItem, OutlineTextItem, outline_from_text, outline_text_lines};
+use super::outline::{
+    OutlineReaderItem, OutlineTextItem, outline_from_text, outline_text_lines_page,
+};
 use crate::ink::js_math;
 use crate::papers::js_regex::compile;
 use crate::search::js_text::utf16_len;
@@ -155,9 +157,16 @@ fn rightmost_x(items: &[OutlineTextItem]) -> f64 {
         .fold(f64::NEG_INFINITY, |acc, item| js_math::max(acc, item.x))
 }
 
+/// Borrowed counterpart to [`FigurePage`] used internally by document analysis.
+pub(crate) struct FigurePageRef<'a> {
+    pub(crate) number: f64,
+    pub(crate) text: &'a str,
+    pub(crate) items: &'a [OutlineTextItem],
+}
+
 /// Caption lines (`Figure 2`, `Table 1a`, ...) as targets.
-fn put_captions(targets: &mut HashMap<String, FigureTarget>, page: &FigurePage, re: &Regex) {
-    for line in outline_text_lines(std::slice::from_ref(&page.items)) {
+fn put_captions(targets: &mut HashMap<String, FigureTarget>, page: &FigurePageRef<'_>, re: &Regex) {
+    for line in outline_text_lines_page(page.items) {
         let Some(caption) = re.captures(&line.str) else {
             continue;
         };
@@ -183,9 +192,13 @@ fn put_captions(targets: &mut HashMap<String, FigureTarget>, page: &FigurePage, 
 }
 
 /// Equation labels `(n)` at the right margin of a page as targets.
-fn put_equations(targets: &mut HashMap<String, FigureTarget>, page: &FigurePage, re: &Regex) {
-    let right = rightmost_x(&page.items);
-    for item in &page.items {
+fn put_equations(
+    targets: &mut HashMap<String, FigureTarget>,
+    page: &FigurePageRef<'_>,
+    re: &Regex,
+) {
+    let right = rightmost_x(page.items);
+    for item in page.items {
         let Some(equation) = re.captures(js_trim(&item.str)) else {
             continue;
         };
@@ -240,14 +253,14 @@ fn put_sections(
 
 /// The mentions on one page whose target exists, in text order.
 fn mentions_in_page(
-    page: &FigurePage,
+    page: &FigurePageRef<'_>,
     targets: &HashMap<String, FigureTarget>,
     re: &Regex,
 ) -> Vec<FigureMention> {
     let mut out = Vec::new();
     // Last match's byte and UTF-16 offsets, so each offset counts from the one before it.
     let mut cursor = (0_usize, 0_usize);
-    for caps in re.captures_iter(&page.text) {
+    for caps in re.captures_iter(page.text) {
         let (Some(whole), Some(word), Some(number)) = (caps.get(0), caps.get(1), caps.get(2))
         else {
             continue;
@@ -281,12 +294,10 @@ fn mentions_in_page(
     out
 }
 
-/// Every figure, table, equation, section and algorithm mention in `pages`, each resolved to its
-/// first caption, equation or heading. `outline` defaults to the outline inferred from the text
-/// runs. Twin of `findFigureMentions`.
+/// Borrowed counterpart to [`find_figure_mentions`] avoiding page text/item clones.
 #[must_use]
-pub fn find_figure_mentions(
-    pages: &[FigurePage],
+pub(crate) fn find_figure_mentions_borrowed(
+    pages: &[FigurePageRef<'_>],
     outline: Option<&[OutlineReaderItem]>,
 ) -> Vec<FigureMention> {
     let (Some(caption_re), Some(equation_re), Some(section_re), Some(mention_re)) = (
@@ -301,7 +312,7 @@ pub fn find_figure_mentions(
         Some(_) => Vec::new(),
         None => {
             let page_items: Vec<Vec<OutlineTextItem>> =
-                pages.iter().map(|page| page.items.clone()).collect();
+                pages.iter().map(|page| page.items.to_vec()).collect();
             outline_from_text(&page_items)
         }
     };
@@ -316,6 +327,25 @@ pub fn find_figure_mentions(
         .iter()
         .flat_map(|page| mentions_in_page(page, &targets, mention_re))
         .collect()
+}
+
+/// Every figure, table, equation, section and algorithm mention in `pages`, each resolved to its
+/// first caption, equation or heading. `outline` defaults to the outline inferred from the text
+/// runs. Twin of `findFigureMentions`.
+#[must_use]
+pub fn find_figure_mentions(
+    pages: &[FigurePage],
+    outline: Option<&[OutlineReaderItem]>,
+) -> Vec<FigureMention> {
+    let borrowed: Vec<FigurePageRef<'_>> = pages
+        .iter()
+        .map(|page| FigurePageRef {
+            number: page.number,
+            text: &page.text,
+            items: &page.items,
+        })
+        .collect();
+    find_figure_mentions_borrowed(&borrowed, outline)
 }
 
 #[cfg(test)]

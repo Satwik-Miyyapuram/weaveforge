@@ -71,16 +71,20 @@ pub fn merge_rows(
         let l = local.get(field);
         let r = remote.get(field);
 
+        let b_val = b.unwrap_or(&Value::Null);
+        let l_val = l.unwrap_or(&Value::Null);
+        let r_val = r.unwrap_or(&Value::Null);
+
         // Nobody touched it, or only one side did: there is nothing to decide.
-        if same_value(&or_null(b), &or_null(l)) {
+        if same_value(b_val, l_val) {
             continue;
         }
-        if same_value(&or_null(b), &or_null(r)) {
+        if same_value(b_val, r_val) {
             set_field(&mut merged, field, l);
             continue;
         }
         // Both moved it to the same place. Agreement is not a conflict.
-        if same_value(&or_null(l), &or_null(r)) {
+        if same_value(l_val, r_val) {
             set_field(&mut merged, field, l);
             continue;
         }

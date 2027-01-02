@@ -12,12 +12,14 @@
 use serde::{Deserialize, Serialize};
 
 use super::bibliography::parse_bibliography;
-use super::citation_matcher::{PageCitationInput, match_page_citations};
-use super::figure_mentions::{FigureMention, FigurePage, find_figure_mentions};
+use super::citation_assembly::page_text;
+use super::citation_matcher::match_page_citations_borrowed;
+use super::citations::ReferenceIndex;
+use super::figure_mentions::{FigureMention, FigurePageRef, find_figure_mentions_borrowed};
 use super::headings::{find_heading_lines, heading_outline};
 use super::lines::{
-    AnalysisPageTextItem, AnalysisTaggedLine, AnalysisTextLine, AnalysisTextRun, detect_columns,
-    page_text_from_items, reconstruct_lines, sort_by_reading_order_indices,
+    AnalysisPageTextItem, AnalysisTaggedLine, AnalysisTextLine, detect_columns, reconstruct_lines,
+    sort_by_reading_order_indices,
 };
 use super::outline::{
     OutlinePageRef, OutlineReaderItem, OutlineTextItem, body_font_size, is_rotated_text,
@@ -25,7 +27,7 @@ use super::outline::{
 };
 use super::reference_section::find_reference_section;
 use super::running_heads::furniture_lines;
-use super::text::{AnalysisPdfItem, text_fingerprint};
+use super::text::{AnalysisPdfItem, text_fingerprint, text_fingerprint_refs};
 use super::types::{
     AnalysisCitationMention, AnalysisPageTextRange, AnalysisParsedReference, AnalysisPdfPage,
 };
@@ -114,18 +116,6 @@ fn line_item_of(item: &AnalysisPdfItem) -> AnalysisPageTextItem {
     }
 }
 
-/// The page text, items joined with `\n` after each `hasEOL` item.
-fn page_text(items: &[AnalysisPdfItem]) -> String {
-    let runs: Vec<AnalysisTextRun> = items
-        .iter()
-        .map(|item| AnalysisTextRun {
-            str: item.str.clone(),
-            has_eol: Some(item.has_eol),
-        })
-        .collect();
-    page_text_from_items(&runs)
-}
-
 /// Every page's lines in reading order, and each page's column count.
 fn ordered_lines(pages: &[AnalysisPdfPage]) -> (Vec<AnalysisTextLine>, Vec<f64>) {
     let mut tagged: Vec<AnalysisTaggedLine> = Vec::new();
@@ -151,9 +141,12 @@ fn ordered_lines(pages: &[AnalysisPdfPage]) -> (Vec<AnalysisTextLine>, Vec<f64>)
             tagged.push(AnalysisTaggedLine { line, column });
         }
     }
-    let ordered = sort_by_reading_order_indices(&tagged)
+    let indices = sort_by_reading_order_indices(&tagged);
+    let mut slots: Vec<Option<AnalysisTextLine>> =
+        tagged.into_iter().map(|t| Some(t.line)).collect();
+    let ordered = indices
         .into_iter()
-        .filter_map(|i| tagged.get(i).map(|t| t.line.clone()))
+        .filter_map(|i| slots.get_mut(i).and_then(Option::take))
         .collect();
     (ordered, columns_by_page)
 }
@@ -231,41 +224,40 @@ pub fn analyze_pdf_document(
     let references = parse_bibliography(reference_lines, true);
     let reference_ranges = ranges_of(reference_lines);
 
+    let ref_index = ReferenceIndex::new(&references);
     let mut citations: Vec<AnalysisCitationMention> = Vec::new();
     let mut page_analyses: Vec<PageAnalysis> = Vec::with_capacity(pages.len());
-    for (((page, text), items), columns) in pages
-        .iter()
-        .zip(&texts)
-        .zip(&outline_pages)
-        .zip(&columns_by_page)
-    {
-        let input = PageCitationInput {
-            number: page.page_number,
-            text: text.clone(),
-            items: page.items.clone(),
-            outline_items: items.clone(),
-            links: Some(page.links.clone().unwrap_or_default()),
-        };
-        citations.extend(match_page_citations(&input, &references, &reference_ranges));
+    for ((page, text), columns) in pages.iter().zip(texts).zip(columns_by_page) {
+        let page_units: Vec<u16> = text.encode_utf16().collect();
+        citations.extend(match_page_citations_borrowed(
+            page.page_number,
+            &page_units,
+            &page_units,
+            &page.items,
+            page.links.as_deref().unwrap_or(&[]),
+            &references,
+            &ref_index,
+            &reference_ranges,
+        ));
         page_analyses.push(PageAnalysis {
             page_number: page.page_number,
-            text: text.clone(),
-            columns: *columns,
+            text,
+            columns,
         });
     }
 
     // One document-wide call: a caption is usually on a different page from the mention.
-    let figure_pages: Vec<FigurePage> = pages
+    let figure_pages: Vec<FigurePageRef<'_>> = page_analyses
         .iter()
-        .zip(&texts)
         .zip(&outline_pages)
-        .map(|((page, text), items)| FigurePage {
+        .map(|(page, items)| FigurePageRef {
             number: page.page_number,
-            text: text.clone(),
-            items: items.clone(),
+            text: &page.text,
+            items,
         })
         .collect();
-    let figures = find_figure_mentions(&figure_pages, Some(sections.as_slice()));
+    let figures = find_figure_mentions_borrowed(&figure_pages, Some(sections.as_slice()));
+    let fingerprint = text_fingerprint_refs(page_analyses.iter().map(|p| p.text.as_str()));
 
     DocumentAnalysis {
         pages: page_analyses,
@@ -273,7 +265,7 @@ pub fn analyze_pdf_document(
         references,
         citations,
         figures,
-        fingerprint: text_fingerprint(&texts),
+        fingerprint,
     }
 }
 

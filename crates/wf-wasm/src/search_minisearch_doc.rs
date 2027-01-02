@@ -16,14 +16,14 @@ use wf_core::search::minisearch_doc::{DocRecord, DocStore, SearchHit, SearchOpti
 use wf_core::search::query::{ParsedQuery, SearchKind};
 use wf_core::search::search_settings;
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
 fn encode<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    to_js(value).map_err(|error| JsValue::from_str(&error.to_string()))
+    to_js_json(value)
 }
 
 fn read<T: serde::de::DeserializeOwned>(raw: JsValue) -> Result<T, JsValue> {
-    serde_wasm_bindgen::from_value(raw).map_err(|error| JsValue::from_str(&error.to_string()))
+    from_js_json_only(raw)
 }
 
 fn width_from(limit: u32) -> usize {
@@ -105,7 +105,7 @@ impl MiniSearchDocs {
     ///
     /// Fails when `records` is not an array of stored documents.
     pub fn put(&mut self, records: JsValue) -> Result<(), JsValue> {
-        let records: Vec<DocRecord> = read(records)?;
+        let records: Vec<DocRecord> = from_js_json_only(records)?;
         for record in records {
             self.inner.put(record);
         }
@@ -157,7 +157,7 @@ impl MiniSearchDocs {
     ///
     /// Fails only if the documents cannot be encoded.
     pub fn entries(&self) -> Result<JsValue, JsValue> {
-        encode(&self.inner.entries())
+        to_js_json(&self.inner.entries())
     }
 
     /// Filter-only hits, best first, up to `limit`. `kinds` is the caller's kind list or `null`.

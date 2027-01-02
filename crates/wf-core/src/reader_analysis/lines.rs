@@ -117,14 +117,21 @@ pub fn page_text_from_items(items: &[AnalysisTextRun]) -> String {
     text
 }
 
+/// Zero-alloc ASCII case-insensitive substring check.
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle))
+}
+
 /// `isBoldFont`: a bold, Black or Heavy face, any case. ASCII folding matches
 /// the JS `/i` flag here, since no non-ASCII character folds onto these letters.
 #[must_use]
 pub fn is_bold_font(font_name: Option<&str>) -> bool {
-    let lower = font_name.unwrap_or("").to_ascii_lowercase();
-    ["bold", "black", "heavy"]
-        .iter()
-        .any(|word| lower.contains(word))
+    let bytes = font_name.unwrap_or("").as_bytes();
+    [b"bold".as_slice(), b"black".as_slice(), b"heavy".as_slice()]
+        .into_iter()
+        .any(|word| contains_ascii_ci(bytes, word))
 }
 
 /// `furnitureKey`: lower case, JS-whitespace runs to one space, digit runs to `#`.
@@ -239,7 +246,10 @@ fn join_runs(runs: &[Run<'_>], tolerance: f64) -> Vec<Joined> {
         let open = if joins { lines.last_mut() } else { None };
         match open {
             Some(line) => {
-                line.text = format!("{} {}", js_trim_end(&line.text), js_trim_start(run.text));
+                let trimmed_len = js_trim_end(&line.text).len();
+                line.text.truncate(trimmed_len);
+                line.text.push(' ');
+                line.text.push_str(js_trim_start(run.text));
                 line.font_size = js_math::max(line.font_size, run.font_size);
                 if run.bold {
                     line.bold = true;
@@ -387,38 +397,53 @@ fn reading_order_diff(a: &AnalysisTaggedLine, b: &AnalysisTaggedLine) -> f64 {
         .unwrap_or(a.line.x - b.line.x)
 }
 
-/// Stable merge sort over indices. Never panics on an inconsistent comparator,
-/// unlike `slice::sort_by`; for a consistent one it matches JS's stable sort.
-fn merge_sort(v: &[usize], cmp: &dyn Fn(usize, usize) -> Ordering) -> Vec<usize> {
+/// Stable merge sort over indices using one shared scratch buffer. Never panics on an
+/// inconsistent comparator, unlike `slice::sort_by`; for a consistent one it matches JS's
+/// stable sort.
+fn merge_sort_in_place(
+    v: &mut [usize],
+    scratch: &mut [usize],
+    cmp: &dyn Fn(usize, usize) -> Ordering,
+) {
     if v.len() <= 1 {
-        return v.to_vec();
+        return;
     }
     let mid = v.len() / 2;
-    let left = merge_sort(&v[..mid], cmp);
-    let right = merge_sort(&v[mid..], cmp);
-    let mut out = Vec::with_capacity(v.len());
-    let (mut i, mut j) = (0, 0);
+    merge_sort_in_place(&mut v[..mid], &mut scratch[..mid], cmp);
+    merge_sort_in_place(&mut v[mid..], &mut scratch[mid..], cmp);
+    let (left, right) = v.split_at(mid);
+    let (mut i, mut j, mut k) = (0, 0, 0);
     while i < left.len() && j < right.len() {
         // Take from the right only when strictly before the left: keeps it stable.
         if cmp(right[j], left[i]) == Ordering::Less {
-            out.push(right[j]);
+            scratch[k] = right[j];
             j += 1;
         } else {
-            out.push(left[i]);
+            scratch[k] = left[i];
             i += 1;
         }
+        k += 1;
     }
-    out.extend_from_slice(&left[i..]);
-    out.extend_from_slice(&right[j..]);
-    out
+    while i < left.len() {
+        scratch[k] = left[i];
+        i += 1;
+        k += 1;
+    }
+    while j < right.len() {
+        scratch[k] = right[j];
+        j += 1;
+        k += 1;
+    }
+    v.copy_from_slice(&scratch[..v.len()]);
 }
 
 /// `sortByReadingOrder` as the new order of the input indices: page, then column,
 /// then top to bottom. The caller maps indices back to its own objects.
 #[must_use]
 pub fn sort_by_reading_order_indices(tagged: &[AnalysisTaggedLine]) -> Vec<usize> {
-    let order: Vec<usize> = (0..tagged.len()).collect();
-    merge_sort(&order, &|a, b| {
+    let mut order: Vec<usize> = (0..tagged.len()).collect();
+    let mut scratch = vec![0; tagged.len()];
+    merge_sort_in_place(&mut order, &mut scratch, &|a, b| {
         let d = reading_order_diff(&tagged[a], &tagged[b]);
         if d < 0.0 {
             Ordering::Less
@@ -427,7 +452,8 @@ pub fn sort_by_reading_order_indices(tagged: &[AnalysisTaggedLine]) -> Vec<usize
         } else {
             Ordering::Equal
         }
-    })
+    });
+    order
 }
 
 #[cfg(test)]

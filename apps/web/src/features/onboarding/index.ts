@@ -9,4 +9,5 @@ export {
   type WizardStepId,
   type WizardStepMeta,
 } from "./application/wizard-state";
-export { OnboardingWizard } from "./ui/onboarding-wizard";
+// OnboardingWizard is loaded lazily via next/dynamic in app-shell.tsx; keep it out of this barrel so
+// callers importing openOnboardingWizard do not pull the wizard UI into first-load route chunks.

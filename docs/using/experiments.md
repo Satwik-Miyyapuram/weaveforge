@@ -4,7 +4,7 @@ covers:
   - apps/web/src/features/experiments
   - crates/wf-core/src/experiments.rs
   - crates/wf-core/src/experiment_rows.rs
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Experiments
 
@@ -75,6 +75,13 @@ your workspace folder automatically and acknowledges them on the server.
    On a phone, **Status** is behind the **Filters** button.
 5. On a phone the table shows one metric at a time. Pick it with the **Metric** switch;
    the chart, which sits above the runs list on a phone, shows the same metric.
+
+### Export runs to LaTeX, CSV, or chart PNG
+
+1. On the **Experiments** screen (in **Cards** or **Compare** view), open **More actions** (⋯) at the top right.
+2. Click **Copy LaTeX table** to copy a publication-ready `booktabs` LaTeX table of your visible (or ticked) runs with the best value in each metric column bolded (`\textbf{...}`).
+3. Click **Download CSV** to export the same runs and metrics as a CSV file.
+4. On any metric chart card, open **Chart options** (⋯) and click **Download PNG** to save the plot with its title.
 
 ### Delete an experiment
 

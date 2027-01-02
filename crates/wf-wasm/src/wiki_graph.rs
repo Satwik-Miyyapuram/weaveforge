@@ -8,7 +8,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wf_core::search::wiki_graph::{self, GraphDensity, WikiGraph, WikiGraphDegree, WikiGraphEdges};
 use wf_core::sync::workspace_snapshot::WorkspaceSnapshot;
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
 
 /// A JS `{ nodes, edges: Map<string, string[]> }` graph as the core's [`WikiGraph`],
 /// edges in the `Map`'s insertion order.
@@ -66,7 +66,7 @@ fn graph_to_js(graph: &WikiGraph) -> Result<JsValue, JsValue> {
 pub fn build_wiki_graph_js(
     #[wasm_bindgen(unchecked_param_type = "object")] snapshot: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let snapshot: WorkspaceSnapshot = serde_wasm_bindgen::from_value(snapshot)?;
+    let snapshot: WorkspaceSnapshot = from_js_json_only(snapshot)?;
     graph_to_js(&wiki_graph::build_wiki_graph(&snapshot))
 }
 
@@ -103,5 +103,5 @@ pub fn graph_density_js(
     graph: JsValue,
 ) -> Result<JsValue, JsValue> {
     let density: GraphDensity = wiki_graph::graph_density(&graph_from_js(&graph)?);
-    Ok(to_js(&density)?)
+    to_js_json(&density)
 }

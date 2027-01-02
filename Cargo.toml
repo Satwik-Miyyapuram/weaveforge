@@ -7,7 +7,7 @@ resolver = "3"
 members = ["crates/*", "apps/shell", "apps/shell/plugins/ink", "apps/relay/wf-relay", "apps/relay/server"]
 
 [workspace.package]
-version = "1.0.6"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "AGPL-3.0-only"
@@ -127,4 +127,15 @@ lto = true
 codegen-units = 1
 panic = "abort"
 # Not inherited from release: wasm-bindgen reads custom sections that stripping removes.
+strip = false
+
+# Fast opt-in local iteration profile (`WF_WASM_FAST=1`): skips full fat LTO and
+# uses parallel codegen units for rapid dev/test rebuilds. Shipped builds, CI,
+# preflight, and `wasm:budget` always use `wasm-release`.
+[profile.wasm-dev]
+inherits = "release"
+opt-level = "s"
+lto = false
+codegen-units = 16
+panic = "abort"
 strip = false

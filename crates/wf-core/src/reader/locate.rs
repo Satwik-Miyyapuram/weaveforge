@@ -93,20 +93,35 @@ pub struct DocumentSearchMatch {
 /// Empty / whitespace-only queries return no matches.
 #[must_use]
 pub fn find_document_matches(pages: &[DocumentPageText], query: &str) -> Vec<DocumentSearchMatch> {
-    // The query is lowercased as a whole string, as TS does, so final sigma applies.
-    let needle: Vec<u16> = query
-        .trim_matches(is_js_whitespace)
-        .to_lowercase()
-        .encode_utf16()
-        .collect();
-    if needle.is_empty() {
+    let trimmed = query.trim_matches(is_js_whitespace);
+    if trimmed.is_empty() {
         return Vec::new();
     }
+    let ascii_needle = trimmed.is_ascii().then(|| trimmed.to_ascii_lowercase());
+    // Lazily populated only if a non-ASCII page or non-ASCII query is encountered.
+    let mut utf16_needle: Option<Vec<u16>> = None;
     let mut matches = Vec::new();
     for page in pages {
+        if let Some(needle) = ascii_needle.as_deref()
+            && page.text.is_ascii()
+        {
+            find_ascii_matches(
+                page.page_index,
+                page.text.as_bytes(),
+                needle.as_bytes(),
+                &mut matches,
+            );
+            continue;
+        }
+        // The query is lowercased as a whole string, as TS does, so final sigma applies.
+        let needle =
+            utf16_needle.get_or_insert_with(|| trimmed.to_lowercase().encode_utf16().collect());
+        if needle.is_empty() {
+            return Vec::new();
+        }
         let (hay, starts, ends) = fold_case(&page.text);
         let mut from = 0usize;
-        while let Some(idx) = find_from(&hay, &needle, from) {
+        while let Some(idx) = find_from(&hay, needle, from) {
             matches.push(DocumentSearchMatch {
                 page_index: page.page_index,
                 start: starts[idx],
@@ -116,6 +131,39 @@ pub fn find_document_matches(pages: &[DocumentPageText], query: &str) -> Vec<Doc
         }
     }
     matches
+}
+
+/// Zero-alloc case-insensitive scan when both page text and query are pure ASCII.
+fn find_ascii_matches(
+    page_index: f64,
+    hay: &[u8],
+    needle_lower: &[u8],
+    out: &mut Vec<DocumentSearchMatch>,
+) {
+    let nlen = needle_lower.len();
+    if nlen == 0 || hay.len() < nlen {
+        return;
+    }
+    let first = needle_lower[0];
+    let mut i = 0;
+    let limit = hay.len() - nlen;
+    while i <= limit {
+        if hay[i].to_ascii_lowercase() == first
+            && hay[i + 1..i + nlen]
+                .iter()
+                .zip(&needle_lower[1..])
+                .all(|(&h, &n)| h.to_ascii_lowercase() == n)
+        {
+            out.push(DocumentSearchMatch {
+                page_index,
+                start: i,
+                end: i + nlen,
+            });
+            i += nlen;
+        } else {
+            i += 1;
+        }
+    }
 }
 
 /// Position of `needle` in `hay` at or after `from`, as `indexOf` finds it.
@@ -128,9 +176,10 @@ fn find_from(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
 
 /// Lowercases each code point, keeping for each folded unit the UTF-16 span of its source letter.
 fn fold_case(text: &str) -> (Vec<u16>, Vec<usize>, Vec<usize>) {
-    let mut hay = Vec::new();
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
+    let cap = text.len();
+    let mut hay = Vec::with_capacity(cap);
+    let mut starts = Vec::with_capacity(cap);
+    let mut ends = Vec::with_capacity(cap);
     let mut at = 0usize;
     for ch in text.chars() {
         let width = ch.len_utf16();

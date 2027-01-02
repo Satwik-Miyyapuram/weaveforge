@@ -346,25 +346,47 @@ fn by_label(a: &WorkspaceTreeNode, b: &WorkspaceTreeNode) -> Ordering {
 /// Approximation: accents still break ties, where ICU's base sensitivity would
 /// call them equal.
 fn numeric_collate(a: &str, b: &str) -> Ordering {
-    let mut left = tokens(a).into_iter();
-    let mut right = tokens(b).into_iter();
-    loop {
-        match (left.next(), right.next()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some((x_digits, x)), Some((y_digits, y))) => {
-                let ord = if x_digits && y_digits {
-                    compare_numbers(&x, &y)
-                } else {
-                    locale_compare(&x, &y)
-                };
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
+    compare_tokens(&tokens(a), &tokens(b))
+}
+
+fn compare_tokens(left: &[(bool, String)], right: &[(bool, String)]) -> Ordering {
+    for (x, y) in left.iter().zip(right.iter()) {
+        let ord = if x.0 && y.0 {
+            compare_numbers(&x.1, &y.1)
+        } else {
+            locale_compare(&x.1, &y.1)
+        };
+        if ord != Ordering::Equal {
+            return ord;
         }
     }
+    left.len().cmp(&right.len())
+}
+
+struct LabelSortKey(Vec<(bool, String)>);
+
+impl PartialEq for LabelSortKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for LabelSortKey {}
+
+impl PartialOrd for LabelSortKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for LabelSortKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_tokens(&self.0, &other.0)
+    }
+}
+
+fn sort_by_label(nodes: &mut [WorkspaceTreeNode]) {
+    nodes.sort_by_cached_key(|node| LabelSortKey(tokens(&node.label)));
 }
 
 /// Split into runs of ASCII digits (`true`) and everything else (`false`).
@@ -372,14 +394,18 @@ fn tokens(text: &str) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
     for ch in text.chars() {
         let digit = ch.is_ascii_digit();
-        let piece: String = if digit {
-            ch.to_string()
-        } else {
-            ch.to_lowercase().collect()
-        };
-        match out.last_mut() {
-            Some((last_digit, last)) if *last_digit == digit => last.push_str(&piece),
-            _ => out.push((digit, piece)),
+        let needs_new = !matches!(out.last(), Some((last_digit, _)) if *last_digit == digit);
+        if needs_new {
+            out.push((digit, String::new()));
+        }
+        if let Some((_, last)) = out.last_mut() {
+            if digit {
+                last.push(ch);
+            } else {
+                for lc in ch.to_lowercase() {
+                    last.push(lc);
+                }
+            }
         }
     }
     out
@@ -398,42 +424,65 @@ fn compare_numbers(x: &str, y: &str) -> Ordering {
 /// at the root rather than vanishing with its subtree.
 fn attach<'a>(ids: &[&'a str], parents: &[Option<&'a str>]) -> (Vec<Vec<usize>>, Vec<usize>) {
     let index: HashMap<&str, usize> = ids.iter().enumerate().map(|(at, id)| (*id, at)).collect();
-    let parent_map: HashMap<&str, Option<&str>> =
-        ids.iter().copied().zip(parents.iter().copied()).collect();
+    let parent_idx: Vec<Option<usize>> = (0..ids.len())
+        .map(|at| {
+            parents
+                .get(at)
+                .copied()
+                .flatten()
+                .filter(|p| !p.is_empty())
+                .and_then(|p| index.get(p).copied())
+        })
+        .collect();
+    // 0 = unvisited, 1 = visiting, 2 = acyclic (not on a cycle), 3 = on a cycle.
+    let mut state: Vec<u8> = vec![0; ids.len()];
+    let mut trail: Vec<usize> = Vec::new();
+    for start in 0..ids.len() {
+        if state[start] != 0 {
+            continue;
+        }
+        trail.clear();
+        let mut cur = Some(start);
+        while let Some(u) = cur {
+            match state[u] {
+                0 => {
+                    state[u] = 1;
+                    trail.push(u);
+                    cur = parent_idx[u];
+                }
+                1 => {
+                    let cycle_start = trail.iter().position(|&v| v == u).unwrap_or(0);
+                    for &v in &trail[..cycle_start] {
+                        state[v] = 2;
+                    }
+                    for &v in &trail[cycle_start..] {
+                        state[v] = 3;
+                    }
+                    trail.clear();
+                    break;
+                }
+                _ => {
+                    for &v in &trail {
+                        state[v] = 2;
+                    }
+                    trail.clear();
+                    break;
+                }
+            }
+        }
+        for &v in &trail {
+            state[v] = 2;
+        }
+    }
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); ids.len()];
     let mut roots: Vec<usize> = Vec::new();
-    for (at, &id) in ids.iter().enumerate() {
-        let looped = on_parent_loop(id, |probe| parent_map.get(probe).copied().flatten());
-        let parent = parents
-            .get(at)
-            .copied()
-            .flatten()
-            .filter(|p| !p.is_empty())
-            .filter(|_| !looped)
-            .and_then(|p| index.get(p).copied());
-        match parent {
+    for (at, &parent) in parent_idx.iter().enumerate() {
+        match parent.filter(|_| state[at] != 3) {
             Some(p) => children[p].push(at),
             None => roots.push(at),
         }
     }
     (children, roots)
-}
-
-/// True when following parents up from `id` comes back to `id`: a corrupt loop.
-fn on_parent_loop<'a>(id: &str, parent_of: impl Fn(&str) -> Option<&'a str>) -> bool {
-    let mut seen: HashSet<&'a str> = HashSet::new();
-    let mut at = parent_of(id);
-    while let Some(current) = at {
-        if current.is_empty() || seen.contains(current) {
-            break;
-        }
-        if current == id {
-            return true;
-        }
-        let _ = seen.insert(current);
-        at = parent_of(current);
-    }
-    false
 }
 
 /// Build the subtree for each index, sorted by label, with `tail` rows appended after the sorted children.
@@ -447,7 +496,7 @@ fn materialize_all(
         .iter()
         .map(|&at| materialize(at, base, children, tail))
         .collect();
-    out.sort_by(by_label);
+    sort_by_label(&mut out);
     out
 }
 
@@ -603,7 +652,7 @@ pub fn build_workspace_tree(input: &WorkspaceTreeInput) -> Vec<WorkspaceTreeNode
         .iter()
         .map(|paper| paper_row(paper, paper_paths[&paper.id].clone()))
         .collect();
-    papers.sort_by(by_label);
+    sort_by_label(&mut papers);
 
     let log_paths = distinct_paths(input.log_entries.iter().map(|entry| {
         let path = log_path(&entry.id, &entry.entry_date, root);

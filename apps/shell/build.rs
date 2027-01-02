@@ -19,9 +19,22 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 /// Runs `bridge/build-shim.mjs` (esbuild, from the repo's `node_modules`, so `npm ci` comes first).
-/// Every runtime import of `bridge/inject.ts` lives in `bridge/`, so watching that folder is enough.
+/// Lists only runtime inputs explicitly so editing `bridge/test/` does not recompile the shell.
 fn bundle_bridge() -> Result<(), Box<dyn Error>> {
-    println!("cargo:rerun-if-changed=bridge");
+    const BRIDGE_INPUTS: &[&str] = &[
+        "bridge/entry.ts",
+        "bridge/inject.ts",
+        "bridge/desktop.ts",
+        "bridge/bridge.ts",
+        "bridge/tauri-core.ts",
+        "bridge/tauri-api-core.d.ts",
+        "bridge/bindings.ts",
+        "bridge/build-shim.mjs",
+        "bridge/tsconfig.json",
+    ];
+    for input in BRIDGE_INPUTS {
+        println!("cargo:rerun-if-changed={input}");
+    }
     let out = std::path::Path::new(&std::env::var("OUT_DIR")?).join("shim.gen.js");
     let status = Command::new("node")
         .arg("bridge/build-shim.mjs")

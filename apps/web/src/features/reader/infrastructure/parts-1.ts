@@ -95,17 +95,11 @@ export class IndexedDbPdfByteCache implements IPdfByteCache {
   async get(key: string): Promise<ArrayBuffer | null> {
     const db = await openDb();
     try {
-      const tx = db.transaction(STORE, "readwrite");
+      const tx = db.transaction(STORE, "readonly");
       const store = tx.objectStore(STORE);
       const row = (await idbRequest(store.get(key))) as CacheRow | undefined;
-      if (!row) {
-        await waitForTransaction(tx);
-        return null;
-      }
-      row.updatedAt = Date.now();
-      store.put(row);
       await waitForTransaction(tx);
-      return row.bytes;
+      return row ? row.bytes : null;
     } finally {
       db.close();
     }

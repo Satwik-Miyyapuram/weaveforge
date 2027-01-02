@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { registerMenuFlyout } from "@/lib/hooks/use-dismiss-on-outside";
-import { DESKTOP_BREAKPOINT_PX } from "@/lib/parts";
+import { useLayoutBreakpoint } from "@/lib/hooks/use-layout-breakpoint";
 import { VIEWPORT_PAD } from "./viewport-pad";
 import { MenuItemButton } from "./controls";
 
@@ -118,14 +118,6 @@ export interface SubmenuFlyoutProps {
   onClose?: () => void;
 }
 
-function readIsDesktop(): boolean {
-  if (typeof window === "undefined") return false;
-  if (typeof window.matchMedia === "function") {
-    return window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`).matches;
-  }
-  return window.innerWidth >= DESKTOP_BREAKPOINT_PX;
-}
-
 /**
  * Common submenu flyout container with automatic viewport boundary collision detection.
  *
@@ -145,7 +137,8 @@ export function SubmenuFlyout({
   const flyoutRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const [isDesktop, setIsDesktop] = useState(readIsDesktop);
+  const { breakpoint } = useLayoutBreakpoint();
+  const isDesktop = breakpoint === "desktop";
   const [placement, setPlacement] = useState<SubmenuPlacement>({
     placementX: "right",
     placementY: "top",
@@ -154,25 +147,6 @@ export function SubmenuFlyout({
   });
   const [coords, setCoords] = useState<{ top?: number; bottom?: number; left?: number; right?: number } | null>(null);
   const [measured, setMeasured] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (typeof window.matchMedia === "function") {
-      const mq = window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT_PX}px)`);
-      const onChange = () => setIsDesktop(mq.matches);
-      onChange();
-      if (typeof mq.addEventListener === "function") {
-        mq.addEventListener("change", onChange);
-        return () => mq.removeEventListener("change", onChange);
-      }
-      mq.addListener?.(onChange);
-      return () => mq.removeListener?.(onChange);
-    }
-    const onResize = () => setIsDesktop(window.innerWidth >= DESKTOP_BREAKPOINT_PX);
-    onResize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   const canPortal =
     typeof document !== "undefined" &&
@@ -220,16 +194,25 @@ export function SubmenuFlyout({
 
     update();
 
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        update();
+      });
+    };
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
     ro?.observe(flyout);
     ro?.observe(anchor);
     window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
 
     return () => {
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       ro?.disconnect();
       window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [anchorRef, canPortal, gap, pad]);
 

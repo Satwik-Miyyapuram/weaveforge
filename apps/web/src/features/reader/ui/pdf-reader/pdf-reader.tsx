@@ -100,6 +100,7 @@ import { ReferencePopoverHost } from "./reference-popover-host";
 import { CitationTextLayer } from "./citation-text-layer";
 import { FindMarks, FindOverlay } from "../find-overlay";
 import { findMarkPages } from "./find-mark-pages";
+import { pageTextItems } from "./text-content-cache";
 import { TargetHighlightOverlay } from "./target-highlight-overlay";
 import { ownsReaderFocus, pointerFocusTarget } from "./reader-focus";
 import { readerPasteImage } from "./reader-paste";
@@ -108,6 +109,7 @@ import { ReferencesPanel } from "../references-panel";
 import type {
   JumpState,
   PdfReaderProps,
+  TextItemGeometry,
 } from "./types";
 import {
   EMPTY_ANNOTATIONS,
@@ -121,6 +123,25 @@ import { Button, IconButton } from "@/components/button";
 import { RowButton, Swatch, ToolButton } from "@/components/controls";
 import { ViewSwitch } from "@/components/view-switch";
 import { useRovingToolbar } from "@/lib/hooks/use-roving-toolbar";
+
+/**
+ * Pages that mount text-layer overlays (`CitationTextLayer`, `FindOverlay`):
+ * every currently visible page plus a `±2` buffer around `currentPage`.
+ * Offscreen pages have no rendered text layer, so keeping overlays bounded
+ * avoids hundreds of idle MutationObservers and listeners on large PDFs.
+ */
+export function pdfOverlayPages(
+  penPages: ReadonlySet<number>,
+  currentPage: number,
+  numPages: number,
+): Set<number> {
+  const pages = new Set<number>(penPages);
+  for (let delta = -2; delta <= 2; delta++) {
+    const p = currentPage + delta;
+    if (p >= 1 && p <= numPages) pages.add(p);
+  }
+  return pages;
+}
 
 /**
  * Memoised outside `PdfReader` so pen moves / frequent reader re-renders do not
@@ -361,6 +382,9 @@ export function PdfReader({
     pageSize,
     pageTexts,
     pageItems,
+    extractionDone,
+    linksMeasured,
+    releasePageItems,
     pageLinks,
     pageTextItemsFor,
     outline,
@@ -713,14 +737,60 @@ export function PdfReader({
 
   /**
    * The pinch: a transform while fingers are down (paint only), then one scale commit afterwards.
+   * Mutates DOM transforms directly via `applyZoomPreviewDom` to avoid re-rendering the reader tree per frame.
    */
-  const [zoomPreview, setZoomPreview] = useState<{
+  const zoomPreviewRef = useRef<{
     factor: number;
     x: number;
     y: number;
   } | null>(null);
   /** The pages' boxes before the pinch scaled anything, measured once to stop drift. */
   const pinchBoxes = useRef(new Map<string, { left: number; top: number }>());
+
+  /**
+   * Show the pinch as a transform about its centre. Boxes are captured once before any transform:
+   * measuring per frame reads already-scaled rects and the page drifts.
+   */
+  const applyZoomPreviewDom = useCallback(
+    (preview: { factor: number; x: number; y: number } | null) => {
+      zoomPreviewRef.current = preview;
+      const scroller = containerRef.current;
+      if (!scroller) return;
+      const rows = scroller.querySelectorAll<HTMLElement>(".pdf-reader-page-row");
+
+      if (!preview) {
+        for (const row of rows) {
+          row.style.transform = "";
+          row.style.transformOrigin = "";
+        }
+        pinchBoxes.current.clear();
+        return;
+      }
+
+      if (pinchBoxes.current.size === 0) {
+        const scrollerBox = scroller.getBoundingClientRect();
+        for (const row of rows) {
+          const box = row.getBoundingClientRect();
+          if (box.bottom < scrollerBox.top - 400 || box.top > scrollerBox.bottom + 400) continue;
+          pinchBoxes.current.set(row.dataset.page ?? "", { left: box.left, top: box.top });
+        }
+      }
+
+      const scrollerBox = scroller.getBoundingClientRect();
+      const originX = scrollerBox.left + preview.x;
+      const originY = scrollerBox.top + preview.y;
+      for (const row of rows) {
+        const box = pinchBoxes.current.get(row.dataset.page ?? "");
+        if (!box) {
+          row.style.transform = "";
+          continue;
+        }
+        row.style.transformOrigin = `${originX - box.left}px ${originY - box.top}px`;
+        row.style.transform = `scale(${preview.factor})`;
+      }
+    },
+    [containerRef],
+  );
 
   /** The size a page takes at a scale, rotation included. */
   const pageRenderSize = useCallback((size: ReaderPageSize, at: number, turn: number) => {
@@ -800,7 +870,7 @@ export function PdfReader({
       const before = viewport.renderScale;
       const applied = readyCore().clampScale(before * factor) / before;
       if (!Number.isFinite(applied) || applied === 1) {
-        setZoomPreview(null);
+        applyZoomPreviewDom(null);
         return;
       }
       /*
@@ -843,7 +913,7 @@ export function PdfReader({
       const withinPageY = before_ ? focusClientY - before_.top : 0;
 
       resizePagesFor(before * applied);
-      setZoomPreview(null);
+      applyZoomPreviewDom(null);
       viewport.zoomBy(factor);
 
       if (!scroller || !page || !before_) return;
@@ -855,49 +925,8 @@ export function PdfReader({
       scroller.scrollLeft += landedX - focusClientX;
       scroller.scrollTop += landedY - focusClientY;
     },
-    [viewport, containerRef, resizePagesFor, suppressPageScrollRef],
+    [viewport, containerRef, resizePagesFor, suppressPageScrollRef, applyZoomPreviewDom],
   );
-
-  /**
-   * Show the pinch as a transform about its centre. Boxes are captured once before any transform:
-   * measuring per frame reads already-scaled rects and the page drifts.
-   */
-  useLayoutEffect(() => {
-    const scroller = containerRef.current;
-    if (!scroller) return;
-    const rows = scroller.querySelectorAll<HTMLElement>(".pdf-reader-page-row");
-
-    if (!zoomPreview) {
-      for (const row of rows) {
-        row.style.transform = "";
-        row.style.transformOrigin = "";
-      }
-      pinchBoxes.current.clear();
-      return;
-    }
-
-    if (pinchBoxes.current.size === 0) {
-      const scrollerBox = scroller.getBoundingClientRect();
-      for (const row of rows) {
-        const box = row.getBoundingClientRect();
-        if (box.bottom < scrollerBox.top - 400 || box.top > scrollerBox.bottom + 400) continue;
-        pinchBoxes.current.set(row.dataset.page ?? "", { left: box.left, top: box.top });
-      }
-    }
-
-    const scrollerBox = scroller.getBoundingClientRect();
-    const originX = scrollerBox.left + zoomPreview.x;
-    const originY = scrollerBox.top + zoomPreview.y;
-    for (const row of rows) {
-      const box = pinchBoxes.current.get(row.dataset.page ?? "");
-      if (!box) {
-        row.style.transform = "";
-        continue;
-      }
-      row.style.transformOrigin = `${originX - box.left}px ${originY - box.top}px`;
-      row.style.transform = `scale(${zoomPreview.factor})`;
-    }
-  }, [zoomPreview, containerRef]);
 
   /** Two fingers pan and pinch, whatever the tool — and one finger pans too,
    * because on a paper the stylus draws and the hand moves the page. Asked first
@@ -906,7 +935,7 @@ export function PdfReader({
   const gestures = useReaderGestures({
     scrollRef: containerRef,
     onGestureStart: cancelStroke,
-    onZoomPreview: (factor, x, y) => setZoomPreview({ factor, x, y }),
+    onZoomPreview: (factor, x, y) => applyZoomPreviewDom({ factor, x, y }),
     onZoomCommit: (factor, x, y) => commitZoom(factor, x, y),
   });
 
@@ -916,6 +945,8 @@ export function PdfReader({
   commitZoomRef.current = commitZoom;
   const cancelStrokeRef = useRef(cancelStroke);
   cancelStrokeRef.current = cancelStroke;
+  const applyZoomPreviewDomRef = useRef(applyZoomPreviewDom);
+  applyZoomPreviewDomRef.current = applyZoomPreviewDom;
 
   /** The mounted scroll container, as state, so the pinch effect below re-runs when it
    * mounts again (the error screen cleared) instead of keeping a listener-less div. */
@@ -948,7 +979,7 @@ export function PdfReader({
       if (rafId != null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        setZoomPreview({ factor: accumulatedFactor, x: gestureFocus.x, y: gestureFocus.y });
+        applyZoomPreviewDomRef.current({ factor: accumulatedFactor, x: gestureFocus.x, y: gestureFocus.y });
       });
     };
 
@@ -1080,6 +1111,31 @@ export function PdfReader({
     setPage: viewport.setPage,
     onFigureTarget,
   });
+  // Once extraction, link measurement, and document analysis have all settled
+  // for the current inputs, empty the retained all-page TextItemGeometry[]
+  // arrays. Visible overlays read items on demand from `pageGeometries` / the
+  // 8-page PDFium text-content LRU cache instead of retaining 40-100+ MB.
+  const lastAnalysisInputsRef = useRef({ pageItems, pageLinks, outline });
+  useEffect(() => {
+    const prev = lastAnalysisInputsRef.current;
+    const inputsChanged =
+      prev.pageItems !== pageItems ||
+      prev.pageLinks !== pageLinks ||
+      prev.outline !== outline;
+    lastAnalysisInputsRef.current = { pageItems, pageLinks, outline };
+    if (inputsChanged || !extractionDone || !linksMeasured || refs.isAnalyzing) return;
+    releasePageItems();
+  }, [
+    pageItems,
+    pageLinks,
+    outline,
+    extractionDone,
+    linksMeasured,
+    refs.isAnalyzing,
+    refs.analysisProgress,
+    refs.index,
+    releasePageItems,
+  ]);
   // The two callbacks are stable; `refs` itself is a new object every render.
   const { startPrefetch, stopPrefetch } = refs;
   useEffect(() => {
@@ -1148,12 +1204,86 @@ export function PdfReader({
     [pdf, locus, scale, rotation, containerRef, pageTextItemsFor],
   );
 
-  // The pages on screen, for the pen (`pdfPenPages`).
+  // The pages on screen, for the pen (`pdfPenPages`) and text-layer overlays (`pdfOverlayPages`).
   const [visibleRatios, setVisibleRatios] = useState<ReadonlyMap<number, number>>(() => new Map());
   const penPages = useMemo(
     () => pdfPenPages(visibleRatios, viewport.page, numPages),
     [visibleRatios, viewport.page, numPages],
   );
+  const overlayPages = useMemo(
+    () => pdfOverlayPages(penPages, viewport.page, numPages),
+    [penPages, viewport.page, numPages],
+  );
+  const findMatchedPages = useMemo(
+    () => new Set(find.matches.map((m) => m.pageIndex + 1)),
+    [find.matches],
+  );
+  const findMarks = useMemo(() => {
+    if (!find.matches.length) return [];
+    const loadedItems = new Map<number, TextItemGeometry[]>();
+    for (const { pageIndex } of find.matches) {
+      const pageNum = pageIndex + 1;
+      if (loadedItems.has(pageNum)) continue;
+      const geo = pageGeometries.current.get(pageNum);
+      if (geo && geo.items.length > 0) {
+        loadedItems.set(pageNum, geo.items as TextItemGeometry[]);
+      } else {
+        const retained = pageItems.get(pageNum);
+        if (retained && retained.length > 0) loadedItems.set(pageNum, retained);
+      }
+    }
+    return readyCore().findMarks(
+      find.matches,
+      numPages,
+      findMarkPages(
+        find.matches,
+        loadedItems,
+        (p) => pageGeometries.current.get(p)?.pageHeight ?? pageSize?.height ?? 0,
+      ),
+    );
+  }, [find.matches, numPages, pageItems, pageGeometries, pageSize]);
+  const overlayPageItems = (pageNumber: number): readonly TextItemGeometry[] | undefined => {
+    const geo = pageGeometries.current.get(pageNumber);
+    if (geo && geo.items.length > 0) return geo.items;
+    const retained = pageItems.get(pageNumber);
+    if (retained && retained.length > 0) return retained;
+    if (!pdf) return undefined;
+    try {
+      return pageTextItems(pdf, pageNumber);
+    } catch {
+      return undefined;
+    }
+  };
+  // Mount at most ONE <PdfInkPen> worker (9.2 MB WASM + OffscreenCanvas) on demand
+  // when the pointer enters or presses a page, and release it after 20 s idle or hide.
+  const [activePenPage, setActivePenPage] = useState<number | null>(null);
+  const penIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tabShown = usePaneTabShown();
+  const released = !(screenActive && tabShown);
+  const penToolActive = pdfPenMounts(canCreate, Boolean(pageSize), createTool);
+  const touchPenPage = useCallback((pageNum: number) => {
+    setActivePenPage((prev) => (prev === pageNum ? prev : pageNum));
+    if (penIdleRef.current) clearTimeout(penIdleRef.current);
+    penIdleRef.current = setTimeout(() => {
+      penIdleRef.current = null;
+      setActivePenPage(null);
+    }, 20_000);
+  }, []);
+  useEffect(() => {
+    if (!penToolActive || released) {
+      if (penIdleRef.current) {
+        clearTimeout(penIdleRef.current);
+        penIdleRef.current = null;
+      }
+      setActivePenPage(null);
+    }
+    return () => {
+      if (penIdleRef.current) {
+        clearTimeout(penIdleRef.current);
+        penIdleRef.current = null;
+      }
+    };
+  }, [penToolActive, released]);
   // The pages the tracker set, not yet rendered: they follow the scroll, so the
   // page effect must not scroll to them.
   const trackedPages = useRef<number[]>([]);
@@ -1183,8 +1313,6 @@ export function PdfReader({
     [viewport],
   );
 
-  const tabShown = usePaneTabShown();
-  const released = !(screenActive && tabShown);
   usePdfPageWindow({
     rootRef: containerRef,
     pdf,
@@ -1808,22 +1936,7 @@ export function PdfReader({
         {/* The scrollbar ticks sit on a wrapper, not inside the scroller, so
             they stay put while the pages move. */}
         <div className="pdf-reader-scroll-wrap">
-        <FindMarks
-          marks={
-            find.matches.length
-              ? readyCore().findMarks(
-                  find.matches,
-                  numPages,
-                  findMarkPages(
-                    find.matches,
-                    pageItems,
-                    (page) => pageGeometries.current.get(page)?.pageHeight ?? pageSize?.height ?? 0,
-                  ),
-                )
-              : []
-          }
-          active={find.active}
-        />
+        <FindMarks marks={findMarks} active={find.active} />
         <div
           className="pdf-reader-scroll"
           ref={setScrollerRef}
@@ -1893,8 +2006,12 @@ export function PdfReader({
               // eraser's ring for the tip that rubs out. Set here rather than in
               // CSS because the page's class list cannot carry a data URL.
               style={canCreate && pageCursor ? { cursor: pageCursor } : undefined}
+              onPointerEnter={(e) => {
+                if (penToolActive && e.pointerType !== "touch") touchPenPage(n);
+              }}
               // Two fingers first (a pinch must not also draw), then a placed picture (a mouse drags it).
               onPointerDown={(e) => {
+                if (penToolActive && e.pointerType !== "touch") touchPenPage(n);
                 if (gestures.begin(e)) return;
                 if (pictures.pointerDown(n, e)) return;
                 // A tap on a text box selects it; it does not start another box.
@@ -1975,25 +2092,39 @@ export function PdfReader({
                   />
                 )}
                 {/* Inside the page, because it decorates the page's own text
-                    layer rather than painting a sibling layer over it. */}
-                {pageSize && refs.index.mentionsByPage.has(n) && pageItems.has(n) && (
-                  <CitationTextLayer
-                    mentions={refs.index.mentionsByPage.get(n)!}
-                    items={pageItems.get(n)!}
-                    onOpen={refs.openMention}
-                    onPrefetch={refs.prefetchMention}
-                    selectedKey={refs.open?.hit.key ?? null}
-                  />
-                )}
-                {pageSize && find.matches.length > 0 && pageItems.has(n) && (
-                  <FindOverlay
-                    matches={find.matches}
-                    active={find.active}
-                    pageIndex={n - 1}
-                    items={pageItems.get(n)!}
-                    projection={pageProjection(n)}
-                  />
-                )}
+                    layer rather than painting a sibling layer over it. Only
+                    mounted for visible / near pages so large PDFs do not keep
+                    hundreds of offscreen MutationObservers or text-item arrays. */}
+                {(() => {
+                  if (!pageSize || released || !overlayPages.has(n)) return null;
+                  const hasMentions = refs.index.mentionsByPage.has(n);
+                  const hasMatches = findMatchedPages.has(n);
+                  if (!hasMentions && !hasMatches) return null;
+                  const items = overlayPageItems(n);
+                  if (!items || items.length === 0) return null;
+                  return (
+                    <>
+                      {hasMentions && (
+                        <CitationTextLayer
+                          mentions={refs.index.mentionsByPage.get(n)!}
+                          items={items}
+                          onOpen={refs.openMention}
+                          onPrefetch={refs.prefetchMention}
+                          selectedKey={refs.open?.hit.key ?? null}
+                        />
+                      )}
+                      {hasMatches && (
+                        <FindOverlay
+                          matches={find.matches}
+                          active={find.active}
+                          pageIndex={n - 1}
+                          items={items}
+                          projection={pageProjection(n)}
+                        />
+                      )}
+                    </>
+                  );
+                })()}
                 {captionTarget?.page === n && (
                   <TargetHighlightOverlay
                     target={captionTarget}
@@ -2003,9 +2134,10 @@ export function PdfReader({
                   />
                 )}
               </div>
-              {/* The notes' pen, over the row (page and margin strip), on the
-                  pages on screen only: each one is a worker and a canvas context. */}
-              {pageSize && screenActive && tabShown && pdfPenMounts(canCreate, true, createTool) && penPages.has(n) && (
+              {/* The notes' pen, over the row (page and margin strip), mounted lazily on
+                  the single active hovered/drawn page so opening a PDF never spawns 3-5
+                  simultaneous WASM ink workers. */}
+              {pageSize && screenActive && tabShown && penToolActive && activePenPage === n && penPages.has(n) && (
                 <PdfInkPen
                   pageNumber={n}
                   scale={scale}
@@ -2113,8 +2245,8 @@ export function PdfReader({
                 references={refs.index.references}
                 resolutions={refs.resolutions}
                 pageNumber={viewport.page}
-                loading={pageItems.size < numPages}
-                parseFailed={pageItems.size >= numPages && refs.index.references.length === 0}
+                loading={numPages > 0 && !extractionDone}
+                parseFailed={(numPages === 0 || extractionDone) && refs.index.references.length === 0}
                 annotations={annotations}
                 onJumpToMention={(ref) => {
                   // Land on the first mention itself, not just its page: the

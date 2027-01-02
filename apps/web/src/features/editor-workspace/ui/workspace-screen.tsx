@@ -158,6 +158,8 @@ export function WorkspaceScreen() {
   // False while the screen shows the last session's snapshot: its bodies may be stale, so no save
   // goes out until the files have loaded.
   const liveRef = useRef(false);
+  const cancelSnapRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelSnapRef.current?.(), []);
   // The documents on screen, for a reload to keep the open notes' bodies.
   const documentsNow = useRef(documents);
   documentsNow.current = documents;
@@ -181,10 +183,10 @@ export function WorkspaceScreen() {
       forgetGone();
       for (const tab of kept.refetch) hydrate(tab);
       liveRef.current = true;
-      // Kept for the next open, written once the screen is idle.
-      const keep = () => writeSnapshot(store(), projectId, next, hasLazyBody);
-      if (typeof requestIdleCallback === "function") requestIdleCallback(keep, { timeout: 2000 });
-      else setTimeout(keep, 500);
+      cancelSnapRef.current?.();
+      const keep = () => { cancelSnapRef.current = null; writeSnapshot(store(), projectId, next, hasLazyBody); };
+      const h = typeof requestIdleCallback === "function" ? requestIdleCallback(keep, { timeout: 2000 }) : setTimeout(keep, 500);
+      cancelSnapRef.current = () => (typeof cancelIdleCallback === "function" && typeof requestIdleCallback === "function" ? cancelIdleCallback(h as number) : clearTimeout(h as ReturnType<typeof setTimeout>));
     };
     put(data);
     setOverleafPending(Boolean(data.withOverleaf));

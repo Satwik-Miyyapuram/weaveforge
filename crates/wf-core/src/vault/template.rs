@@ -86,7 +86,7 @@ static OPEN_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile(r"<!--\s*wf:(generated|editable):([A-Za-z0-9_-]+)\s*-->").ok());
 /// Matches both spaced and compact close markers.
 static CLOSE_ANY_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile(r"<!--\s*/wf:(?:generated|editable):[A-Za-z0-9_-]+\s*-->").ok());
+    LazyLock::new(|| compile(r"<!--\s*/wf:(generated|editable):([A-Za-z0-9_-]+)\s*-->").ok());
 /// Any region opener inside a region body. Nesting is not supported.
 static NESTED_OPEN_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile(r"<!--\s*wf:(generated|editable):").ok());
@@ -188,15 +188,6 @@ pub fn wrap_region(kind: RegionKind, name: &str, body: &str) -> String {
     )
 }
 
-/// The close marker for one region, accepting the same whitespace as the open marker.
-fn close_marker_re(kind: RegionKind, name: &str) -> Option<Regex> {
-    compile(&format!(
-        r"<!--\s*/wf:{kind}:{name}\s*-->",
-        kind = kind.as_str()
-    ))
-    .ok()
-}
-
 /// Parses a document into text and region segments. Any mismatched, nested or half-deleted
 /// marker gives `None`, so callers keep the whole document rather than guess.
 ///
@@ -235,8 +226,11 @@ pub fn parse_regions(document: &str) -> Option<Vec<Segment>> {
         let kind = RegionKind::parse(open_caps.get(1)?.as_str())?;
         let name = open_caps.get(2)?.as_str().to_owned();
         let body_start = whole.end();
-        let close_re = close_marker_re(kind, &name)?;
-        let close_match = close_re.find(&document[body_start..])?;
+        let close_caps = close_any.captures(&document[body_start..])?;
+        if close_caps.get(1)?.as_str() != kind.as_str() || close_caps.get(2)?.as_str() != name {
+            return None;
+        }
+        let close_match = close_caps.get(0)?;
         let close_start = body_start + close_match.start();
         let body = &document[body_start..close_start];
         if nested.is_match(body) {

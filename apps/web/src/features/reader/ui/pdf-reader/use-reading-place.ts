@@ -24,16 +24,25 @@ export function useReadingPlace({
 
   // Track the reading place while on show. A hidden host has no boxes and reads
   // as scrolled to the top, so its scroll events must not overwrite the anchor.
+  // Trailing 150 ms timer runs post-paint instead of forcing layout inside every scroll rAF.
   useEffect(() => {
     const host = containerRef.current;
     if (!host || !screenActive) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
-      if (!host.getClientRects().length) return;
-      const anchor = topPageAnchor(host);
-      if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
+      if (timer !== undefined) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!host.getClientRects().length) return;
+        const anchor = topPageAnchor(host);
+        if (anchor) scrollAnchor.current = { url: safeUrl ?? "", ...anchor };
+      }, 150);
     };
     host.addEventListener("scroll", onScroll, { passive: true });
-    return () => host.removeEventListener("scroll", onScroll);
+    return () => {
+      host.removeEventListener("scroll", onScroll);
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [containerRef, screenActive, safeUrl]);
 
   // After the reopen lays the pages out, or on show after a short hide that

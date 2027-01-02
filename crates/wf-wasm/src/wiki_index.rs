@@ -6,6 +6,8 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wf_core::ai::wiki_index::{self, WikiPageRef};
 
+use super::from_js_json_only;
+
 /// A property of `options`, `undefined` when `options` is missing.
 fn option(options: Option<&JsValue>, key: &str) -> Result<JsValue, JsValue> {
     match options {
@@ -50,7 +52,7 @@ pub fn build_wiki_index_js(
                 .ok_or_else(|| js_sys::TypeError::new("heading is not a string"))?,
         )
     };
-    let pages: Vec<WikiPageRef> = serde_wasm_bindgen::from_value(JsValue::from(pages.clone()))?;
+    let pages: Vec<WikiPageRef> = from_js_json_only(JsValue::from(pages.clone()))?;
     Ok(wiki_index::build_wiki_index(
         &pages,
         heading.as_deref(),

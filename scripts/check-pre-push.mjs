@@ -4,7 +4,7 @@
  *
  * Runs all validation gates locally before git push hits GitHub:
  * 1. desktop.ini purge
- * 2. Architecture map & docs freshness (check:docs)
+ * 2. Architecture map & docs regeneration (docs:generate; verified in check:boundaries below)
  * 3. Commit DCO sign-offs (check:dco)
  * 4. Architectural & code boundaries (check:boundaries - 11 gates)
  * 5. Generate the bindings and WASM package (generate:rust), then its tests, size budget and typecheck
@@ -48,14 +48,14 @@ runFile(process.execPath, ["scripts/clean-desktop-ini.mjs"], "Cleaning rogue des
 // 2. Ensure docs are fresh. The pre-commit hook leaves them alone (their line
 // counts change with every commit), so they are regenerated here and, when
 // stale, committed on their own. A push cannot pick up a commit made during
-// it, so the push stops and asks to be run again.
+// it, so the push stops and asks to be run again. (`check:boundaries` below
+// runs `check:docs` once.)
 run("npm run docs:generate", "Regenerating architecture docs");
 if (execFileSync("git", ["status", "--porcelain", "--", ...GENERATED_DOCS], { cwd: root, encoding: "utf8" }).trim()) {
   runFile("git", ["commit", "-q", "-s", "-m", "docs: regenerate generated blocks", "--", ...GENERATED_DOCS], "Committing regenerated docs");
   console.error("\n[pre-push] Docs were out of date and are now committed. Run git push again.");
   process.exit(1);
 }
-run("npm run check:docs", "Verifying architecture docs freshness");
 
 // 3. DCO check against origin/main (or upstream)
 let baseSha = "origin/main";

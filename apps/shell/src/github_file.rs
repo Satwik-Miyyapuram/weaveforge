@@ -91,11 +91,15 @@ fn bare(status: u16) -> Answer {
 }
 
 /// `(owner, repo)` of the stored sync remote when it is on GitHub.
-fn stored_repo(prefs: &Prefs) -> Option<(String, String)> {
-    match prefs.read("vault-git-remote") {
+async fn stored_repo(prefs: &Prefs) -> Option<(String, String)> {
+    let prefs = prefs.clone();
+    tauri::async_runtime::spawn_blocking(move || match prefs.read("vault-git-remote") {
         Ok(Some(PrefValue::Text(text))) => github_repo(&text),
         _ => None,
-    }
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 /// The answer to one `/api/github-file` request: the PDF, or a bare status.
@@ -108,7 +112,7 @@ pub async fn serve(
     query: Option<&str>,
 ) -> Answer {
     if query.is_none_or(str::is_empty) {
-        return bare(if stored_repo(prefs).is_some() {
+        return bare(if stored_repo(prefs).await.is_some() {
             204
         } else {
             200
@@ -117,7 +121,7 @@ pub async fn serve(
     let Some(path) = query_path(query).filter(|p| is_served_path(p)) else {
         return bare(400);
     };
-    let Some((owner, repo)) = stored_repo(prefs) else {
+    let Some((owner, repo)) = stored_repo(prefs).await else {
         return bare(404);
     };
     let Some(url) = contents_url(&owner, &repo, &path) else {
@@ -128,7 +132,9 @@ pub async fn serve(
         .header("accept", "application/vnd.github.raw")
         .header("user-agent", "WeaveForge-Desktop");
     // A public repo answers without a token.
-    if let Ok(Some(token)) = secrets.read("git-sync-token")
+    let secrets = secrets.clone();
+    if let Ok(Ok(Some(token))) =
+        tauri::async_runtime::spawn_blocking(move || secrets.read("git-sync-token")).await
         && !token.is_empty()
     {
         request = request.bearer_auth(token);

@@ -471,7 +471,7 @@ fn pull_choice(action: &str) -> Option<PullChoice> {
 /// Locks in a blocking task: a file command may hold the lock through a long write.
 pub(crate) async fn current_root(vault: &VaultState) -> Option<PathBuf> {
     let vault = vault.clone();
-    tokio::task::spawn_blocking(move || vault.lock().root().map(|root| PathBuf::from(root.path)))
+    tokio::task::spawn_blocking(move || vault.read().root().map(|root| PathBuf::from(root.path)))
         .await
         .ok()
         .flatten()
@@ -486,7 +486,10 @@ pub async fn commit(
     vault: &VaultState,
     prefs: &Prefs,
 ) -> Result<CommitReply, String> {
-    let enabled = matches!(prefs.read("vault-git"), Ok(Some(PrefValue::Flag(true))));
+    let enabled = matches!(
+        prefs.queued(|p| p.read("vault-git")).await,
+        Ok(Some(PrefValue::Flag(true)))
+    );
     commit_vault_folder(queue, current_root(vault).await, enabled, GIT_TIMEOUT).await
 }
 

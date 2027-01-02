@@ -143,6 +143,23 @@ test("setTitle collapses whitespace and refuses a blank title", async () => {
   await assert.rejects(update.setTitle(paper.id, "   "), /needs a title/);
 });
 
+test("enrichMetadata fills missing year, venue, url, doi, and https openAccessPdf without overwriting existing values", async () => {
+  const { add, update } = setup();
+  const paper = await add.addManual({ title: "Needs Metadata", year: 2020 });
+  const enriched = await update.enrichMetadata(paper.id, {
+    year: 2024, // existing year 2020 must be preserved
+    venue: "  NeurIPS  ",
+    url: "https://proceedings.neurips.cc/paper",
+    doi: "https://doi.org/10.1145/999",
+    openAccessPdf: "https://arxiv.org/pdf/2001.00001.pdf",
+  });
+  assert.equal(enriched.year, 2020);
+  assert.equal(enriched.venue, "NeurIPS");
+  assert.equal(enriched.url, "https://proceedings.neurips.cc/paper");
+  assert.equal(enriched.doi, "10.1145/999");
+  assert.equal(enriched.metadata.openAccessPdf, "https://arxiv.org/pdf/2001.00001.pdf");
+});
+
 /** Parks the next `getById(id)` until `release()`; resolves `reached` when it is parked. */
 function gateGetById(repo: InMemoryPaperRepository, id: string) {
   const original = repo.getById.bind(repo);

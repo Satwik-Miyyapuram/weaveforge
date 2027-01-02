@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, COOKIE, SET_COOKIE};
+use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, SET_COOKIE};
 use serde_json::{Value, json};
 use wf_core::overleaf_workshop::{cdn_pdf_url, parse_overleaf_meta, pdf_domain_allowed};
 
@@ -106,16 +106,37 @@ impl OverleafApi {
 
     /// As [`OverleafApi::new`], with the given time and size limits.
     pub fn with_limits(base: &str, retry_ms: u64, limits: Limits) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(limits.connect)
-            .timeout(limits.total)
-            .build()
-            .map_err(|_| {
-                // A local setup fault (TLS backend), not Overleaf being unreachable.
-                eprintln!("[{CONTEXT}] client build failed");
-                CLIENT_FAILED.to_string()
-            })?;
+        let defaults = Limits::default();
+        let client = if limits.connect == defaults.connect && limits.total == defaults.total {
+            static SHARED: std::sync::OnceLock<Result<reqwest::Client, ()>> =
+                std::sync::OnceLock::new();
+            SHARED
+                .get_or_init(|| {
+                    reqwest::Client::builder()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .connect_timeout(defaults.connect)
+                        .timeout(defaults.total)
+                        .build()
+                        .map_err(|_| ())
+                })
+                .as_ref()
+                .map_err(|()| {
+                    eprintln!("[{CONTEXT}] client build failed");
+                    CLIENT_FAILED.to_string()
+                })?
+                .clone()
+        } else {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(limits.connect)
+                .timeout(limits.total)
+                .build()
+                .map_err(|_| {
+                    // A local setup fault (TLS backend), not Overleaf being unreachable.
+                    eprintln!("[{CONTEXT}] client build failed");
+                    CLIENT_FAILED.to_string()
+                })?
+        };
         let base = if base.ends_with('/') {
             base.to_string()
         } else {
@@ -339,7 +360,9 @@ impl OverleafApi {
                 if left.is_zero() {
                     return Err(incomplete("ran out of time"));
                 }
-                request = request.timeout(left.min(self.request_total));
+                request = request
+                    .header(RANGE, format!("bytes={}-", out.len()))
+                    .timeout(left.min(self.request_total));
             }
             // Before any reply was taken, a failure is Overleaf out of reach; after, a cut-off PDF.
             let response = request.send().await.map_err(|err| {
