@@ -47,6 +47,13 @@ function setStatus(ok, text = "") {
   const dot = $("status-dot");
   dot.classList.toggle("ok", ok);
   dot.classList.toggle("err", !ok);
+  const label = ok
+    ? "Connected to WeaveForge"
+    : text
+      ? `Disconnected: ${text}`
+      : "Disconnected from WeaveForge";
+  dot.setAttribute("aria-label", label);
+  dot.title = label;
   if (text) $("settings-msg").textContent = text;
 }
 
@@ -95,12 +102,14 @@ async function readActiveTabSnapshot() {
           [...document.querySelectorAll(`meta[name="${name}"]`)]
             .map((el) => el.getAttribute("content") || "")
             .filter(Boolean);
+        const rawDcId = meta("dc.identifier");
+        const validDcDoi = /\b10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+/.test(rawDcId) ? rawDcId : "";
         return {
           url: location.href,
           title: document.title,
           citationTitle: meta("citation_title"),
           citationAuthors: metas("citation_author"),
-          citationDoi: meta("citation_doi") || meta("dc.identifier"),
+          citationDoi: meta("citation_doi") || validDcDoi,
           citationDate: meta("citation_publication_date") || meta("citation_date"),
           selection: String(window.getSelection?.() || ""),
           textSample: (document.body?.innerText || "").slice(0, 2500),
@@ -139,6 +148,16 @@ async function init() {
 
   $("tab-paper").addEventListener("click", () => setMode("paper"));
   $("tab-note").addEventListener("click", () => setMode("note"));
+  const tabList = [$("tab-paper"), $("tab-note")];
+  for (const tab of tabList) {
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      const nextMode = activeMode === "paper" ? "note" : "paper";
+      setMode(nextMode);
+      $(nextMode === "paper" ? "tab-paper" : "tab-note").focus();
+    });
+  }
   $("toggle-settings").addEventListener("click", () => {
     $("settings-panel").classList.toggle("hidden");
   });
@@ -146,6 +165,35 @@ async function init() {
   $("save-settings").addEventListener("click", async () => {
     const nextUrl = $("api-url").value.trim() || DEFAULT_URL;
     const nextToken = $("api-token").value.trim();
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(nextUrl);
+    } catch {
+      setStatus(false, "Invalid Local API URL.");
+      return;
+    }
+    const isDefaultOrigin =
+      parsedUrl.origin === "http://127.0.0.1:27123" ||
+      parsedUrl.origin === "http://localhost:27123";
+    if (!isDefaultOrigin && chrome.permissions?.request) {
+      const isLocalHost =
+        parsedUrl.protocol === "http:" &&
+        (parsedUrl.hostname === "127.0.0.1" || parsedUrl.hostname === "localhost");
+      if (isLocalHost) {
+        try {
+          const granted = await chrome.permissions.request({
+            origins: [`${parsedUrl.origin}/*`],
+          });
+          if (!granted) {
+            setStatus(false, "Host permission denied for custom Local API port.");
+            return;
+          }
+        } catch (err) {
+          setStatus(false, err?.message || "Could not request host permission.");
+          return;
+        }
+      }
+    }
     await chrome.storage.local.set({ apiUrl: nextUrl, apiToken: nextToken });
     const ok = await refreshProjects(nextUrl, nextToken, $("project-select").value);
     if (ok) $("settings-panel").classList.add("hidden");

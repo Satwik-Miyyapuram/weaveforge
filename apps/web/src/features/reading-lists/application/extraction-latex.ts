@@ -1,17 +1,9 @@
 import type { PaperFieldDef, PaperFieldValueData } from "@weaveforge/core";
+import { csvCell, escapeLatexCell } from "@/lib/export-utils";
 import type { ExtractionColumnId, ExtractionRow } from "./parts";
 
+export { escapeLatexCell };
 export type MatrixColumnId = ExtractionColumnId | "authors" | "venue";
-
-/** Escapes special LaTeX characters for safe inclusion inside a tabular cell. */
-export function escapeLatexCell(raw: string): string {
-  return raw
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/([&%$#_{}])/g, "\\$1")
-    .replace(/~/g, "\\textasciitilde{}")
-    .replace(/\^/g, "\\textasciicircum{}")
-    .replace(/\r?\n/g, " ");
-}
 
 /** Formats one matrix cell as plain text for Markdown, CSV, and LaTeX export. */
 export function formatMatrixCell(
@@ -98,10 +90,9 @@ export function matrixCsv(
   defs: readonly PaperFieldDef[],
   columns: readonly MatrixColumnId[],
 ): string {
-  const esc = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const head = columns.map((c) => esc(matrixColumnLabel(c, defs))).join(",");
+  const head = columns.map((c) => csvCell(matrixColumnLabel(c, defs))).join(",");
   const body = rows.map((row) =>
-    columns.map((c) => esc(formatMatrixCell(row, c, defs))).join(","),
+    columns.map((c) => csvCell(formatMatrixCell(row, c, defs))).join(","),
   );
   return [head, ...body].join("\n");
 }

@@ -6,6 +6,37 @@
 const ARXIV_RE = /arxiv\.org\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7})/i;
 const DOI_RE = /\b(10\.\d{4,9}\/[-._;()/:A-Za-z0-9]+)\b/;
 
+const SCHOLARLY_DOMAINS = [
+  "semanticscholar.org",
+  "openalex.org",
+  "pubmed.ncbi.nlm.nih.gov",
+  "openreview.net",
+  "aclanthology.org",
+  "ieee.org",
+  "acm.org",
+];
+
+function extractValidDoi(raw) {
+  const cleaned = String(raw || "")
+    .trim()
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+    .replace(/^doi:\s*/i, "")
+    .trim();
+  const match = DOI_RE.exec(cleaned);
+  return match ? match[1].replace(/[.,;)\]]+$/, "") : "";
+}
+
+function isScholarlyHost(url) {
+  if (!url) return false;
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host.startsWith("scholar.google.")) return true;
+    return SCHOLARLY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
 /** Parses structured paper & note metadata from a page snapshot. */
 export function extractClipMetadata(snapshot) {
   const url = String(snapshot?.url || "").trim();
@@ -14,7 +45,7 @@ export function extractClipMetadata(snapshot) {
     ? snapshot.citationAuthors.map((a) => String(a).trim()).filter(Boolean)
     : [];
 
-  let doi = String(snapshot?.citationDoi || "").trim();
+  let doi = extractValidDoi(snapshot?.citationDoi);
   if (!doi) {
     const arxivMatch = ARXIV_RE.exec(url);
     if (arxivMatch) {
@@ -34,12 +65,7 @@ export function extractClipMetadata(snapshot) {
   }
 
   const isScholarly = Boolean(
-    doi ||
-      ARXIV_RE.test(url) ||
-      authors.length > 0 ||
-      /semanticscholar\.org|openalex\.org|scholar\.google\.|pubmed\.ncbi|openreview\.net|aclanthology\.org|ieee\.org/i.test(
-        url,
-      ),
+    doi || ARXIV_RE.test(url) || authors.length > 0 || isScholarlyHost(url),
   );
 
   const selection = String(snapshot?.selection || "").trim();

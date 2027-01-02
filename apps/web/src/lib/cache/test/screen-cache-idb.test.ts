@@ -45,4 +45,17 @@ describe("persisted screen cache staleness", () => {
     assert.deepEqual(getScreenCache("p:expire"), { rows: 3 });
     assert.equal(isScreenCacheFresh("p:expire", 10_000), false);
   });
+
+  it("evicts least-recently-used entries past the bounded cap", () => {
+    const now = Date.now();
+    for (let i = 0; i < 40; i++) {
+      setScreenCache(`lru:${i}`, i, now);
+    }
+    // Touch lru:0 so lru:1 becomes the oldest.
+    assert.equal(getScreenCache("lru:0"), 0);
+    setScreenCache("lru:40", 40, now);
+    assert.equal(getScreenCache("lru:0"), 0);
+    assert.equal(getScreenCache("lru:1"), undefined);
+    assert.equal(getScreenCache("lru:40"), 40);
+  });
 });

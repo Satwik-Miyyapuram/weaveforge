@@ -27,10 +27,12 @@ export function CompareView({
   experiments,
   selected,
   onToggle,
+  onSetSelected,
 }: {
   experiments: Experiment[];
   selected: string[];
   onToggle: (id: string) => void;
+  onSetSelected: (ids: string[]) => void;
 }) {
   const metricKeys = useMemo(() => readyCore().metricKeysOf(experiments), [experiments]);
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -82,9 +84,7 @@ export function CompareView({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  const topIds = rows.slice(0, 3).map((r) => r.id);
-                  for (const id of selected) if (!topIds.includes(id)) onToggle(id);
-                  for (const id of topIds) if (!selected.includes(id)) onToggle(id);
+                  onSetSelected(rows.slice(0, 3).map((r) => r.id));
                 }}
               >
                 Tick top 3
@@ -94,7 +94,7 @@ export function CompareView({
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    for (const id of selected) onToggle(id);
+                    onSetSelected([]);
                   }}
                 >
                   Clear

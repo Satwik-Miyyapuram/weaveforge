@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PAPER_STATUSES, type Paper, type PaperStatus, type PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { paperKey, removePaper } from "./remove-paper";
@@ -87,7 +87,7 @@ export function PaperCard({
   const snippet = readyCore().cardSnippet(paper.summary ?? "");
 
   const [priority, setPriority] = useState<ReadingPriority>(() => getPaperPriority(paper.id));
-  const lastPage = readPaperLastPage(paper.id);
+  const lastPage = useMemo(() => readPaperLastPage(paper.id), [paper.id]);
   const fullMeta = [
     ...metaBits,
     ...(lastPage ? [`p. ${lastPage}`] : []),

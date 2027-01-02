@@ -1,6 +1,11 @@
 import type { PdfIndexSource } from "@weaveforge/wasm";
 import { loadPdfTexts } from "../infrastructure/parts-2";
 
+export interface PdfTextSource extends PdfIndexSource {
+  /** Pre-lowercased page texts aligned with `pages`, populated once on load. */
+  lowerPages?: string[];
+}
+
 export interface PdfPassageHit {
   paperId: string;
   paperTitle: string;
@@ -13,9 +18,13 @@ export interface PdfPassageHit {
 }
 
 /** Loads all cached PDF page texts from IndexedDB for fast client-side Ctrl+K search. */
-export async function loadCachedPdfTexts(projectId: string | null = null): Promise<PdfIndexSource[]> {
+export async function loadCachedPdfTexts(projectId: string | null = null): Promise<PdfTextSource[]> {
   try {
-    return await loadPdfTexts(projectId);
+    const sources = await loadPdfTexts(projectId);
+    return sources.map((source) => ({
+      ...source,
+      lowerPages: source.pages.map((p) => (p.text || "").toLowerCase()),
+    }));
   } catch {
     return [];
   }
@@ -26,7 +35,7 @@ export async function loadCachedPdfTexts(projectId: string | null = null): Promi
  * passages with 1-based page numbers and direct reader links.
  */
 export function searchPdfPassages(
-  sources: readonly PdfIndexSource[],
+  sources: readonly PdfTextSource[],
   query: string,
   paperTitles: ReadonlyMap<string, string>,
   maxHits = 6,
@@ -40,10 +49,11 @@ export function searchPdfPassages(
   for (const source of sources) {
     const title = paperTitles.get(source.paperId);
     if (!title) continue; // only papers belonging to the active project
-    for (const page of source.pages) {
+    for (let i = 0; i < source.pages.length; i++) {
+      const page = source.pages[i]!;
       const text = page.text || "";
       if (!text) continue;
-      const lower = text.toLowerCase();
+      const lower = source.lowerPages?.[i] ?? text.toLowerCase();
       let firstIdx = lower.indexOf(q);
       if (firstIdx < 0) {
         if (!terms.every((t) => lower.includes(t))) continue;

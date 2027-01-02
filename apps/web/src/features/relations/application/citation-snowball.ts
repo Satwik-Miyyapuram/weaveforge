@@ -1,4 +1,5 @@
 import type { Paper } from "@weaveforge/core";
+import { normalizeDoi as normalizeDoiBase } from "@/lib/export-utils";
 
 export interface SnowballPaper {
   openalexId: string;
@@ -35,11 +36,7 @@ interface OpenAlexWorkRaw {
 }
 
 function normalizeDoi(doi?: string | null): string {
-  if (!doi) return "";
-  return doi
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
-    .toLowerCase();
+  return normalizeDoiBase(doi).toLowerCase();
 }
 
 function normalizeTitle(title?: string | null): string {
@@ -110,10 +107,11 @@ const OPENALEX_SELECT =
 export async function fetchCitationSnowball(
   seed: Pick<Paper, "title" | "doi" | "arxivId">,
   existingPapers: readonly Pick<Paper, "doi" | "title">[],
-  opts?: { fetchFn?: typeof fetch; limit?: number },
+  opts?: { fetchFn?: typeof fetch; limit?: number; signal?: AbortSignal },
 ): Promise<SnowballResult> {
   const fetchFn = opts?.fetchFn ?? globalThis.fetch;
   const limit = opts?.limit ?? 8;
+  const fetchInit: RequestInit | undefined = opts?.signal ? { signal: opts.signal } : undefined;
 
   // 1. Resolve the seed paper in OpenAlex.
   let seedWork: OpenAlexWorkRaw | null = null;
@@ -121,12 +119,14 @@ export async function fetchCitationSnowball(
   if (cleanDoi) {
     const res = await fetchFn(
       `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(cleanDoi)}?select=id,display_name,referenced_works`,
+      fetchInit,
     );
     if (res.ok) seedWork = (await res.json()) as OpenAlexWorkRaw;
   }
   if (!seedWork && seed.title.trim()) {
     const res = await fetchFn(
       `https://api.openalex.org/works?search=${encodeURIComponent(seed.title.trim())}&per-page=1&select=id,display_name,referenced_works`,
+      fetchInit,
     );
     if (res.ok) {
       const json = (await res.json()) as { results?: OpenAlexWorkRaw[] };
@@ -145,17 +145,25 @@ export async function fetchCitationSnowball(
     refIds.length > 0
       ? fetchFn(
           `https://api.openalex.org/works?filter=openalex_id:${refIds.join("|")}&sort=cited_by_count:desc&per-page=20&select=${OPENALEX_SELECT}`,
+          fetchInit,
         )
           .then((r) => (r.ok ? (r.json() as Promise<{ results?: OpenAlexWorkRaw[] }>) : { results: [] }))
           .then((j) => j.results ?? [])
-          .catch(() => [] as OpenAlexWorkRaw[])
+          .catch((err) => {
+            if (opts?.signal?.aborted) throw err;
+            return [] as OpenAlexWorkRaw[];
+          })
       : Promise.resolve([] as OpenAlexWorkRaw[]),
     fetchFn(
       `https://api.openalex.org/works?filter=cites:${encodeURIComponent(seedShortId)}&sort=cited_by_count:desc&per-page=20&select=${OPENALEX_SELECT}`,
+      fetchInit,
     )
       .then((r) => (r.ok ? (r.json() as Promise<{ results?: OpenAlexWorkRaw[] }>) : { results: [] }))
       .then((j) => j.results ?? [])
-      .catch(() => [] as OpenAlexWorkRaw[]),
+      .catch((err) => {
+        if (opts?.signal?.aborted) throw err;
+        return [] as OpenAlexWorkRaw[];
+      }),
   ]);
 
   const parsedRefs = refsRaw.map(parseOpenAlexWork).filter((x): x is SnowballPaper => x !== null);

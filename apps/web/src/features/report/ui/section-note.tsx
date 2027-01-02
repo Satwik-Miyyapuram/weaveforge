@@ -1,7 +1,7 @@
 "use client";
 
 import { InlineError } from "@/components/form-error";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { materializeBlobImages, REPORT_STATUSES, type ReportSection, type ReportStatus } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { BackButton } from "@/components/back-button";
@@ -35,6 +35,7 @@ import {
   saveSectionFormat,
   type SectionFormat,
 } from "../application/latex-section";
+import { paperCiteKey } from "../application/report-bibliography";
 
 /** A section is text only in DocumentModeSwitch; Read toggles cleanly beside it. */
 const SECTION_MODES = ["edit"] as const;
@@ -73,44 +74,27 @@ export function SectionNote({
   // A section opens in Text, as in the Editor; a reader without rights reads.
   const [mode, setMode] = useState<SectionMode>("edit");
   const [format, setFormat] = useState<SectionFormat>(() => loadSectionFormat(section.id, section.notes ?? ""));
+  const [draftNotes, setDraftNotes] = useState<string>(section.notes ?? "");
   const editing = !readOnly && mode === "edit";
 
-  function switchFormat(next: SectionFormat) {
-    setFormat(next);
-    saveSectionFormat(section.id, next);
-  }
+  useEffect(() => {
+    setDraftNotes(section.notes ?? "");
+  }, [section.id, section.notes]);
 
-  function convertDraftToLatex() {
-    const byTitle = new Map(
-      completions
-        .filter((c) => c.paper)
-        .map((c) => {
-          const bib = (c.paper as { bibtex?: string } | undefined)?.bibtex;
-          const m = bib?.match(/@[a-zA-Z]+\s*\{\s*([^,\s]+)\s*,/);
-          const authors = (c.paper as { authors?: string[] } | undefined)?.authors ?? [];
-          const year = (c.paper as { year?: number } | undefined)?.year ?? "";
-          const fallback = `${(authors[0]?.trim().split(/\s+/).pop() || "paper").toLowerCase().replace(/[^a-z0-9]/g, "")}${year}`;
-          return [c.title.toLowerCase(), m?.[1]?.trim() || fallback] as const;
-        }),
-    );
-    const converted = markdownToLatexDraft(section.notes ?? "", (t) => byTitle.get(t.toLowerCase()) ?? null);
-    switchFormat("latex");
-    void saveNotes(converted);
-  }
   const [saveError, setSaveError] = useState<string | null>(null);
   const [readView, setReadView] = useState(false);
   const [editDetailsOpen, setEditDetailsOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(section.title);
   const [editBusy, setEditBusy] = useState(false);
   // Filled in while the editor is on screen, so the buttons can insert at the caret.
-  const editorHandle = useRef<EditorHandle | null>(null);
+  const editorHandle = useRef<(EditorHandle & { flush?: () => string | null; getText?: () => string }) | null>(null);
   const { completions } = useCiteLinkCatalog();
   const [citationFormat, setCitationFormat] = useCitationFormatPreference();
   const [pickingArtifact, setPickingArtifact] = useState(false);
   const [visual, setVisual] = useMdVisualMode();
   const previewSection = usePreviewSideSection(mode);
 
-  const hasNotes = Boolean(section.notes?.trim());
+  const hasNotes = Boolean(draftNotes.trim());
   const { words, target, pct: progress } = rolled ?? readyCore().sectionProgress({ section, children: [] });
   const meta = [
     target ? `${words.toLocaleString()} / ${target.toLocaleString()} words` : `${words.toLocaleString()} words`,
@@ -165,6 +149,61 @@ export function SectionNote({
     [onReplace, runSave, section.id],
   );
 
+  /** Flushes the active editor buffer (LaTeX or Markdown) and updates local draft state. */
+  function flushActiveEditor(): string {
+    const handle = editorHandle.current;
+    if (handle?.flush) {
+      const flushed = handle.flush();
+      if (flushed !== null) {
+        setDraftNotes(flushed);
+        return flushed;
+      }
+    }
+    const live = handle?.getText?.() ?? handle?.text?.();
+    if (live !== undefined) {
+      setDraftNotes(live);
+      if (live !== (section.notes ?? "")) {
+        void saveNotes(live);
+      }
+      return live;
+    }
+    return draftNotes;
+  }
+
+  function switchFormat(next: SectionFormat) {
+    if (next === format) return;
+    flushActiveEditor();
+    setFormat(next);
+    saveSectionFormat(section.id, next);
+  }
+
+  function toggleReadView(nextRead: boolean) {
+    if (nextRead && !readView) {
+      flushActiveEditor();
+    }
+    setReadView(nextRead);
+  }
+
+  function convertDraftToLatex() {
+    const liveBody = editorHandle.current?.getText?.() ?? editorHandle.current?.text?.() ?? draftNotes;
+    const byTitle = new Map(
+      completions
+        .filter((c) => c.paper)
+        .map((c) => {
+          const p = c.paper!;
+          return [
+            c.title.toLowerCase(),
+            paperCiteKey({ bibtex: p.bibtex, authors: [...p.authors], year: p.year }),
+          ] as const;
+        }),
+    );
+    const converted = markdownToLatexDraft(liveBody, (t) => byTitle.get(t.toLowerCase()) ?? null);
+    setDraftNotes(converted);
+    setFormat("latex");
+    saveSectionFormat(section.id, "latex");
+    void saveNotes(converted);
+  }
+
   /**
    * A snippet from the pickers: at the caret while editing, else added to the
    * end of the section, which stays in Read so the reader sees it land.
@@ -175,7 +214,9 @@ export function SectionNote({
       editor.insert(`\n\n${snippet}\n`);
       return;
     }
-    void saveNotes(`${(section.notes ?? "").trimEnd()}\n\n${snippet}\n`);
+    const next = `${draftNotes.trimEnd()}\n\n${snippet}\n`;
+    setDraftNotes(next);
+    void saveNotes(next);
   }
 
   // Back to the report at once; the delete runs when the Undo toast closes.
@@ -211,7 +252,7 @@ export function SectionNote({
               <ViewSwitch
                 label="Section view"
                 value={readView ? "read" : "edit"}
-                onChange={(next) => setReadView(next === "read")}
+                onChange={(next) => toggleReadView(next === "read")}
                 options={[
                   { value: "edit", label: "Edit" },
                   { value: "read", label: "Read" },
@@ -333,7 +374,7 @@ export function SectionNote({
               editing && !readView ? (
                 <LatexSectionEditor
                   key={`${editorKey}-latex`}
-                  value={section.notes ?? ""}
+                  value={draftNotes}
                   completions={completions}
                   readOnly={readOnly}
                   onSave={readOnly ? async () => undefined : saveNotes}
@@ -341,7 +382,7 @@ export function SectionNote({
                 />
               ) : (
                 <div className="summary">
-                  <Markdown>{latexToMarkdownPreview(section.notes ?? "")}</Markdown>
+                  <Markdown>{latexToMarkdownPreview(draftNotes)}</Markdown>
                 </div>
               )
             ) : (
@@ -361,7 +402,7 @@ export function SectionNote({
                 key={editorKey}
                 tab={{ kind: "report_section", id: section.id }}
                 mode={editing && !readView ? "edit" : "read"}
-                body={section.notes ?? ""}
+                body={draftNotes}
                 completions={completions}
                 citationFormat={citationFormat}
                 skipArtifactResolve={sharedContent}

@@ -1,5 +1,6 @@
 import type { Experiment, Paper, ReportSection } from "@weaveforge/core";
 import { extractCitedPapers, formatReferenceList } from "./report-bibliography";
+import { latexToMarkdownPreview, loadSectionFormat, looksLikeLatex } from "./latex-section";
 
 function escHtml(s: string): string {
   return s
@@ -106,8 +107,13 @@ export function buildShareableResearchBundleHtml(opts: {
   const sectionHtml = opts.sections
     .map((s) => {
       const label = s.sectionNo ? `${s.sectionNo} ${s.title}` : s.title;
-      const body = s.notes?.trim()
-        ? renderSimpleMarkdownHtml(s.notes)
+      const rawNotes = s.notes?.trim() ?? "";
+      const renderedNotes =
+        rawNotes && (loadSectionFormat(s.id, rawNotes) === "latex" || looksLikeLatex(rawNotes))
+          ? latexToMarkdownPreview(rawNotes)
+          : rawNotes;
+      const body = renderedNotes
+        ? renderSimpleMarkdownHtml(renderedNotes)
         : '<p class="muted">No draft content yet.</p>';
       return `<section id="${slugify(s.id)}" class="doc-section">
   <h2>${escHtml(label)}</h2>

@@ -35,4 +35,22 @@ describe("reading list RIS export and BibTeX key normalization", () => {
     assert.match(norm, /@article\{kingma2014a,/);
     assert.match(norm, /@article\{kingma2014b,/);
   });
+
+  it("handles >26 collisions with base-26 suffixes and avoids pre-existing suffixed keys", () => {
+    const preExisting = [
+      "@article{kingma2014a,\n  title={Pre}\n}",
+      "@article{kingma2014,\n  title={Base}\n}",
+      "@article{kingma2014,\n  title={Dup}\n}",
+    ].join("\n\n");
+    const normPre = normalizeBibtexKeys(preExisting);
+    const keysPre = [...normPre.matchAll(/^@article\{([^,]+),/gm)].map((m) => m[1]);
+    assert.deepEqual(keysPre, ["kingma2014a", "kingma2014", "kingma2014b"]);
+
+    const many = Array.from({ length: 28 }, (_, i) => `@article{dup2024,\n  title={P${i}}\n}`).join("\n");
+    const normMany = normalizeBibtexKeys(many);
+    const keysMany = [...normMany.matchAll(/^@article\{([^,]+),/gm)].map((m) => m[1]);
+    assert.equal(new Set(keysMany).size, 28);
+    assert.equal(keysMany[26], "dup2024z");
+    assert.equal(keysMany[27], "dup2024aa");
+  });
 });

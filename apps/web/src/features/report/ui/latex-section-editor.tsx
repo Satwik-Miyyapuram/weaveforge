@@ -11,15 +11,22 @@ import { delimitedToLatexTable, looksLikeTabularPaste } from "@/components/markd
 import type { CiteCompletion } from "@/lib/hooks/use-cite-links";
 import type { EditorHandle } from "@/components/editor-handle";
 import { showToast } from "@/lib/toast";
+import { paperCiteKey } from "../application/report-bibliography";
+
+export type LatexSectionEditorHandle = EditorHandle & {
+  /** Flushes any pending debounced save immediately and returns the live buffer. */
+  flush: () => string | null;
+  /** Alias for `text()` returning the live buffer. */
+  getText: () => string;
+};
 
 function citeKeyOf(c: CiteCompletion): string {
-  const bib = (c.paper as { bibtex?: string } | undefined)?.bibtex;
-  const m = bib?.match(/@[a-zA-Z]+\s*\{\s*([^,\s]+)\s*,/);
-  if (m?.[1]) return m[1].trim();
-  const authors = (c.paper as { authors?: string[] } | undefined)?.authors ?? [];
-  const year = (c.paper as { year?: number } | undefined)?.year ?? "";
-  const first = (authors[0]?.trim().split(/\s+/).pop() || "paper").toLowerCase().replace(/[^a-z0-9]/g, "");
-  return `${first}${year}`;
+  const p = c.paper as { bibtex?: string; authors?: string[]; year?: number } | undefined;
+  return paperCiteKey({
+    bibtex: p?.bibtex,
+    authors: p?.authors ?? [],
+    year: p?.year,
+  });
 }
 
 /**
@@ -39,11 +46,14 @@ export function LatexSectionEditor({
   completions?: readonly CiteCompletion[];
   readOnly?: boolean;
   onSave: (next: string) => Promise<void> | void;
-  handleRef?: { current: EditorHandle | null };
+  handleRef?: { current: (EditorHandle & { flush?: () => string | null; getText?: () => string }) | null };
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyRef = useRef(false);
+  const lastSavedRef = useRef(value);
+  const syncingExternalRef = useRef(false);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
   const completionsRef = useRef(completions);
@@ -105,10 +115,14 @@ export function LatexSectionEditor({
         EditorState.readOnly.of(readOnly),
         pasteHandler,
         EditorView.updateListener.of((update) => {
-          if (!update.docChanged || readOnly) return;
+          if (!update.docChanged || readOnly || syncingExternalRef.current) return;
+          dirtyRef.current = true;
           if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
           const next = update.state.doc.toString();
           saveTimerRef.current = setTimeout(() => {
+            saveTimerRef.current = null;
+            dirtyRef.current = false;
+            lastSavedRef.current = next;
             void onSaveRef.current(next);
           }, 500);
         }),
@@ -117,6 +131,22 @@ export function LatexSectionEditor({
 
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
+    dirtyRef.current = false;
+    lastSavedRef.current = value;
+
+    const flushPendingSave = (): string | null => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      const current = view.state.doc.toString();
+      if (dirtyRef.current && !readOnly) {
+        dirtyRef.current = false;
+        lastSavedRef.current = current;
+        void onSaveRef.current(current);
+      }
+      return current;
+    };
 
     // Load sTeX / LaTeX syntax highlighting asynchronously
     const texLang = languages.find((l) => l.name.toLowerCase() === "stex" || l.alias.includes("latex"));
@@ -129,7 +159,7 @@ export function LatexSectionEditor({
     }
 
     if (handleRef) {
-      handleRef.current = {
+      const handle: LatexSectionEditorHandle = {
         focus: () => view.focus(),
         insert: (text: string) => {
           const { from, to } = view.state.selection.main;
@@ -139,12 +169,21 @@ export function LatexSectionEditor({
           });
           view.focus();
         },
+        insertFiles: () => undefined,
+        text: () => view.state.doc.toString(),
         getText: () => view.state.doc.toString(),
-      } as unknown as EditorHandle;
+        replaceAll: (next: string) => {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: next },
+          });
+        },
+        flush: flushPendingSave,
+      };
+      handleRef.current = handle;
     }
 
     return () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      flushPendingSave();
       if (handleRef) handleRef.current = null;
       view.destroy();
       viewRef.current = null;
@@ -152,6 +191,27 @@ export function LatexSectionEditor({
     // Mount once per editorKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly]);
+
+  // Sync external `value` updates (e.g. excerpt/artifact insert or sync reload) when not mid-typing.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const current = view.state.doc.toString();
+    if (value === current) {
+      lastSavedRef.current = value;
+      return;
+    }
+    if (dirtyRef.current || value === lastSavedRef.current) return;
+    syncingExternalRef.current = true;
+    try {
+      view.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+      });
+      lastSavedRef.current = value;
+    } finally {
+      syncingExternalRef.current = false;
+    }
+  }, [value]);
 
   return (
     <div

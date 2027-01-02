@@ -38,4 +38,16 @@ describe("Ctrl+K full-text PDF passage search", () => {
     assert.equal(hits.length, 1);
     assert.equal(hits[0]?.page, 7);
   });
+
+  it("uses pre-lowercased lowerPages when provided", () => {
+    const cachedSources = [
+      {
+        ...sources[0]!,
+        lowerPages: sources[0]!.pages.map((p) => p.text.toLowerCase()),
+      },
+    ];
+    const hits = searchPdfPassages(cachedSources, "MUTUAL INFORMATION GAP", titles);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0]?.page, 7);
+  });
 });

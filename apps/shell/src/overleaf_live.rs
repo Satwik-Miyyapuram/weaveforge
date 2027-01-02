@@ -183,6 +183,7 @@ pub struct Room {
     doc: Mutex<Option<String>>,
     closed: AtomicBool,
     notify: Notify,
+    shutdown: tokio::sync::watch::Sender<bool>,
 }
 
 impl Room {
@@ -221,6 +222,7 @@ impl Room {
             return Err(format!("Overleaf refused the live connection ({status})."));
         }
         let sid = handshake_sid(&body)?;
+        let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
         let room = Arc::new(Self {
             client: client.clone(),
             url: format!("{base}socket.io/1/xhr-polling/{sid}"),
@@ -233,8 +235,9 @@ impl Room {
             doc: Mutex::default(),
             closed: AtomicBool::new(false),
             notify: Notify::new(),
+            shutdown,
         });
-        drop(tokio::spawn(Arc::clone(&room).poll()));
+        drop(tokio::spawn(Arc::clone(&room).poll(shutdown_rx)));
         Ok(room)
     }
 
@@ -243,18 +246,26 @@ impl Room {
     }
 
     /// Long-polls until closed, routing each frame.
-    async fn poll(self: Arc<Self>) {
+    async fn poll(self: Arc<Self>, mut shutdown: tokio::sync::watch::Receiver<bool>) {
         let mut failures = 0;
-        while !self.is_closed() {
-            let reply = self
+        while !self.is_closed() && !*shutdown.borrow() {
+            let request = self
                 .client
                 .get(&self.url)
                 .header("cookie", &self.cookies)
                 .header("origin", &self.origin)
-                .send()
-                .await;
+                .send();
+            let reply = tokio::select! {
+                biased;
+                _ = shutdown.changed() => break,
+                res = request => res,
+            };
             let body = match reply {
-                Ok(r) if r.status().is_success() => r.text().await.ok(),
+                Ok(r) if r.status().is_success() => tokio::select! {
+                    biased;
+                    _ = shutdown.changed() => break,
+                    text = r.text() => text.ok(),
+                },
                 _ => None,
             };
             let Some(body) = body else {
@@ -262,11 +273,18 @@ impl Room {
                 if failures >= MAX_POLL_FAILURES {
                     self.lost();
                 }
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                tokio::select! {
+                    biased;
+                    _ = shutdown.changed() => break,
+                    () = tokio::time::sleep(Duration::from_millis(500)) => {}
+                }
                 continue;
             };
             failures = 0;
             for frame in split_payload(&body) {
+                if self.is_closed() || *shutdown.borrow() {
+                    break;
+                }
                 self.route(parse_frame(&frame)).await;
             }
         }
@@ -450,6 +468,7 @@ impl Room {
 
     /// Closes the connection.
     pub async fn close(&self) {
+        let _ = self.shutdown.send(true);
         if !self.closed.swap(true, Ordering::SeqCst) {
             let _ = self.post("0::").await;
         }
@@ -483,6 +502,9 @@ const EMITTABLE: [&str; 5] = [
     "clientTracking.updatePosition",
 ];
 
+/// Maximum concurrent live rooms kept open before evicting the least-recently-used.
+const MAX_LIVE_ROOMS: usize = 32;
+
 /// Open rooms by live id, each with when a request last used it.
 #[derive(Default)]
 pub struct Rooms(Mutex<HashMap<String, (Arc<Room>, Instant)>>);
@@ -495,10 +517,26 @@ impl Rooms {
         Some(Arc::clone(room))
     }
 
-    fn insert(&self, id: String, room: Arc<Room>) {
+    fn insert(&self, id: String, room: Arc<Room>) -> Vec<Arc<Room>> {
+        let mut evicted = Vec::new();
         if let Ok(mut map) = self.0.lock() {
-            let _ = map.insert(id, (room, Instant::now()));
+            while map.len() >= MAX_LIVE_ROOMS && !map.contains_key(&id) {
+                let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, (_, used))| *used)
+                    .map(|(k, _)| k.clone())
+                else {
+                    break;
+                };
+                if let Some((old_room, _)) = map.remove(&oldest_key) {
+                    evicted.push(old_room);
+                }
+            }
+            if let Some((replaced, _)) = map.insert(id, (room, Instant::now())) {
+                evicted.push(replaced);
+            }
         }
+        evicted
     }
 
     /// Removes and returns the rooms no request has used for `idle`.
@@ -693,7 +731,9 @@ async fn open(opener: &Opener<'_>, cookies: &str, project: &str) -> Answer {
         room.close().await;
         return fail(502, "The live connection could not be stored.");
     };
-    opener.rooms.insert(id.clone(), room);
+    for evicted in opener.rooms.insert(id.clone(), room) {
+        evicted.close().await;
+    }
     let mut reply = joined_project(&joined);
     reply["liveId"] = json!(id);
     // As Overleaf sent it, for the vendored IDE's own `joinProjectResponse`.
@@ -1021,7 +1061,7 @@ mod tests {
         let (base, sent) = fake_overleaf().await;
         let client = reqwest::Client::new();
         let rooms = Rooms::default();
-        rooms.insert("pane1".into(), Arc::new(test_room()));
+        let _ = rooms.insert("pane1".into(), Arc::new(test_room()));
         let opener = Opener {
             client: &client,
             base: &base,
@@ -1038,8 +1078,8 @@ mod tests {
     fn only_rooms_left_unused_count_as_idle() {
         // A page reload never says close; its room goes quiet and is closed on the next open.
         let rooms = Rooms::default();
-        rooms.insert("quiet".into(), Arc::new(test_room()));
-        rooms.insert("busy".into(), Arc::new(test_room()));
+        let _ = rooms.insert("quiet".into(), Arc::new(test_room()));
+        let _ = rooms.insert("busy".into(), Arc::new(test_room()));
         std::thread::sleep(Duration::from_millis(20));
         let _ = rooms.get("busy");
         let idle = rooms.take_idle(Duration::from_millis(10));
@@ -1062,6 +1102,7 @@ mod tests {
             doc: Mutex::default(),
             closed: AtomicBool::new(false),
             notify: Notify::new(),
+            shutdown: tokio::sync::watch::channel(false).0,
         }
     }
 
@@ -1079,7 +1120,7 @@ mod tests {
         let rooms = Rooms::default();
         let room = test_room();
         room.closed.store(true, Ordering::SeqCst);
-        rooms.insert("shut".into(), Arc::new(room));
+        let _ = rooms.insert("shut".into(), Arc::new(room));
         let opener = Opener {
             client: &client,
             base: "http://127.0.0.1:9/",
@@ -1125,7 +1166,7 @@ mod tests {
         let mut room = test_room();
         room.url = format!("http://{addr}/socket.io/1/xhr-polling/s");
         let room = Arc::new(room);
-        rooms.insert("live".into(), Arc::clone(&room));
+        let _ = rooms.insert("live".into(), Arc::clone(&room));
         let opener = Opener {
             client: &client,
             base: "http://127.0.0.1:9/",

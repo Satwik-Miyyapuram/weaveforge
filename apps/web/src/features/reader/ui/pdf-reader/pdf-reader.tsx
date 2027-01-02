@@ -713,14 +713,60 @@ export function PdfReader({
 
   /**
    * The pinch: a transform while fingers are down (paint only), then one scale commit afterwards.
+   * Mutates DOM transforms directly via `applyZoomPreviewDom` to avoid re-rendering the reader tree per frame.
    */
-  const [zoomPreview, setZoomPreview] = useState<{
+  const zoomPreviewRef = useRef<{
     factor: number;
     x: number;
     y: number;
   } | null>(null);
   /** The pages' boxes before the pinch scaled anything, measured once to stop drift. */
   const pinchBoxes = useRef(new Map<string, { left: number; top: number }>());
+
+  /**
+   * Show the pinch as a transform about its centre. Boxes are captured once before any transform:
+   * measuring per frame reads already-scaled rects and the page drifts.
+   */
+  const applyZoomPreviewDom = useCallback(
+    (preview: { factor: number; x: number; y: number } | null) => {
+      zoomPreviewRef.current = preview;
+      const scroller = containerRef.current;
+      if (!scroller) return;
+      const rows = scroller.querySelectorAll<HTMLElement>(".pdf-reader-page-row");
+
+      if (!preview) {
+        for (const row of rows) {
+          row.style.transform = "";
+          row.style.transformOrigin = "";
+        }
+        pinchBoxes.current.clear();
+        return;
+      }
+
+      if (pinchBoxes.current.size === 0) {
+        const scrollerBox = scroller.getBoundingClientRect();
+        for (const row of rows) {
+          const box = row.getBoundingClientRect();
+          if (box.bottom < scrollerBox.top - 400 || box.top > scrollerBox.bottom + 400) continue;
+          pinchBoxes.current.set(row.dataset.page ?? "", { left: box.left, top: box.top });
+        }
+      }
+
+      const scrollerBox = scroller.getBoundingClientRect();
+      const originX = scrollerBox.left + preview.x;
+      const originY = scrollerBox.top + preview.y;
+      for (const row of rows) {
+        const box = pinchBoxes.current.get(row.dataset.page ?? "");
+        if (!box) {
+          row.style.transform = "";
+          continue;
+        }
+        row.style.transformOrigin = `${originX - box.left}px ${originY - box.top}px`;
+        row.style.transform = `scale(${preview.factor})`;
+      }
+    },
+    [containerRef],
+  );
 
   /** The size a page takes at a scale, rotation included. */
   const pageRenderSize = useCallback((size: ReaderPageSize, at: number, turn: number) => {
@@ -800,7 +846,7 @@ export function PdfReader({
       const before = viewport.renderScale;
       const applied = readyCore().clampScale(before * factor) / before;
       if (!Number.isFinite(applied) || applied === 1) {
-        setZoomPreview(null);
+        applyZoomPreviewDom(null);
         return;
       }
       /*
@@ -843,7 +889,7 @@ export function PdfReader({
       const withinPageY = before_ ? focusClientY - before_.top : 0;
 
       resizePagesFor(before * applied);
-      setZoomPreview(null);
+      applyZoomPreviewDom(null);
       viewport.zoomBy(factor);
 
       if (!scroller || !page || !before_) return;
@@ -855,49 +901,8 @@ export function PdfReader({
       scroller.scrollLeft += landedX - focusClientX;
       scroller.scrollTop += landedY - focusClientY;
     },
-    [viewport, containerRef, resizePagesFor, suppressPageScrollRef],
+    [viewport, containerRef, resizePagesFor, suppressPageScrollRef, applyZoomPreviewDom],
   );
-
-  /**
-   * Show the pinch as a transform about its centre. Boxes are captured once before any transform:
-   * measuring per frame reads already-scaled rects and the page drifts.
-   */
-  useLayoutEffect(() => {
-    const scroller = containerRef.current;
-    if (!scroller) return;
-    const rows = scroller.querySelectorAll<HTMLElement>(".pdf-reader-page-row");
-
-    if (!zoomPreview) {
-      for (const row of rows) {
-        row.style.transform = "";
-        row.style.transformOrigin = "";
-      }
-      pinchBoxes.current.clear();
-      return;
-    }
-
-    if (pinchBoxes.current.size === 0) {
-      const scrollerBox = scroller.getBoundingClientRect();
-      for (const row of rows) {
-        const box = row.getBoundingClientRect();
-        if (box.bottom < scrollerBox.top - 400 || box.top > scrollerBox.bottom + 400) continue;
-        pinchBoxes.current.set(row.dataset.page ?? "", { left: box.left, top: box.top });
-      }
-    }
-
-    const scrollerBox = scroller.getBoundingClientRect();
-    const originX = scrollerBox.left + zoomPreview.x;
-    const originY = scrollerBox.top + zoomPreview.y;
-    for (const row of rows) {
-      const box = pinchBoxes.current.get(row.dataset.page ?? "");
-      if (!box) {
-        row.style.transform = "";
-        continue;
-      }
-      row.style.transformOrigin = `${originX - box.left}px ${originY - box.top}px`;
-      row.style.transform = `scale(${zoomPreview.factor})`;
-    }
-  }, [zoomPreview, containerRef]);
 
   /** Two fingers pan and pinch, whatever the tool — and one finger pans too,
    * because on a paper the stylus draws and the hand moves the page. Asked first
@@ -906,7 +911,7 @@ export function PdfReader({
   const gestures = useReaderGestures({
     scrollRef: containerRef,
     onGestureStart: cancelStroke,
-    onZoomPreview: (factor, x, y) => setZoomPreview({ factor, x, y }),
+    onZoomPreview: (factor, x, y) => applyZoomPreviewDom({ factor, x, y }),
     onZoomCommit: (factor, x, y) => commitZoom(factor, x, y),
   });
 
@@ -916,6 +921,8 @@ export function PdfReader({
   commitZoomRef.current = commitZoom;
   const cancelStrokeRef = useRef(cancelStroke);
   cancelStrokeRef.current = cancelStroke;
+  const applyZoomPreviewDomRef = useRef(applyZoomPreviewDom);
+  applyZoomPreviewDomRef.current = applyZoomPreviewDom;
 
   /** The mounted scroll container, as state, so the pinch effect below re-runs when it
    * mounts again (the error screen cleared) instead of keeping a listener-less div. */
@@ -948,7 +955,7 @@ export function PdfReader({
       if (rafId != null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        setZoomPreview({ factor: accumulatedFactor, x: gestureFocus.x, y: gestureFocus.y });
+        applyZoomPreviewDomRef.current({ factor: accumulatedFactor, x: gestureFocus.x, y: gestureFocus.y });
       });
     };
 

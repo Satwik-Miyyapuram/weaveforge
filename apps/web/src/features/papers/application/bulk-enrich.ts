@@ -1,4 +1,5 @@
 import type { Paper } from "@weaveforge/core";
+import { normalizeDoi } from "@/lib/export-utils";
 
 export interface EnrichmentProposal {
   paperId: string;
@@ -24,12 +25,6 @@ interface OpenAlexWork {
   open_access?: { oa_url?: string };
 }
 
-function cleanDoi(doi?: string | null): string | undefined {
-  if (!doi) return undefined;
-  const s = doi.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
-  return s || undefined;
-}
-
 /** Returns papers that are missing at least one key bibliographic field or OA PDF URL. */
 export function papersNeedingEnrichment(papers: readonly Paper[]): Paper[] {
   return papers.filter((p) => {
@@ -42,19 +37,25 @@ export function papersNeedingEnrichment(papers: readonly Paper[]): Paper[] {
 export async function lookupEnrichmentForPaper(
   paper: Paper,
   fetchFn: typeof fetch = globalThis.fetch,
+  signal?: AbortSignal,
 ): Promise<EnrichmentProposal | null> {
+  if (signal?.aborted) return null;
   let work: OpenAlexWork | null = null;
-  const doi = cleanDoi(paper.doi);
+  const doi = normalizeDoi(paper.doi) || undefined;
   if (doi) {
     const res = await fetchFn(
       `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}?select=publication_year,doi,primary_location,open_access`,
+      signal ? { signal } : undefined,
     ).catch(() => null);
+    if (signal?.aborted) return null;
     if (res?.ok) work = (await res.json()) as OpenAlexWork;
   }
   if (!work && paper.title.trim()) {
     const res = await fetchFn(
       `https://api.openalex.org/works?search=${encodeURIComponent(paper.title.trim())}&per-page=1&select=publication_year,doi,primary_location,open_access`,
+      signal ? { signal } : undefined,
     ).catch(() => null);
+    if (signal?.aborted) return null;
     if (res?.ok) {
       const json = (await res.json()) as { results?: OpenAlexWork[] };
       work = json.results?.[0] ?? null;
@@ -73,7 +74,7 @@ export async function lookupEnrichmentForPaper(
     patch.venue = venue;
     fields.push(`venue (${venue})`);
   }
-  const foundDoi = cleanDoi(work.doi);
+  const foundDoi = normalizeDoi(work.doi) || undefined;
   if (!paper.doi && foundDoi) {
     patch.doi = foundDoi;
     fields.push("DOI");

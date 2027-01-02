@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useWhileShown } from "@/app/keep-alive";
 import {
+  localIsoDate,
   type Experiment,
   type Milestone,
   type Paper,
@@ -245,11 +246,17 @@ export function PlanScreen() {
     );
   }
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localIsoDate(new Date());
   const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
   const nextUpcoming = items
     .filter((m) => m.status !== "done" && m.targetDate)
-    .map((m) => ({ title: m.title, days: Math.ceil((Date.parse(`${m.targetDate!}T00:00:00Z`) - todayMs) / 86_400_000) }))
+    .map((m) => {
+      const targetIso = m.targetDate!.slice(0, 10);
+      return {
+        title: m.title,
+        days: Math.ceil((Date.parse(`${targetIso}T00:00:00Z`) - todayMs) / 86_400_000),
+      };
+    })
     .filter((x) => Number.isFinite(x.days))
     .sort((a, b) => a.days - b.days)[0];
   const nextDeadlineLabel = !nextUpcoming

@@ -250,14 +250,16 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
   return {
     renderPage(pageIndex, width, height, degrees, paint) {
       const page = loadPage(pageIndex);
-      const bitmap = m.FPDFBitmap_Create(width, height, 1);
+      let bitmap = 0;
       try {
+        bitmap = m.FPDFBitmap_Create(width, height, 1);
+        if (!bitmap) throw new Error(`PDFium failed to allocate ${width}x${height} bitmap for page ${pageIndex + 1}`);
         m.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xffffffff);
         m.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, pdfiumRotate(degrees), FPDF_ANNOT | FPDF_REVERSE_BYTE_ORDER);
         const buffer = m.FPDFBitmap_GetBuffer(bitmap);
         paint(new Uint8ClampedArray(heap(m).buffer as ArrayBuffer, buffer, width * height * 4));
       } finally {
-        m.FPDFBitmap_Destroy(bitmap);
+        if (bitmap) m.FPDFBitmap_Destroy(bitmap);
         m.FPDF_ClosePage(page);
       }
     },
@@ -282,9 +284,11 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     },
     pageText(pageIndex) {
       const page = loadPage(pageIndex);
-      const text = m.FPDFText_LoadPage(page);
+      let text = 0;
       try {
-        const chars = text ? m.FPDFText_CountChars(text) : 0;
+        text = m.FPDFText_LoadPage(page);
+        if (!text) return "";
+        const chars = m.FPDFText_CountChars(text);
         const raw = utf16((chars + 1) * 2, (buffer) => m.FPDFText_GetText(text, 0, chars, buffer));
         return raw.replace(/\r\n?/g, "\n");
       } finally {
@@ -294,8 +298,9 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     },
     pageTextItems(pageIndex) {
       const page = loadPage(pageIndex);
-      const text = m.FPDFText_LoadPage(page);
+      let text = 0;
       try {
+        text = m.FPDFText_LoadPage(page);
         if (!text) return [];
         return scratch(64, (p) => buildTextItems(textGlyphs(text, p)));
       } finally {

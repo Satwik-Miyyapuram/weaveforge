@@ -34,4 +34,26 @@ describe("Report dual Markdown & LaTeX section helpers", () => {
     assert.match(preview, /\[kingma2014\]/);
     assert.match(preview, /\$\$\ny = Wx \+ b\n\$\$/);
   });
+
+  it("preserves inline and display math spans containing asterisks in markdownToLatexDraft", () => {
+    const md = "Compute $a * b * c$ and $$x * y * z$$ with `foo_bar` and *italic* text.";
+    const tex = markdownToLatexDraft(md);
+    assert.ok(tex.includes("$a * b * c$"), tex);
+    assert.ok(tex.includes("$$x * y * z$$"), tex);
+    assert.ok(tex.includes("\\texttt{foo_bar}"), tex);
+    assert.ok(tex.includes("\\emph{italic}"), tex);
+    assert.ok(!tex.includes("$a \\emph{"), tex);
+  });
+
+  it("handles nested braces and escaped/double-backslash comments in latexToMarkdownPreview", () => {
+    const tex = [
+      "\\section{Results on \\textbf{CIFAR-10}}",
+      "We achieve 95\\% accuracy \\textbf{foo \\emph{bar}} \\\\ % trailing comment after line break",
+    ].join("\n");
+    const preview = latexToMarkdownPreview(tex);
+    assert.ok(preview.includes("## Results on **CIFAR-10**"), preview);
+    assert.ok(preview.includes("95\\% accuracy"), preview);
+    assert.ok(preview.includes("**foo *bar***"), preview);
+    assert.ok(!preview.includes("trailing comment"), preview);
+  });
 });

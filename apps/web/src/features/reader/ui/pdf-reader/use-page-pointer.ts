@@ -429,6 +429,14 @@ export function usePagePointer({
   function onPagePointerMove(event: React.PointerEvent<HTMLDivElement>) {
     gesture.current.hover(event);
     if (!canCreate) return;
+
+    const move = inkMove.current;
+    const isMovingInk = Boolean(move && move.pointerId === event.pointerId);
+    const isErasing = gesture.current.route(event.pointerId) === "erase";
+    const isLassoing = lassoPointerId.current === event.pointerId;
+    const isDraggingRect = Boolean((createTool === "image" || createTool === "text") && dragRect.current);
+    if (!isMovingInk && !isErasing && !isLassoing && !isDraggingRect) return;
+
     const host = event.currentTarget;
     const pageNumber = Number(host.dataset.page);
     // Measured once for the event and its merged samples: a layout read per
@@ -436,20 +444,19 @@ export function usePagePointer({
     const rect = pageBoxOf(host).getBoundingClientRect();
     const pt = screenToPdf(host, event.clientX, event.clientY, rect);
 
-    const move = inkMove.current;
-    if (move && move.pointerId === event.pointerId) {
+    if (isMovingInk && move) {
       move.dx = pt.x - move.fromX;
       move.dy = pt.y - move.fromY;
       scheduleMove({ ids: move.annotationIds, dx: move.dx, dy: move.dy });
       return;
     }
 
-    if (gesture.current.route(event.pointerId) === "erase") {
+    if (isErasing) {
       eraseAt(pageNumber, pt.x, pt.y);
       return;
     }
 
-    if (lassoPointerId.current === event.pointerId) {
+    if (isLassoing) {
       // A loop is a shape, and samples inside the pointer's own jitter carry
       // none of it: the rule the stroke path uses keeps the polygon short too.
       if (readyCore().shouldAppendInkPoint(lasso.current, pt.x, pt.y)) {
@@ -459,7 +466,7 @@ export function usePagePointer({
       return;
     }
 
-    if ((createTool === "image" || createTool === "text") && dragRect.current) {
+    if (isDraggingRect && dragRect.current) {
       dragRect.current.x1 = pt.x;
       dragRect.current.y1 = pt.y;
       scheduleDraft({ kind: "rect", ...dragRect.current });

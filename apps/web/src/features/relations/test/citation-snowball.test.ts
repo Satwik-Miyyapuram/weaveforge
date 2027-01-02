@@ -97,4 +97,25 @@ describe("citation snowballing helper", () => {
     assert.equal(result.citedBy.length, 1);
     assert.equal(result.citedBy[0]!.title, "Follow-up Study");
   });
+
+  it("forwards AbortSignal to fetchFn and rejects when aborted", async () => {
+    const ac = new AbortController();
+    let seenSignal: AbortSignal | undefined;
+    const mockFetch = (async (_input: string | URL, init?: RequestInit) => {
+      seenSignal = init?.signal ?? undefined;
+      ac.abort();
+      throw new DOMException("Aborted", "AbortError");
+    }) as unknown as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        fetchCitationSnowball(
+          { title: "Seed", doi: "doi:10.1000/abc", arxivId: undefined },
+          [],
+          { fetchFn: mockFetch, signal: ac.signal },
+        ),
+      /AbortError/,
+    );
+    assert.equal(seenSignal, ac.signal);
+  });
 });

@@ -60,4 +60,29 @@ describe("shareable read-only HTML research bundle", () => {
     assert.match(html, /A\. Vaswani, &quot;Attention Is All You Need,&quot; NeurIPS, 2017\./);
     assert.match(html, /BibTeX \(1 entries\)/);
   });
+
+  it("renders LaTeX-mode sections cleanly instead of raw LaTeX commands", () => {
+    const sections: ReportSection[] = [
+      {
+        id: "s-latex",
+        title: "Method",
+        sectionNo: "2",
+        status: "drafting",
+        wordCount: 20,
+        sortOrder: 0,
+        notes: "\\subsection{Architecture}\nWe train a \\textbf{deep} model \\cite{vaswani2017}.",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
+    const html = buildShareableResearchBundleHtml({
+      projectTitle: "LaTeX Bundle",
+      sections,
+      papers: [],
+    });
+    assert.match(html, /<h4>Architecture<\/h4>/);
+    assert.match(html, /<strong>deep<\/strong>/);
+    assert.ok(!html.includes("\\textbf{"), html);
+    assert.ok(!html.includes("\\subsection{"), html);
+  });
 });

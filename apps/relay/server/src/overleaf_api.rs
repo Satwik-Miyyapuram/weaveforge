@@ -106,16 +106,37 @@ impl OverleafApi {
 
     /// As [`OverleafApi::new`], with the given time and size limits.
     pub fn with_limits(base: &str, retry_ms: u64, limits: Limits) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(limits.connect)
-            .timeout(limits.total)
-            .build()
-            .map_err(|_| {
-                // A local setup fault (TLS backend), not Overleaf being unreachable.
-                eprintln!("[{CONTEXT}] client build failed");
-                CLIENT_FAILED.to_string()
-            })?;
+        let defaults = Limits::default();
+        let client = if limits.connect == defaults.connect && limits.total == defaults.total {
+            static SHARED: std::sync::OnceLock<Result<reqwest::Client, ()>> =
+                std::sync::OnceLock::new();
+            SHARED
+                .get_or_init(|| {
+                    reqwest::Client::builder()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .connect_timeout(defaults.connect)
+                        .timeout(defaults.total)
+                        .build()
+                        .map_err(|_| ())
+                })
+                .as_ref()
+                .map_err(|()| {
+                    eprintln!("[{CONTEXT}] client build failed");
+                    CLIENT_FAILED.to_string()
+                })?
+                .clone()
+        } else {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(limits.connect)
+                .timeout(limits.total)
+                .build()
+                .map_err(|_| {
+                    // A local setup fault (TLS backend), not Overleaf being unreachable.
+                    eprintln!("[{CONTEXT}] client build failed");
+                    CLIENT_FAILED.to_string()
+                })?
+        };
         let base = if base.ends_with('/') {
             base.to_string()
         } else {

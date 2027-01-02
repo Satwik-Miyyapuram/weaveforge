@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/empty-state";
 import { NavIcon } from "@/app/nav-icon";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { useDetailBack, useDetailPushFlag } from "@/lib/hooks/use-detail-back";
-import { emptyArray, emptyMap } from "@/lib/parts";
+import { downloadTextFile, emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { ReportScreenData } from "@/features/report/application/parts";
 import { SectionNote } from "./section-note";
@@ -207,41 +207,7 @@ export function ReportScreen() {
   }, [openSection]);
 
   if (openSection) {
-    async function exportShareableHtmlBundle() {
-    try {
-      const c = getContainer();
-      const [papers, expData, hydrated] = await Promise.all([
-        c.papers.listPapers(),
-        c.experiments.loadScreenData().catch(() => ({ experiments: [] })),
-        Promise.all(
-          ownedFlat.map((s) =>
-            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
-          ),
-        ),
-      ]);
-      const cited = extractCitedPapers(hydrated, papers);
-      const bib = cited.length > 0 ? readyCore().libraryBibtex(cited) : "";
-      const html = buildShareableResearchBundleHtml({
-        projectTitle: "WeaveForge Research Bundle",
-        sections: hydrated,
-        papers,
-        experiments: expData.experiments,
-        bibtexText: bib,
-      });
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "weaveforge-research-bundle.html";
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
-    } catch {
-      showToast("Could not export research bundle");
-    }
-  }
-
-  return (
+    return (
       <section className="screen report-screen">
         <SectionNote
           key={openSection.id}
@@ -263,17 +229,19 @@ export function ReportScreen() {
     return <ScreenLoading status="Loading report…" />;
   }
 
+  async function hydrateOwnedSections(): Promise<ReportSection[]> {
+    const c = getContainer();
+    return Promise.all(
+      ownedFlat.map((s) =>
+        s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
+      ),
+    );
+  }
+
   async function exportUsedBibliography(mode: "bib-copy" | "bib-download" | ReferenceStyle) {
     try {
       const c = getContainer();
-      const [papers, hydrated] = await Promise.all([
-        c.papers.listPapers(),
-        Promise.all(
-          ownedFlat.map((s) =>
-            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
-          ),
-        ),
-      ]);
+      const [papers, hydrated] = await Promise.all([c.papers.listPapers(), hydrateOwnedSections()]);
       const cited = extractCitedPapers(hydrated, papers);
       if (cited.length === 0) {
         showToast("No cited papers found in your report sections yet.");
@@ -282,13 +250,7 @@ export function ReportScreen() {
       if (mode === "bib-copy" || mode === "bib-download") {
         const bib = normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited));
         if (mode === "bib-download") {
-          const blob = new Blob([bib], { type: "application/x-bibtex;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = "references.bib";
-          a.click();
-          URL.revokeObjectURL(url);
+          downloadTextFile(bib, "references.bib", "application/x-bibtex;charset=utf-8");
           showToast(`Downloaded references.bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
         } else {
           await navigator.clipboard.writeText(bib);
@@ -310,14 +272,10 @@ export function ReportScreen() {
       const [papers, expData, hydrated] = await Promise.all([
         c.papers.listPapers(),
         c.experiments.loadScreenData().catch(() => ({ experiments: [] })),
-        Promise.all(
-          ownedFlat.map((s) =>
-            s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
-          ),
-        ),
+        hydrateOwnedSections(),
       ]);
       const cited = extractCitedPapers(hydrated, papers);
-      const bib = cited.length > 0 ? readyCore().libraryBibtex(cited) : "";
+      const bib = cited.length > 0 ? normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited)) : "";
       const html = buildShareableResearchBundleHtml({
         projectTitle: "WeaveForge Research Bundle",
         sections: hydrated,
@@ -325,13 +283,7 @@ export function ReportScreen() {
         experiments: expData.experiments,
         bibtexText: bib,
       });
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "weaveforge-research-bundle.html";
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadTextFile(html, "weaveforge-research-bundle.html", "text/html;charset=utf-8");
       showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
     } catch {
       showToast("Could not export research bundle");
@@ -395,14 +347,7 @@ export function ReportScreen() {
                 title: "Audit empty sections, unresolved citations, missing metadata, and export NeurIPS/ICML/ICLR/IEEE/ACM/Thesis main.tex",
                 onSelect: () => {
                   const c = getContainer();
-                  void Promise.all([
-                    c.papers.listPapers(),
-                    Promise.all(
-                      ownedFlat.map((s) =>
-                        s.notes !== undefined ? Promise.resolve(s) : c.report.getSection(s.id).then((full) => full ?? s),
-                      ),
-                    ),
-                  ])
+                  void Promise.all([c.papers.listPapers(), hydrateOwnedSections()])
                     .then(([papers, sections]) => {
                       setReadinessData({ sections, papers });
                       setReadinessOpen(true);

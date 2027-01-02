@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PaperSummary } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
 import { Modal } from "@/components/modal";
@@ -38,6 +38,13 @@ export function PaperWatchlistModal({
   const [busy, setBusy] = useState(false);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const persist = useCallback(
     (next: WatchlistTopic[]) => {
@@ -49,19 +56,30 @@ export function PaperWatchlistModal({
 
   const refresh = useCallback(
     async (list: readonly WatchlistTopic[]) => {
+      abortRef.current?.abort();
       if (list.length === 0) {
+        abortRef.current = null;
         setHits([]);
+        setBusy(false);
         return;
       }
+      const controller = new AbortController();
+      abortRef.current = controller;
       setBusy(true);
       setError(null);
       try {
-        const found = await fetchWatchlistHits(list, existingPapers);
+        const found = await fetchWatchlistHits(list, existingPapers, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
         setHits(found);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setError(formatError(err));
       } finally {
-        setBusy(false);
+        if (!controller.signal.aborted) {
+          setBusy(false);
+        }
       }
     },
     [existingPapers],
@@ -96,7 +114,6 @@ export function PaperWatchlistModal({
   function removeTopic(id: string) {
     const next = topics.filter((t) => t.id !== id);
     persist(next);
-    void refresh(next);
   }
 
   function dismissHit(openalexId: string) {

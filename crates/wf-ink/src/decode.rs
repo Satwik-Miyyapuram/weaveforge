@@ -11,7 +11,7 @@ use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use super::js_math;
 use super::recognise::{INK_UNSURE_CONFIDENCE, map_ink_confidence};
-use crate::js_text::is_js_whitespace;
+use crate::js_text::{is_js_whitespace, utf16_len};
 
 /// The most an engine's line may score; `1` marks a line a person corrected.
 pub const INK_ENGINE_MAX_CONFIDENCE: f64 = 0.95;
@@ -63,11 +63,6 @@ fn js_trim(s: &str) -> &str {
     s.trim_matches(is_js_whitespace)
 }
 
-/// JS `.length`.
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
 fn is_letter(ch: char) -> bool {
     ch.general_category_group() == GeneralCategoryGroup::Letter
 }
@@ -96,20 +91,20 @@ fn distance_within(a: &[u16], b: &[u16], limit: usize) -> bool {
         return false;
     }
     let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut row = vec![0; b.len() + 1];
     for (i, &ca) in a.iter().enumerate() {
-        let mut row = Vec::with_capacity(b.len() + 1);
-        row.push(i + 1);
+        row[0] = i + 1;
         let mut best = i + 1;
         for (j, &cb) in b.iter().enumerate() {
             let cost = previous[j] + usize::from(ca != cb);
             let value = cost.min(previous[j + 1] + 1).min(row[j] + 1);
-            row.push(value);
+            row[j + 1] = value;
             best = best.min(value);
         }
         if best > limit {
             return false;
         }
-        previous = row;
+        std::mem::swap(&mut previous, &mut row);
     }
     previous[b.len()] <= limit
 }
@@ -123,8 +118,12 @@ fn near_vocabulary(word: &str, vocabulary: &HashSet<String>) -> bool {
     }
     let limit = (folded.len() / 4).max(1);
     vocabulary.iter().any(|term| {
+        let len = utf16_len(term);
+        if len < 5 || folded.len().abs_diff(len) > limit {
+            return false;
+        }
         let term: Vec<u16> = term.encode_utf16().collect();
-        term.len() >= 5 && distance_within(&folded, &term, limit)
+        distance_within(&folded, &term, limit)
     })
 }
 

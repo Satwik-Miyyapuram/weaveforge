@@ -137,7 +137,9 @@ export function useInkNativeOverlay(deps: InkNativeOverlayDeps) {
    */
   useEffect(() => {
     if (!native) return;
-    return installNativeStrokeHandler((points) => {
+    let raf1 = 0;
+    let raf2 = 0;
+    const dispose = installNativeStrokeHandler((points) => {
       const events = nativeStrokeEvents(points, window.devicePixelRatio || 1);
       const first = events[0];
       const { cursorMode, tool, colour, nib, pageIndex } = pen.current;
@@ -160,10 +162,30 @@ export function useInkNativeOverlay(deps: InkNativeOverlayDeps) {
           getCoalescedEvents: () => rest,
         });
       session.pointerUp(dispatched ?? first);
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => native.clearOverlay()),
-      );
+      const cancelRaf = (id: number) => {
+        if (id && typeof cancelAnimationFrame === "function") cancelAnimationFrame(id);
+      };
+      cancelRaf(raf1);
+      cancelRaf(raf2);
+      raf1 = 0;
+      raf2 = 0;
+      if (typeof requestAnimationFrame === "function") {
+        raf1 = requestAnimationFrame(() => {
+          raf1 = 0;
+          raf2 = requestAnimationFrame(() => {
+            raf2 = 0;
+            native.clearOverlay();
+          });
+        });
+      } else {
+        native.clearOverlay();
+      }
     });
+    return () => {
+      dispose();
+      if (raf1 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf1);
+      if (raf2 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf2);
+    };
   }, [native, session]);
 
   return native;

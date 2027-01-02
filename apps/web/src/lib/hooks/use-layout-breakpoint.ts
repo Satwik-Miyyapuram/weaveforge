@@ -22,7 +22,7 @@ const MQ = `(min-width: ${DESKTOP_BREAKPOINT_PX}px)`;
 const RAIL_MQ = `(min-width: ${RAIL_COLLAPSE_BELOW_PX}px)`;
 
 function readBreakpoint(): LayoutBreakpoint {
-  if (typeof window === "undefined") return "desktop";
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return "desktop";
   return window.matchMedia(MQ).matches ? "desktop" : "mobile";
 }
 
@@ -32,7 +32,7 @@ function readBreakpoint(): LayoutBreakpoint {
  * `readBreakpoint`'s "desktop" default.
  */
 function readRailByDefault(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
   return !window.matchMedia(RAIL_MQ).matches;
 }
 
@@ -51,14 +51,20 @@ export function useLayoutBreakpoint() {
   const readyRef = useRef(false);
 
   useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
     const mq = window.matchMedia(MQ);
     const railMq = window.matchMedia(RAIL_MQ);
+    let enterTimer: number | null = null;
 
     const apply = (next: LayoutBreakpoint, animate: boolean) => {
       if (next === bpRef.current) return;
       if (animate) {
         setNavEnter(next === "desktop" ? "slide" : "rise");
-        window.setTimeout(() => setNavEnter(null), LAYOUT_TRANSITION_MS);
+        if (enterTimer !== null) window.clearTimeout(enterTimer);
+        enterTimer = window.setTimeout(() => {
+          enterTimer = null;
+          setNavEnter(null);
+        }, LAYOUT_TRANSITION_MS);
       }
       bpRef.current = next;
       setBreakpoint(next);
@@ -81,6 +87,7 @@ export function useLayoutBreakpoint() {
     mq.addEventListener("change", onChange);
     railMq.addEventListener("change", onRailChange);
     return () => {
+      if (enterTimer !== null) window.clearTimeout(enterTimer);
       mq.removeEventListener("change", onChange);
       railMq.removeEventListener("change", onRailChange);
     };

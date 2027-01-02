@@ -116,8 +116,8 @@ export async function composeWithFigures(
 ): Promise<Blob> {
   if (figures.length === 0) return ink;
   const inkBitmap = await createImageBitmap(ink);
+  const canvas = document.createElement("canvas");
   try {
-    const canvas = document.createElement("canvas");
     canvas.width = Math.round(pageSize.width * scale);
     canvas.height = Math.round(pageSize.height * scale);
     const context = canvas.getContext("2d");
@@ -163,6 +163,8 @@ export async function composeWithFigures(
       ),
     );
   } finally {
+    canvas.width = 0;
+    canvas.height = 0;
     inkBitmap.close();
   }
 }

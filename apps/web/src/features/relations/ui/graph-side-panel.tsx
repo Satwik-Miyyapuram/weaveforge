@@ -1,7 +1,7 @@
 "use client";
 
 import { readyCore } from "@/lib/rust-core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import {
   type Paper, type PaperRelation, type RelationType, type ReportSection, type VaultPage } from "@weaveforge/core";
@@ -176,26 +176,45 @@ export function PaperPanel({
   const [snowball, setSnowball] = useState<SnowballResult | null>(null);
   const [snowballTab, setSnowballTab] = useState<"citedBy" | "references">("citedBy");
   const [addingId, setAddingId] = useState<string | null>(null);
+  const snowballAbortRef = useRef<AbortController | null>(null);
+  const snowballReqIdRef = useRef(0);
   const touching = relations.filter((e) => e.fromPaper === paper.id || e.toPaper === paper.id);
 
   useEffect(() => {
+    snowballReqIdRef.current += 1;
+    snowballAbortRef.current?.abort();
+    snowballAbortRef.current = null;
+    setSnowballBusy(false);
     setSnowball(null);
     setSnowballError(null);
+    return () => {
+      snowballReqIdRef.current += 1;
+      snowballAbortRef.current?.abort();
+      snowballAbortRef.current = null;
+    };
   }, [paper.id]);
 
   async function runSnowball() {
+    snowballAbortRef.current?.abort();
+    const ac = new AbortController();
+    snowballAbortRef.current = ac;
+    const reqId = ++snowballReqIdRef.current;
     setSnowballBusy(true);
     setSnowballError(null);
     try {
-      const res = await fetchCitationSnowball(paper, papers);
+      const res = await fetchCitationSnowball(paper, papers, { signal: ac.signal });
+      if (ac.signal.aborted || reqId !== snowballReqIdRef.current) return;
       setSnowball(res);
       if (res.citedBy.length === 0 && res.references.length > 0) {
         setSnowballTab("references");
       }
     } catch (err) {
+      if (ac.signal.aborted || reqId !== snowballReqIdRef.current) return;
       setSnowballError(`Could not load citations: ${formatError(err)}`);
     } finally {
-      setSnowballBusy(false);
+      if (reqId === snowballReqIdRef.current) {
+        setSnowballBusy(false);
+      }
     }
   }
 
@@ -452,10 +471,14 @@ function ConceptPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const linkedPaperIds = tagToPapers.get(name) ?? [];
-  const linkedNoteIds = tagToNotes.get(name) ?? [];
-  const linkedPapers = papers.filter((p) => linkedPaperIds.includes(p.id));
-  const linkedNotes = notes.filter((n) => linkedNoteIds.includes(n.id));
+  const linkedPapers = useMemo(() => {
+    const idSet = new Set(tagToPapers.get(name) ?? []);
+    return papers.filter((p) => idSet.has(p.id));
+  }, [papers, tagToPapers, name]);
+  const linkedNotes = useMemo(() => {
+    const idSet = new Set(tagToNotes.get(name) ?? []);
+    return notes.filter((n) => idSet.has(n.id));
+  }, [notes, tagToNotes, name]);
   const linkedCount = linkedPapers.length + linkedNotes.length;
 
   const relatedConcepts = useMemo(

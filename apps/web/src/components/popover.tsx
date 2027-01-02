@@ -141,14 +141,23 @@ export function Popover({
     // Measure off-screen first so the panel never flashes in document flow.
     setPanelPos({ position: "fixed", top: -9999, left: -9999, visibility: "hidden" });
     place();
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        place();
+      });
+    };
     const ro = new ResizeObserver(place);
     ro.observe(panel);
     window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       ro.disconnect();
       window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
     // `children` is left out on purpose: it is a new value on every parent
     // render, and the ResizeObserver already re-places when the content resizes.

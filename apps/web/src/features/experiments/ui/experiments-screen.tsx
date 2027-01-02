@@ -20,7 +20,7 @@ import { CardColumns } from "@/components/card-columns";
 import { ShareButton, usePinnedOwnerNames } from "@/features/sharing";
 import { usePersistedState } from "@/lib/hooks/parts";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
-import { emptyArray, emptyMap } from "@/lib/parts";
+import { downloadTextFile, emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { ExperimentsScreenData } from "@/features/experiments/application/parts";
 import { desktop } from "@/lib/desktop/desktop-bridge";
@@ -170,8 +170,12 @@ export function ExperimentsScreen() {
 
   const ticked = useMemo(() => tickedRaw ?? visible.slice(0, 3).map((e) => e.id), [tickedRaw, visible]);
   const toggleTicked = useCallback(
-    (id: string) => setTicked(ticked.includes(id) ? ticked.filter((x) => x !== id) : [...ticked, id]),
-    [ticked],
+    (id: string) =>
+      setTicked((prev) => {
+        const cur = prev ?? visible.slice(0, 3).map((e) => e.id);
+        return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      }),
+    [visible],
   );
   const eyebrow = useMemo(() => {
     const base = experimentsEyebrow(items);
@@ -244,13 +248,7 @@ export function ExperimentsScreen() {
                             ? visible.filter((e) => ticked.includes(e.id))
                             : visible;
                         const csv = experimentsToCsv(target);
-                        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = "experiments.csv";
-                        a.click();
-                        URL.revokeObjectURL(url);
+                        downloadTextFile("experiments.csv", csv, "text/csv;charset=utf-8");
                         showToast(`Downloaded experiments.csv (${target.length} run${target.length === 1 ? "" : "s"})`);
                       },
                     },
@@ -360,7 +358,7 @@ export function ExperimentsScreen() {
 
       {visible.length > 0 &&
         (view === "compare" ? (
-          <CompareView experiments={visible} selected={ticked} onToggle={toggleTicked} />
+          <CompareView experiments={visible} selected={ticked} onToggle={toggleTicked} onSetSelected={setTicked} />
         ) : (
           // Masonry like Papers and Notes, wider: a run card carries charts and chips.
           <CardColumns

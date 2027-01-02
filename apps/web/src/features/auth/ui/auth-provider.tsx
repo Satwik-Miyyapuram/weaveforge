@@ -19,6 +19,7 @@ import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 import { setSessionLost } from "@/lib/parts";
 import { loadCore } from "@/lib/rust-core";
 import { logToApp } from "@/lib/error-report/app-log";
+import { stopAllRelays } from "@/features/ai-assistant/infrastructure/mcp-relay-manager";
 import { completeDesktopSignIn } from "./complete-desktop-sign-in";
 
 interface AuthState {
@@ -111,10 +112,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             signingOut.current = false;
             lastUser.current = null;
             setExpired(false);
+            stopAllRelays();
             clearSessionCaches();
             setUser(null);
             return;
           case "otherAccountOnDisk":
+            stopAllRelays();
             clearSessionCaches();
             void leaveAfterFlush(() => window.location.reload());
             return;
@@ -183,6 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setExpired(false);
       setUser(null);
     }
+    stopAllRelays();
     clearSessionCaches();
     try {
       const { getLightContainer } = await import("@/light-bootstrap");

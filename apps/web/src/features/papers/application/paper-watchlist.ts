@@ -1,4 +1,5 @@
 import type { PaperSummary } from "@weaveforge/core";
+import { normalizeDoi } from "@/lib/export-utils";
 
 export interface WatchlistTopic {
   id: string;
@@ -62,10 +63,7 @@ export function saveWatchlist(projectId: string | null | undefined, topics: read
 }
 
 function normDoi(doi?: string | null): string {
-  return (doi ?? "")
-    .trim()
-    .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
-    .toLowerCase();
+  return normalizeDoi(doi).toLowerCase();
 }
 
 function normTitle(title?: string | null): string {
@@ -90,11 +88,12 @@ const SELECT_FIELDS =
 export async function fetchWatchlistHits(
   topics: readonly WatchlistTopic[],
   existingPapers: readonly Pick<PaperSummary, "doi" | "title">[],
-  opts?: { fetchFn?: typeof fetch; perTopic?: number },
+  opts?: { fetchFn?: typeof fetch; perTopic?: number; signal?: AbortSignal },
 ): Promise<WatchlistHit[]> {
-  if (topics.length === 0) return [];
+  if (topics.length === 0 || opts?.signal?.aborted) return [];
   const fetchFn = opts?.fetchFn ?? globalThis.fetch;
   const perTopic = opts?.perTopic ?? 8;
+  const signal = opts?.signal;
 
   const existingDois = new Set(existingPapers.map((p) => normDoi(p.doi)).filter(Boolean));
   const existingTitles = new Set(existingPapers.map((p) => normTitle(p.title)).filter(Boolean));
@@ -102,11 +101,13 @@ export async function fetchWatchlistHits(
 
   const perTopicHits = await Promise.all(
     topics.map(async (topic) => {
+      if (signal?.aborted) return [] as WatchlistHit[];
       const q = topic.query.trim();
       if (!q) return [] as WatchlistHit[];
       try {
         const res = await fetchFn(
           `https://api.openalex.org/works?search=${encodeURIComponent(q)}&sort=publication_date:desc&per-page=${perTopic}&select=${SELECT_FIELDS}`,
+          signal ? { signal } : undefined,
         );
         if (!res.ok) return [] as WatchlistHit[];
         const json = (await res.json()) as { results?: OpenAlexRaw[] };

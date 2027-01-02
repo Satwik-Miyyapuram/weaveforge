@@ -292,11 +292,12 @@ struct Tally {
 
 impl Tally {
     fn add(&mut self, key: &str) {
-        let count = self.counts.entry(key.to_owned()).or_insert(0);
-        if *count == 0 {
-            self.order.push(key.to_owned());
+        if let Some(count) = self.counts.get_mut(key) {
+            *count += 1;
+            return;
         }
-        *count += 1;
+        self.order.push(key.to_owned());
+        let _ = self.counts.insert(key.to_owned(), 1);
     }
 
     fn get(&self, key: &str) -> usize {
@@ -606,57 +607,51 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
     let visible_set: HashSet<&str> = visible.iter().map(String::as_str).collect();
 
     if settings.show_concept_cooccurrence {
-        let mut items_by_tag: HashMap<&str, Vec<&str>> = HashMap::new();
-        for p in &input.papers {
-            for t in &p.tags {
-                if visible_set.contains(t.as_str()) {
-                    items_by_tag
-                        .entry(t.as_str())
-                        .or_default()
-                        .push(p.id.as_str());
-                }
-            }
-        }
-        for (n, tags) in input.notes.iter().zip(&note_tag_lists) {
-            for t in tags {
-                if visible_set.contains(t.as_str()) {
-                    items_by_tag
-                        .entry(t.as_str())
-                        .or_default()
-                        .push(n.id.as_str());
-                }
-            }
-        }
-        let item_sets: HashMap<&str, HashSet<&str>> = visible
+        let visible_index: HashMap<&str, usize> = visible
             .iter()
-            .map(|t| {
-                let items = items_by_tag
-                    .get(t.as_str())
-                    .map(|v| v.iter().copied().collect::<HashSet<&str>>())
-                    .unwrap_or_default();
-                (t.as_str(), items)
-            })
+            .enumerate()
+            .map(|(i, t)| (t.as_str(), i))
             .collect();
-        for (i, a) in visible.iter().enumerate() {
-            let set_a = &item_sets[a.as_str()];
-            for b in &visible[i + 1..] {
-                let shared = items_by_tag
-                    .get(b.as_str())
-                    .is_some_and(|ids| ids.iter().any(|id| set_a.contains(id)));
-                if !shared {
-                    continue;
+        let mut cooccurring: HashSet<(usize, usize)> = HashSet::new();
+        let mut item_indices: Vec<usize> = Vec::new();
+        let mut record_tags = |tags: &[String]| {
+            item_indices.clear();
+            for t in tags {
+                if let Some(&idx) = visible_index.get(t.as_str()) {
+                    item_indices.push(idx);
                 }
-                links.push(link(
-                    format!("cc:{a}:{b}"),
-                    &format!("tag:{a}"),
-                    &format!("tag:{b}"),
-                    CONCEPT_EDGE_COLOR.to_owned(),
-                    0.4,
-                    LinkKind::Concept,
-                ));
-                degree.bump(&format!("tag:{a}"));
-                degree.bump(&format!("tag:{b}"));
             }
+            for (pos, &ia) in item_indices.iter().enumerate() {
+                for &ib in &item_indices[pos + 1..] {
+                    if ia != ib {
+                        let _ = cooccurring.insert(if ia < ib { (ia, ib) } else { (ib, ia) });
+                    }
+                }
+            }
+        };
+        for p in &input.papers {
+            record_tags(&p.tags);
+        }
+        for tags in &note_tag_lists {
+            record_tags(tags);
+        }
+        let mut pairs: Vec<(usize, usize)> = cooccurring.into_iter().collect();
+        pairs.sort_unstable();
+        for (i, j) in pairs {
+            let a = &visible[i];
+            let b = &visible[j];
+            let tag_a = format!("tag:{a}");
+            let tag_b = format!("tag:{b}");
+            links.push(link(
+                format!("cc:{a}:{b}"),
+                &tag_a,
+                &tag_b,
+                CONCEPT_EDGE_COLOR.to_owned(),
+                0.4,
+                LinkKind::Concept,
+            ));
+            degree.bump(&tag_a);
+            degree.bump(&tag_b);
         }
     }
 

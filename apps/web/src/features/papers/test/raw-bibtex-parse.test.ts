@@ -25,4 +25,21 @@ describe("raw BibTeX paste parser", () => {
     assert.equal(looksLikeRawBibtex("10.1145/12345"), false);
     assert.equal(parseRawBibtexEntry("Attention Is All You Need"), null);
   });
+
+  it("handles deeply nested braces, braced corporate authors, and bare years", () => {
+    const raw = `@article{lab2024gpu,
+  title = {{A {GPU}-Accelerated {CNN} for {3D} Vision}},
+  author = {{Research and Development Lab} and Doe, Jane},
+  journal = "Journal of \\"Fast\\" Computing",
+  year = 2024,
+  doi = {https://doi.org/10.1145/9999999}
+}`;
+    const parsed = parseRawBibtexEntry(raw);
+    assert.ok(parsed);
+    assert.equal(parsed.title, "A GPU-Accelerated CNN for 3D Vision");
+    assert.deepEqual(parsed.authors, ["Research and Development Lab", "Jane Doe"]);
+    assert.equal(parsed.venue, 'Journal of "Fast" Computing');
+    assert.equal(parsed.year, 2024);
+    assert.equal(parsed.doi, "10.1145/9999999");
+  });
 });

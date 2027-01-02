@@ -129,10 +129,10 @@ export function GraphCanvas({
   /** Follow the layout with the camera until the user navigates on their own. */
   const autoFitRef = useRef(true);
   const zoomKRef = useRef(1);
-  // Bounding boxes of labels already drawn this frame (graph space). Used to
-  // suppress overlapping labels so dense clusters stay readable. Reset each
-  // frame in onRenderFramePre.
-  const labelBoxesRef = useRef<{ x1: number; y1: number; x2: number; y2: number }[]>([]);
+  // Spatial grid of bounding boxes of labels already drawn this frame (graph
+  // space, cell size 96). Used to suppress overlapping labels in O(1) amortized
+  // time so dense clusters stay readable. Reset each frame in onRenderFramePre.
+  const labelGridRef = useRef<Map<string, { x1: number; y1: number; x2: number; y2: number }[]>>(new Map());
   const [selectedEdge, setSelectedEdge] = useState<{ edge: PaperRelation; x: number; y: number } | null>(null);
 
   const closeEdge = useCallback(() => setSelectedEdge(null), [setSelectedEdge]);
@@ -551,7 +551,7 @@ export function GraphCanvas({
           paintLinkHitArea(link, color, ctx)}
         nodePointerAreaPaint={(node: GNode, color: string, ctx: CanvasRenderingContext2D) =>
           paintNodeHitArea(node, color, ctx)}
-        onRenderFramePre={() => { labelBoxesRef.current = []; }}
+        onRenderFramePre={() => { labelGridRef.current.clear(); }}
         nodeCanvasObjectMode={() => "replace"}
         nodeCanvasObject={(node: GNode, ctx: CanvasRenderingContext2D, zoom: number) => {
           zoomKRef.current = zoom;
@@ -587,13 +587,38 @@ export function GraphCanvas({
             // The hovered node and tags always win; everything else yields to a
             // label already placed on the same pixels this frame.
             const priority = node.kind === "tag" || node.id === hoverRef.current.nodeId;
-            const clash =
-              !priority &&
-              labelBoxesRef.current.some(
-                (b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1,
-              );
+            const CELL = 96;
+            const gx1 = Math.floor(box.x1 / CELL);
+            const gx2 = Math.floor(box.x2 / CELL);
+            const gy1 = Math.floor(box.y1 / CELL);
+            const gy2 = Math.floor(box.y2 / CELL);
+            let clash = false;
+            if (!priority) {
+              outer: for (let gx = gx1; gx <= gx2; gx++) {
+                for (let gy = gy1; gy <= gy2; gy++) {
+                  const bucket = labelGridRef.current.get(`${gx},${gy}`);
+                  if (!bucket) continue;
+                  for (const b of bucket) {
+                    if (box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1) {
+                      clash = true;
+                      break outer;
+                    }
+                  }
+                }
+              }
+            }
             if (!clash) {
-              labelBoxesRef.current.push(box);
+              for (let gx = gx1; gx <= gx2; gx++) {
+                for (let gy = gy1; gy <= gy2; gy++) {
+                  const key = `${gx},${gy}`;
+                  let bucket = labelGridRef.current.get(key);
+                  if (!bucket) {
+                    bucket = [];
+                    labelGridRef.current.set(key, bucket);
+                  }
+                  bucket.push(box);
+                }
+              }
               // Follows the node. A label at full strength over a node faded
               // to a tenth reads as the one thing on screen worth looking at,
               // which is the opposite of what the dim is for.

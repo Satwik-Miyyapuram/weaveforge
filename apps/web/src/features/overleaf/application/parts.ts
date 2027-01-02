@@ -13,6 +13,7 @@ import {
   type Paper,
   type ReportSectionTreeNode,
 } from "@weaveforge/core";
+import { loadSectionFormat } from "@/features/report/application/latex-section";
 
 // --- build-overleaf-export ---
 export interface OverleafExportOptions {
@@ -107,6 +108,43 @@ function buildCiteByTitle(
 }
 
 /**
+ * Replaces raw LaTeX-mode section notes with ASCII-safe placeholders before
+ * `walkOverleafSections` runs Markdown-to-LaTeX escaping, so LaTeX sections
+ * are emitted verbatim in the exported `.tex` without double-escaping.
+ */
+function maskRawLatexSections(
+  nodes: readonly ReportSectionTreeNode[],
+  rawByToken: Map<string, string>,
+): ReportSectionTreeNode[] {
+  return nodes.map((node) => {
+    const raw = node.section.notes;
+    let nextSection = node.section;
+    if (raw?.trim() && loadSectionFormat(node.section.id, raw) === "latex") {
+      const token = `WFRAWLATEXSECTION${rawByToken.size}END`;
+      rawByToken.set(token, raw);
+      nextSection = { ...node.section, notes: token };
+    }
+    return {
+      ...node,
+      section: nextSection,
+      children: maskRawLatexSections(node.children, rawByToken),
+    };
+  });
+}
+
+function restoreRawLatexSections(body: readonly string[], rawByToken: ReadonlyMap<string, string>): string[] {
+  return body.map((line) => {
+    let out = line;
+    for (const [token, raw] of rawByToken) {
+      if (out.includes(token)) {
+        out = out.replace(token, () => raw);
+      }
+    }
+    return out;
+  });
+}
+
+/**
  * Build an Overleaf-ready plaintext package from the WeaveForge report outline
  * and optional paper bibliography. Pure — no I/O, no network.
  * The text files (main.tex preamble, bibliography scope, references.bib,
@@ -127,20 +165,22 @@ export function buildOverleafExportPackage(
     ? buildCiteByTitle(papers)
     : { citeByTitle: new Map<string, string>(), keyByPaperId: new Map<string, string>() };
 
-  const walk = readyCore().walkOverleafSections(
-    opts.experiments ? withResultsTables(tree, opts.experiments) : tree,
-    {
-      includeNotes,
-      citeByTitle: includeBib && papers.length > 0 ? citeByTitle : undefined,
-    },
-  );
+  const preparedTree = opts.experiments ? withResultsTables(tree, opts.experiments) : tree;
+  const rawLatexByToken = new Map<string, string>();
+  const walkTree = includeNotes ? maskRawLatexSections(preparedTree, rawLatexByToken) : preparedTree;
+
+  const walk = readyCore().walkOverleafSections(walkTree, {
+    includeNotes,
+    citeByTitle: includeBib && papers.length > 0 ? citeByTitle : undefined,
+  });
+  const body = rawLatexByToken.size > 0 ? restoreRawLatexSections(walk.out, rawLatexByToken) : walk.out;
 
   const entries = includeBib
     ? papers.map((paper) => ({ paper, key: keyByPaperId.get(paper.id) ?? "" }))
     : [];
   const built = readyCore().buildOverleafExportFiles(
     {
-      body: walk.out,
+      body,
       walkWarnings: walk.warnings,
       images: walk.images,
       sections: walk.stats.sections,

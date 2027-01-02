@@ -106,8 +106,10 @@ async function forward(request) {
   const id = request.id ?? null;
   const { url, token } = settings();
   if (!isLoopbackUrl(url)) {
-    log(`refusing ${url}: only http://127.0.0.1 is allowed`);
-    return isNotification ? null : failure(id, -32000, "WeaveForge MCP only talks to 127.0.0.1.");
+    log(`refusing ${url}: only http://127.0.0.1, http://localhost, or http://[::1] is allowed`);
+    return isNotification
+      ? null
+      : failure(id, -32000, "WeaveForge MCP only talks to loopback (127.0.0.1, localhost, or [::1]).");
   }
   if (!token) return isNotification ? null : offline(request, `Not connected. ${CONNECT_HINT}`);
 
@@ -167,8 +169,26 @@ function write(message) {
   if (message) process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
+const MAX_PENDING_HIGH = 64;
+const MAX_PENDING_LOW = 16;
+
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let queue = Promise.resolve();
+let pending = 0;
+
+function enqueue(task) {
+  pending += 1;
+  if (pending > MAX_PENDING_HIGH) {
+    process.stdin.pause();
+  }
+  queue = queue.then(task).finally(() => {
+    pending -= 1;
+    if (pending <= MAX_PENDING_LOW) {
+      process.stdin.resume();
+    }
+  });
+}
+
 lines.on("line", (line) => {
   if (!line.trim()) return;
   let request;
@@ -185,7 +205,7 @@ lines.on("line", (line) => {
     return;
   }
   if (Array.isArray(request)) {
-    queue = queue.then(() =>
+    enqueue(() =>
       handleBatch(request).then(write, (error) => {
         log(error?.stack ?? String(error));
         write(failure(null, -32603, "Bridge error."));
@@ -194,7 +214,7 @@ lines.on("line", (line) => {
     return;
   }
   // In order, one at a time: clients match answers by id, but logs read better.
-  queue = queue.then(() => forward(request).then(write, (error) => {
+  enqueue(() => forward(request).then(write, (error) => {
     log(error?.stack ?? String(error));
     if (!isNotificationRequest(request)) write(failure(errorId(request), -32603, "Bridge error."));
   }));

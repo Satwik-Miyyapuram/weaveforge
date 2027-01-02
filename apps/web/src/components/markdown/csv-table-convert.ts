@@ -1,16 +1,4 @@
-function escapeLatex(s: string): string {
-  return s
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/&/g, "\\&")
-    .replace(/%/g, "\\%")
-    .replace(/\$/g, "\\$")
-    .replace(/#/g, "\\#")
-    .replace(/_/g, "\\_")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/~/g, "\\textasciitilde{}")
-    .replace(/\^/g, "\\textasciicircum{}");
-}
+import { escapeLatexCell } from "@/lib/export-utils";
 
 function splitRow(line: string, delimiter: string): string[] {
   if (delimiter === "\t") return line.split("\t").map((c) => c.trim());
@@ -85,7 +73,7 @@ export function delimitedToLatexTable(raw: string, caption?: string): string {
   const rows = parseDelimitedTable(raw);
   if (rows.length === 0) return "";
   const colCount = Math.max(...rows.map((r) => r.length));
-  const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => escapeLatex(r[i] ?? ""));
+  const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => escapeLatexCell(r[i] ?? ""));
   const bodyRows = rows.slice(1);
   const colSpec = Array.from({ length: colCount }, (_, c) => {
     const sample = bodyRows.map((r) => (r[c] ?? "").trim()).filter(Boolean);
@@ -94,7 +82,7 @@ export function delimitedToLatexTable(raw: string, caption?: string): string {
   }).join("");
   const header = `${pad(rows[0]!).join(" & ")} \\\\`;
   const body = bodyRows.map((r) => `${pad(r).join(" & ")} \\\\`);
-  const cap = caption?.trim() ? `\n\\caption{${escapeLatex(caption.trim())}}` : "";
+  const cap = caption?.trim() ? `\n\\caption{${escapeLatexCell(caption.trim())}}` : "";
   return [
     "\\begin{table}[t]",
     "\\centering",

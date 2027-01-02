@@ -34,4 +34,28 @@ describe("browser clipper metadata extraction", () => {
     );
     assert.deepEqual(names, ["MSc Thesis", "Lab Notes"]);
   });
+
+  it("validates citationDoi and matches scholarly hosts strictly by hostname", () => {
+    const nonDoi = extractClipMetadata({
+      url: "https://not-ieee.org/page?ref=ieee.org",
+      title: "Not a paper",
+      citationDoi: "URN:ISBN:978-0-123456-47-2",
+    });
+    assert.equal(nonDoi.paper.doi, "");
+    assert.equal(nonDoi.isScholarly, false);
+
+    const prefixedDoi = extractClipMetadata({
+      url: "https://ieeexplore.ieee.org/document/1234567",
+      title: "IEEE Paper",
+      citationDoi: "https://doi.org/10.1109/CVPR.2024.00001",
+    });
+    assert.equal(prefixedDoi.paper.doi, "10.1109/CVPR.2024.00001");
+    assert.equal(prefixedDoi.isScholarly, true);
+
+    const acmHost = extractClipMetadata({
+      url: "https://dl.acm.org/doi/10.1145/1234567",
+      title: "ACM Paper",
+    });
+    assert.equal(acmHost.isScholarly, true);
+  });
 });

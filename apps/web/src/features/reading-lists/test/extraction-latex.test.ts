@@ -21,8 +21,9 @@ const defs: PaperFieldDef[] = [
 ];
 
 describe("lit-review matrix LaTeX/MD/CSV export", () => {
-  it("escapes LaTeX special characters cleanly", () => {
+  it("escapes LaTeX special characters cleanly in a single pass", () => {
     assert.equal(escapeLatexCell("A & B 50% _x #1 $y"), "A \\& B 50\\% \\_x \\#1 \\$y");
+    assert.equal(escapeLatexCell("line1\\alpha\nline2"), "line1\\textbackslash{}alpha line2");
   });
 
   it("renders a booktabs LaTeX table with authors, venue, and custom fields", () => {

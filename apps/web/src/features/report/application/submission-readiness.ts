@@ -1,5 +1,7 @@
 import type { Paper, ReportSection } from "@weaveforge/core";
-import { extractCitationTokens, extractCitedPapers } from "./report-bibliography";
+import { escapeLatexCell } from "@/lib/export-utils";
+import { buildKnownCiteKeys, extractCitationTokens, extractCitedPapers } from "./report-bibliography";
+import { loadSectionFormat, looksLikeLatex, markdownToLatexDraft } from "./latex-section";
 
 export type VenueTemplateId = "neurips" | "icml" | "iclr" | "ieee" | "acm" | "thesis";
 
@@ -18,22 +20,24 @@ export const VENUE_TEMPLATES: readonly VenueTemplate[] = [
   { id: "thesis", label: "MSc / PhD Thesis", description: "Clean report class with chapters, booktabs, and hyperref" },
 ];
 
-function escTex(s: string): string {
-  return s.replace(/[&%$#_{}]/g, (ch) => `\\${ch}`);
-}
-
 /** Builds a ready-to-compile LaTeX main.tex scaffold for the chosen venue. */
 export function buildVenueLatexTemplate(
   venue: VenueTemplateId,
   title: string,
-  sections: readonly Pick<ReportSection, "title" | "sectionNo" | "notes">[],
+  sections: readonly (Pick<ReportSection, "title" | "sectionNo" | "notes"> & { id?: string })[],
 ): string {
-  const safeTitle = escTex(title.trim() || "Untitled Paper");
+  const safeTitle = escapeLatexCell(title.trim() || "Untitled Paper");
   const body = sections
     .map((s) => {
       const cmd = venue === "thesis" ? "\\chapter" : "\\section";
-      const content = (s.notes ?? "").trim() || "% TODO: draft section content";
-      return `${cmd}{${escTex(s.title)}}\n${content}\n`;
+      const raw = (s.notes ?? "").trim();
+      const isLatex = raw ? (s.id ? loadSectionFormat(s.id, raw) === "latex" : looksLikeLatex(raw)) : false;
+      const content = !raw
+        ? "% TODO: draft section content"
+        : isLatex
+          ? raw
+          : markdownToLatexDraft(raw);
+      return `${cmd}{${escapeLatexCell(s.title)}}\n${content}\n`;
     })
     .join("\n");
 
@@ -96,10 +100,11 @@ export function auditSubmissionReadiness(
   const totalWords = sections.reduce((sum, s) => sum + (s.wordCount || 0), 0);
   const cited = extractCitedPapers(sections, papers);
 
-  const knownTitles = new Set([
-    ...papers.map((p) => p.title.toLowerCase().trim()),
-    ...sections.map((s) => s.title.toLowerCase().trim()),
-  ]);
+  const knownKeys = buildKnownCiteKeys(papers);
+  for (const s of sections) {
+    const title = s.title.toLowerCase().trim();
+    if (title) knownKeys.add(title);
+  }
 
   for (const s of sections) {
     if (!s.notes?.trim()) {
@@ -118,7 +123,9 @@ export function auditSubmissionReadiness(
     const tokens = extractCitationTokens(s.notes ?? "");
     for (const tok of tokens) {
       const lower = tok.toLowerCase().trim();
-      if (lower.length > 2 && !knownTitles.has(lower) && !papers.some((p) => p.bibtex?.toLowerCase().includes(lower) || p.doi?.toLowerCase() === lower)) {
+      const stripped = lower.replace(/^cite:/, "");
+      const normTok = lower.replace(/[^a-z0-9]+/g, " ").trim();
+      if (lower.length > 2 && !knownKeys.has(lower) && !knownKeys.has(stripped) && !knownKeys.has(normTok)) {
         findings.push({
           severity: "warning",
           category: "citations",

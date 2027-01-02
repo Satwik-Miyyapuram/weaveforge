@@ -1,18 +1,7 @@
 import type { Experiment } from "@weaveforge/core";
+import { csvCell, escapeLatexCell } from "@/lib/export-utils";
 
-function escapeLatex(s: string): string {
-  return s
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/&/g, "\\&")
-    .replace(/%/g, "\\%")
-    .replace(/\$/g, "\\$")
-    .replace(/#/g, "\\#")
-    .replace(/_/g, "\\_")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/~/g, "\\textasciitilde{}")
-    .replace(/\^/g, "\\textasciicircum{}");
-}
+export const escapeLatex = escapeLatexCell;
 
 function defaultLowerIsBetter(metric: string): boolean {
   return /(loss|err|error|mse|mae|rmse|perplexity|ppl|fid|latency|time|cost)/i.test(metric);
@@ -108,10 +97,6 @@ export function experimentsToLatex(
     "\\end{tabular}" + caption + label,
     "\\end{table}",
   ].join("\n");
-}
-
-function csvCell(v: string): string {
-  return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
 /** Formats experiment runs and their metrics as RFC-4180 CSV. */

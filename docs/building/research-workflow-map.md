@@ -1,22 +1,51 @@
 # WeaveForge Researcher Workflow Map (Living Roadmap)
 
-This document maps the **complete end-to-end researcher lifecycle** (from Day 1 project setup to camera-ready submission, rebuttal, and archival) against what WeaveForge already implements and what remains to be built. Update checkboxes (`[x]` / `[ ]`) and add gaps here as features ship so we never have to re-map the workspace from scratch.
+> **Interactive Visual Flow:** Open [`docs/research-flow.html`](../research-flow.html) in any browser for the full interactive scientific research lifecycle diagram (nonlinear phases, 3 decision gates, 6 feedback/failure/rebuttal loops, continuous rails, and clickable stage-by-stage WeaveForge coverage & gaps).
+
+This Markdown checklist mirrors the visual flow in [`docs/research-flow.html`](../research-flow.html) so gaps and shipped checkboxes stay easy to diff in PRs.
 
 ---
 
-## End-to-End Flow
+## Non-Linear Scientific Research Flow
 
 ```mermaid
-flowchart LR
-    S0["0. Setup & Import"] --> S1["1. Discover & Capture"]
-    S1 --> S2["2. Triage & Screen"]
-    S2 --> S3["3. Deep Read & Ink"]
-    S3 --> S4["4. Synthesize & Graph"]
-    S4 --> S5["5. Plan & Run Experiments"]
-    S5 --> S6["6. Draft & Cite"]
-    S6 --> S7["7. Review & Collaborate"]
-    S7 --> S8["8. Submit, Rebut & Archive"]
-    S8 -.->|"Follow-up / R&R"| S1
+flowchart TB
+    subgraph P1["1. Problem & Scope"]
+      S0["Seed & Project Setup"] --> Q["Research Question & Falsifiable Hypothesis"]
+    end
+
+    subgraph P2["2. Literature & Synthesis Loop"]
+      D["Discover, Clip & Bulk-Enrich"] --> T["Snowball, Screen & Prioritize"]
+      T --> R["3-Pass Deep Read, Ink & Snip"]
+      R --> SY["Synthesize: Matrix & Graph"]
+      R -.->|"Cited-by / refs"| D
+      SY --> G1{"Gate 1: Novelty\nIs the gap real?"}
+    end
+
+    Q --> D
+    G1 -.->|"Already solved -> pivot"| Q
+
+    subgraph P3["3. Method & Experiments Loop"]
+      M["Method, Theory & Plan"] --> E["Code, Track & Run"]
+      E --> A["Compare, Ablate & Export"]
+      A --> G2{"Gate 2: Evidence\nHolds & reproducible?"}
+    end
+
+    G1 -->|"Real gap"| M
+    G2 -.->|"Weak ablations -> redesign"| M
+    G2 -.->|"Surprising anomaly -> check lit"| SY
+
+    subgraph P4["4. Writing, Review & Archival"]
+      W["Outline & Side-by-Side Write"] --> L["Dual Markdown <-> LaTeX & Overleaf"]
+      L --> G3{"Gate 3: Readiness\nCites, DOIs & budget clean?"}
+      G3 -.->|"Fix cites/metadata"| L
+      G3 -->|"Ready"| RV["Advisor Review, Submit & Rebut"]
+      RV --> AR["Publish & Local-First Archive"]
+    end
+
+    G2 -->|"Solid results"| W
+    RV -.->|"R&R / new ablations"| E
+    AR -.->|"Seeds next paper"| S0
 ```
 
 ---

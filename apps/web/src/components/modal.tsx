@@ -95,7 +95,7 @@ export function Modal({
   }, [mounted, dismissible, screenActive]);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !screenActive) return;
     restoreRef.current = document.activeElement as HTMLElement | null;
     const node = dialogRef.current;
     const focusables = () =>
@@ -127,7 +127,7 @@ export function Modal({
       node?.removeEventListener("keydown", onKey);
       restoreRef.current?.focus?.();
     };
-  }, [mounted]);
+  }, [mounted, screenActive]);
 
   if (!mounted) return null;
 

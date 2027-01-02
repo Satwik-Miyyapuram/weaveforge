@@ -170,10 +170,17 @@ interface Entry<T> {
   fetchedAt: number;
 }
 
+const MAX_SCREEN_CACHE_ENTRIES = 40;
+
 const store = new Map<string, Entry<unknown>>();
 
 export function getScreenCache<T>(key: string): T | undefined {
-  return store.get(key)?.value as T | undefined;
+  const entry = store.get(key);
+  if (!entry) return undefined;
+  // Touch key for LRU ordering.
+  store.delete(key);
+  store.set(key, entry);
+  return entry.value as T;
 }
 
 /** Skip background revalidation when the payload was fetched this recently. */
@@ -188,7 +195,13 @@ export function hasScreenCacheData(key: string): boolean {
 }
 
 export function setScreenCache<T>(key: string, value: T, fetchedAt: number): void {
+  store.delete(key);
   store.set(key, { value, fetchedAt });
+  while (store.size > MAX_SCREEN_CACHE_ENTRIES) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
 }
 
 export function clearScreenCachesForScreens(

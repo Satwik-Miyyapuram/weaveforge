@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Paper, ReportSection } from "@weaveforge/core";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/button";
 import { Select } from "@/components/select";
+import { downloadTextFile } from "@/lib/parts";
 import { showToast } from "@/lib/toast";
 import {
   auditSubmissionReadiness,
@@ -25,7 +26,7 @@ export function SubmissionReadinessModal({
 }) {
   const [venue, setVenue] = useState<VenueTemplateId>("neurips");
   const [title, setTitle] = useState("My Research Paper");
-  const audit = auditSubmissionReadiness(sections, papers);
+  const audit = useMemo(() => auditSubmissionReadiness(sections, papers), [sections, papers]);
   const blockers = audit.findings.filter((f) => f.severity === "blocker");
   const warnings = audit.findings.filter((f) => f.severity === "warning");
 
@@ -39,13 +40,7 @@ export function SubmissionReadinessModal({
 
   function downloadVenueTex() {
     const tex = buildVenueLatexTemplate(venue, title, sections);
-    const blob = new Blob([tex], { type: "application/x-tex;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `main-${venue}.tex`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(tex, `main-${venue}.tex`, "application/x-tex;charset=utf-8");
     showToast(`Downloaded main-${venue}.tex`);
   }
 

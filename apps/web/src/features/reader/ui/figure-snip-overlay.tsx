@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, CloseButton } from "@/components/button";
 import { showToast } from "@/lib/toast";
 import {
@@ -11,7 +11,8 @@ import {
 } from "../application/figure-snip";
 
 interface SnipCapture {
-  dataUrl: string;
+  blob: Blob;
+  previewUrl: string;
   pageIndex: number;
   filename: string;
 }
@@ -31,10 +32,18 @@ export function FigureSnipOverlay({
   title: string | null;
   onClose: () => void;
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragNow, setDragNow] = useState<{ x: number; y: number } | null>(null);
   const [capture, setCapture] = useState<SnipCapture | null>(null);
   const [caption, setCaption] = useState("");
+
+  useEffect(() => {
+    const url = capture?.previewUrl;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [capture?.previewUrl]);
 
   useEffect(() => {
     if (!active) {
@@ -68,25 +77,38 @@ export function FigureSnipOverlay({
       setDragNow(null);
       return;
     }
-    const sources = Array.from(
-      document.querySelectorAll<HTMLImageElement | HTMLCanvasElement>("img.pdf-reader-bitmap, canvas"),
-    ).filter((el) => {
-      const r = el.getBoundingClientRect();
-      const natW = el instanceof HTMLImageElement ? el.naturalWidth : el.width;
-      const natH = el instanceof HTMLImageElement ? el.naturalHeight : el.height;
-      return r.width > 120 && r.height > 120 && natW > 0 && natH > 0;
-    });
-    for (const source of sources) {
-      const r = source.getBoundingClientRect();
-      const natW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
-      const natH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
-      const crop = computeCanvasCropRect(box, r, natW, natH);
+    const selector = "img.pdf-reader-bitmap, canvas";
+    const scope =
+      overlayRef.current?.closest(".pdf-reader") ??
+      overlayRef.current?.parentElement ??
+      null;
+    const scoped = scope
+      ? Array.from(scope.querySelectorAll<HTMLImageElement | HTMLCanvasElement>(selector))
+      : [];
+    const rawCandidates =
+      scoped.length > 0
+        ? scoped
+        : Array.from(document.querySelectorAll<HTMLImageElement | HTMLCanvasElement>(selector));
+    const sources = rawCandidates
+      .map((source) => {
+        const rect = source.getBoundingClientRect();
+        const natW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+        const natH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+        return { source, rect, natW, natH };
+      })
+      .filter(({ rect, natW, natH }) => rect.width > 120 && rect.height > 120 && natW > 0 && natH > 0);
+    for (const { source, rect, natW, natH } of sources) {
+      const crop = computeCanvasCropRect(box, rect, natW, natH);
       if (!crop) continue;
       const out = document.createElement("canvas");
       out.width = crop.sw;
       out.height = crop.sh;
       const ctx = out.getContext("2d");
-      if (!ctx) continue;
+      if (!ctx) {
+        out.width = 0;
+        out.height = 0;
+        continue;
+      }
       ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.sw, crop.sh);
       const pageHost = source.closest("[data-page], [data-page-number], [data-page-index]");
       const oneBased =
@@ -98,8 +120,17 @@ export function FigureSnipOverlay({
           ? Math.max(0, Number(zeroBased))
           : 0;
       const filename = snipFilename(title, pageIndex);
-      setCapture({ dataUrl: out.toDataURL("image/png"), pageIndex, filename });
-      setCaption(`Figure — ${(title || "Paper").trim()} (p. ${pageIndex + 1})`);
+      out.toBlob((blob) => {
+        out.width = 0;
+        out.height = 0;
+        if (!blob) {
+          showToast("Could not encode snipped figure.");
+          return;
+        }
+        const previewUrl = URL.createObjectURL(blob);
+        setCapture({ blob, previewUrl, pageIndex, filename });
+        setCaption(`Figure — ${(title || "Paper").trim()} (p. ${pageIndex + 1})`);
+      }, "image/png");
       setDragStart(null);
       setDragNow(null);
       return;
@@ -112,10 +143,8 @@ export function FigureSnipOverlay({
   async function copyImage() {
     if (!capture) return;
     try {
-      const res = await fetch(capture.dataUrl);
-      const blob = await res.blob();
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": capture.blob })]);
         showToast("Copied figure image to clipboard");
         return;
       }
@@ -145,7 +174,7 @@ export function FigureSnipOverlay({
   function downloadPng() {
     if (!capture) return;
     const a = document.createElement("a");
-    a.href = capture.dataUrl;
+    a.href = capture.previewUrl;
     a.download = capture.filename;
     a.click();
     showToast(`Downloaded ${capture.filename}`);
@@ -178,7 +207,7 @@ export function FigureSnipOverlay({
         </div>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={capture.dataUrl}
+          src={capture.previewUrl}
           alt={caption}
           style={{
             width: "100%",
@@ -213,6 +242,7 @@ export function FigureSnipOverlay({
 
   return (
     <div
+      ref={overlayRef}
       data-testid="figure-snip-overlay"
       role="region"
       aria-label="Drag to snip a PDF figure or equation"
@@ -225,13 +255,26 @@ export function FigureSnipOverlay({
         userSelect: "none",
       }}
       onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
         setDragStart({ x: e.clientX, y: e.clientY });
         setDragNow({ x: e.clientX, y: e.clientY });
       }}
       onPointerMove={(e) => {
         if (dragStart) setDragNow({ x: e.clientX, y: e.clientY });
       }}
-      onPointerUp={() => finishDrag()}
+      onPointerUp={(e) => {
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+        }
+        finishDrag();
+      }}
+      onPointerCancel={(e) => {
+        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+        }
+        setDragStart(null);
+        setDragNow(null);
+      }}
     >
       <div
         className="card"

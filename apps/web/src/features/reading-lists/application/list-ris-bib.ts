@@ -1,4 +1,5 @@
 import type { Paper } from "@weaveforge/core";
+import { normalizeBibtexCiteKeys, normalizeDoi } from "@/lib/export-utils";
 
 /** Exports a list of papers to standard RIS format (Zotero / EndNote / Mendeley). */
 export function papersToRis(papers: readonly Paper[]): string {
@@ -10,7 +11,8 @@ export function papersToRis(papers: readonly Paper[]): string {
       }
       if (p.year) lines.push(`PY  - ${p.year}`);
       if (p.venue) lines.push(`JO  - ${p.venue}`);
-      if (p.doi) lines.push(`DO  - ${p.doi.replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")}`);
+      const doi = normalizeDoi(p.doi);
+      if (doi) lines.push(`DO  - ${doi}`);
       if (p.url) lines.push(`UR  - ${p.url}`);
       if (p.abstract) lines.push(`AB  - ${p.abstract.replace(/\s+/g, " ").trim()}`);
       for (const tag of p.tags) {
@@ -24,16 +26,8 @@ export function papersToRis(papers: readonly Paper[]): string {
 
 /**
  * Normalizes BibTeX cite keys across a set of papers so there are zero
- * duplicate keys (e.g. `kingma2014`, `kingma2014a`, `kingma2014b`).
+ * duplicate keys (e.g. `kingma2014`, `kingma2014a`, `kingma2014b`, …, `kingma2014aa`).
  */
 export function normalizeBibtexKeys(rawBibtex: string): string {
-  const seen = new Map<string, number>();
-  return rawBibtex.replace(/^(@[a-zA-Z]+\s*\{\s*)([^,\s]+)(\s*,)/gm, (_m, head: string, key: string, tail: string) => {
-    const lower = key.toLowerCase();
-    const count = seen.get(lower) ?? 0;
-    seen.set(lower, count + 1);
-    if (count === 0) return `${head}${key}${tail}`;
-    const suffix = String.fromCharCode(96 + count); // a, b, c...
-    return `${head}${key}${suffix}${tail}`;
-  });
+  return normalizeBibtexCiteKeys(rawBibtex);
 }

@@ -7,7 +7,7 @@ import { useScreenActive } from "@/lib/hooks/use-screen-active";
 import Link from "next/link";
 import type { Paper, PaperFieldDef, PaperFieldValueData, ReadingListTreeNode } from "@weaveforge/core";
 import { getContainer } from "@/bootstrap";
-import { AI_PROPOSALS_CHANGED_EVENT, latestGate } from "@/lib/parts";
+import { AI_PROPOSALS_CHANGED_EVENT, downloadTextFile, latestGate } from "@/lib/parts";
 import { formatError } from "@/lib/format-error";
 import { useTransientFlag } from "@/lib/hooks/use-copy-feedback";
 import { Select } from "@/components/select";
@@ -170,14 +170,8 @@ export function ExtractionTable({
 
   function downloadCsv() {
     const csv = matrixCsv(rows, defs, columns);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
     const slug = node.list.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "matrix";
-    a.href = url;
-    a.download = `${slug}-matrix.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadTextFile(`${slug}-matrix.csv`, csv, "text/csv;charset=utf-8");
     flashMsg("Downloaded CSV");
   }
 
@@ -224,26 +218,14 @@ export function ExtractionTable({
   function downloadBibtex() {
     const listPapers = rows.map((r) => r.paper);
     const normalized = normalizeBibtexKeys(readyCore().libraryBibtex(listPapers));
-    const blob = new Blob([normalized], { type: "application/x-bibtex;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "reading-list.bib";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile("reading-list.bib", normalized, "application/x-bibtex;charset=utf-8");
     flashMsg(`Downloaded reading-list.bib (${listPapers.length})`);
   }
 
   function downloadRis() {
     const listPapers = rows.map((r) => r.paper);
     const ris = papersToRis(listPapers);
-    const blob = new Blob([ris], { type: "application/x-research-info-systems;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "reading-list.ris";
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile("reading-list.ris", ris, "application/x-research-info-systems;charset=utf-8");
     flashMsg(`Downloaded reading-list.ris (${listPapers.length})`);
   }
 

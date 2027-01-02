@@ -1,7 +1,7 @@
 //! Fetches a public URL on the reader's behalf, pinning each hop to an address checked as public.
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
@@ -20,6 +20,10 @@ pub trait Network: Send + Sync {
     fn is_allowed(&self, address: &str) -> bool;
     /// The shape check for one hop.
     fn shape(&self, url: &Url) -> Result<(), UrlRejection>;
+    /// True for the production `PublicNetwork`, which can reuse a shared pooled `Client`.
+    fn use_shared_public_client(&self) -> bool {
+        false
+    }
 }
 
 /// The real network: system DNS, public addresses only, `check_url_shape`.
@@ -43,6 +47,10 @@ impl Network for PublicNetwork {
 
     fn shape(&self, url: &Url) -> Result<(), UrlRejection> {
         check_url_shape(url)
+    }
+
+    fn use_shared_public_client(&self) -> bool {
+        true
     }
 }
 
@@ -204,7 +212,11 @@ pub async fn safe_fetch_via<N: Network>(
             return Err(too_slow());
         }
         let address = check_reachable(net, &url).await?;
-        let response = send_hop(&url, address, remaining, &options.accept).await?;
+        let response = if net.use_shared_public_client() {
+            send_hop_shared(&url, remaining, &options.accept).await?
+        } else {
+            send_hop(&url, address, remaining, &options.accept).await?
+        };
         if response.status().is_redirection() {
             url = next_hop(&url, &response)?;
             continue;
@@ -235,6 +247,40 @@ fn strip_brackets(host: &str) -> &str {
     host.strip_prefix('[')
         .and_then(|inner| inner.strip_suffix(']'))
         .unwrap_or(host)
+}
+
+/// Shared pooled client for production `PublicNetwork` hops, using `PublicResolver`.
+fn shared_public_client() -> Result<&'static Client, String> {
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            crate::tls::with_roots(Client::builder())
+                .redirect(Policy::none())
+                .no_proxy()
+                .dns_resolver(Arc::new(PublicResolver::new(PublicNetwork)))
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Sends one GET via the shared `PublicResolver`-backed client with per-request timeout.
+async fn send_hop_shared(
+    url: &Url,
+    remaining: Duration,
+    accept: &str,
+) -> Result<Response, FetchFailure> {
+    let client = shared_public_client().map_err(|_| upstream(502, "Could not reach that site."))?;
+    client
+        .get(url.as_str())
+        .timeout(remaining)
+        .header("User-Agent", BROWSER_AGENT)
+        .header("Accept", accept)
+        .header("Accept-Language", "en-US,en;q=0.9")
+        .send()
+        .await
+        .map_err(|e| reach_failure(url, &e))
 }
 
 /// Sends one GET pinned to `address`, with redirects off and the hop's remaining time as timeout.

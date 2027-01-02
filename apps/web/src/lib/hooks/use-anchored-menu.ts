@@ -96,10 +96,19 @@ export function useAnchoredMenu(
   // Capture phase catches scrolls in the nested containers the trigger sits in.
   useEffect(() => {
     if (!open) return;
-    window.addEventListener("scroll", place, true);
+    let scrollRaf = 0;
+    const onScroll = () => {
+      if (scrollRaf) return;
+      scrollRaf = requestAnimationFrame(() => {
+        scrollRaf = 0;
+        place();
+      });
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", place);
     return () => {
-      window.removeEventListener("scroll", place, true);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", place);
     };
   }, [open, place]);

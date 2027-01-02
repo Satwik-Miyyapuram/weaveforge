@@ -99,6 +99,43 @@ export class UpdatePaperUseCase {
     });
   }
 
+  /**
+   * Fill missing bibliographic metadata (year, venue, url, doi, openAccessPdf)
+   * atomically in one save without overwriting already-populated fields.
+   */
+  async enrichMetadata(
+    id: string,
+    patch: {
+      year?: number;
+      venue?: string;
+      url?: string;
+      doi?: string;
+      openAccessPdf?: string;
+    },
+  ): Promise<Paper> {
+    const normDoi = patch.doi ? rust().normalizeDoi(patch.doi) || undefined : undefined;
+    const cleanVenue = patch.venue?.trim() || undefined;
+    const cleanUrl = patch.url?.trim() || undefined;
+    const cleanPdf = patch.openAccessPdf ? rust().cleanPdfAddress(patch.openAccessPdf) : undefined;
+    const validPdf = cleanPdf && rust().isHttpsAddress(cleanPdf) ? cleanPdf : undefined;
+    const validYear =
+      typeof patch.year === "number" && Number.isInteger(patch.year) && patch.year > 0
+        ? patch.year
+        : undefined;
+
+    return this.mutate(id, (p) => {
+      const next: Paper = { ...p };
+      if (validYear !== undefined && !p.year) next.year = validYear;
+      if (cleanVenue && !p.venue) next.venue = cleanVenue;
+      if (cleanUrl && !p.url) next.url = cleanUrl;
+      if (normDoi && !p.doi) next.doi = normDoi;
+      if (validPdf && !p.metadata?.openAccessPdf) {
+        next.metadata = { ...(p.metadata ?? {}), openAccessPdf: validPdf };
+      }
+      return next;
+    });
+  }
+
   /** Union the given tags into the paper's existing tags (idempotent). */
   async mergeTags(id: string, tags: string[], source: TagSource = "manual"): Promise<Paper> {
     return this.deps.tags.mergeTags(id, tags, source);

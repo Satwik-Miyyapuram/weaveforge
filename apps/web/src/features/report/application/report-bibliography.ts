@@ -1,4 +1,7 @@
 import type { Paper, ReportSection } from "@weaveforge/core";
+import { normalizeBibtexCiteKeys, normalizeDoi } from "@/lib/export-utils";
+
+export { normalizeBibtexCiteKeys };
 
 export type ReferenceStyle = "ieee" | "apa";
 
@@ -6,17 +9,44 @@ function norm(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function extractBibtexKey(bibtex?: string): string | null {
+export function extractBibtexKey(bibtex?: string): string | null {
   if (!bibtex) return null;
   const m = bibtex.match(/@[a-zA-Z]+\s*\{\s*([^,\s]+)\s*,/);
-  return m?.[1]?.trim().toLowerCase() ?? null;
+  return m?.[1]?.trim() ?? null;
 }
 
-function derivedCiteKey(paper: Paper): string {
+export function derivedCiteKey(paper: Pick<Paper, "authors" | "year">): string {
   const firstAuthor = paper.authors[0]?.trim() || "paper";
   const lastName = firstAuthor.split(/\s+/).pop() || firstAuthor;
   const cleanAuthor = lastName.toLowerCase().replace(/[^a-z0-9]/g, "");
   return `${cleanAuthor}${paper.year ?? ""}`;
+}
+
+/** Single source of truth for a paper's BibTeX citation key. */
+export function paperCiteKey(paper: Pick<Paper, "bibtex" | "authors" | "year">): string {
+  return extractBibtexKey(paper.bibtex) || derivedCiteKey(paper);
+}
+
+/** Builds a lowercase lookup set of all valid citation identifiers for a paper library. */
+export function buildKnownCiteKeys(papers: readonly Paper[]): Set<string> {
+  const keys = new Set<string>();
+  for (const p of papers) {
+    const title = p.title.toLowerCase().trim();
+    if (title) keys.add(title);
+    const normTitle = norm(p.title);
+    if (normTitle) keys.add(normTitle);
+    const explicitKey = extractBibtexKey(p.bibtex)?.toLowerCase();
+    if (explicitKey) keys.add(explicitKey);
+    const derived = derivedCiteKey(p).toLowerCase();
+    if (derived) keys.add(derived);
+    if (p.arxivId?.trim()) keys.add(p.arxivId.toLowerCase().trim());
+    if (p.doi?.trim()) {
+      keys.add(p.doi.toLowerCase().trim());
+      const cleanDoi = normalizeDoi(p.doi).toLowerCase();
+      if (cleanDoi) keys.add(cleanDoi);
+    }
+  }
+  return keys;
 }
 
 /**
@@ -56,9 +86,9 @@ export function extractCitedPapers(
   for (const p of papers) {
     const t = norm(p.title);
     if (t && !byTitle.has(t)) byTitle.set(t, p);
-    const explicitKey = extractBibtexKey(p.bibtex);
+    const explicitKey = extractBibtexKey(p.bibtex)?.toLowerCase();
     if (explicitKey && !byKey.has(explicitKey)) byKey.set(explicitKey, p);
-    const derived = derivedCiteKey(p);
+    const derived = derivedCiteKey(p).toLowerCase();
     if (derived && !byKey.has(derived)) byKey.set(derived, p);
     if (p.arxivId) byKey.set(p.arxivId.toLowerCase(), p);
     if (p.doi) byKey.set(p.doi.toLowerCase(), p);
@@ -96,18 +126,6 @@ function formatAuthorApa(name: string): string {
   const last = parts.pop()!;
   const initials = parts.map((p) => `${p[0]!.toUpperCase()}.`).join(" ");
   return `${last}, ${initials}`;
-}
-
-/** Deduplicates colliding BibTeX cite keys (`kingma2014`, `kingma2014a`, `kingma2014b`). */
-export function normalizeBibtexCiteKeys(rawBibtex: string): string {
-  const seen = new Map<string, number>();
-  return rawBibtex.replace(/^(@[a-zA-Z]+\s*\{\s*)([^,\s]+)(\s*,)/gm, (_m, head: string, key: string, tail: string) => {
-    const lower = key.toLowerCase();
-    const count = seen.get(lower) ?? 0;
-    seen.set(lower, count + 1);
-    if (count === 0) return `${head}${key}${tail}`;
-    return `${head}${key}${String.fromCharCode(96 + count)}${tail}`;
-  });
 }
 
 /** Formats cited papers as a ready-to-paste IEEE or APA reference list. */

@@ -254,24 +254,36 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
 
   const downloadChartPng = () => {
     const src = containerRef.current?.querySelector("canvas");
-    if (!src) return;
-    const pad = 20;
-    const titleH = 28;
+    if (!src || !src.width || !src.height) return;
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    const pad = Math.round(20 * dpr);
+    const titleH = Math.round(28 * dpr);
+    const fontSize = Math.round(16 * dpr);
     const out = document.createElement("canvas");
     out.width = src.width + pad * 2;
     out.height = src.height + pad * 2 + titleH;
     const ctx = out.getContext("2d");
     if (!ctx) return;
-    ctx.fillStyle = readCssVar("--surface", "#ffffff");
+    const surface = readCssVar("--surface", "#ffffff");
+    const text = readCssVar("--text", "#2b2924");
+    ctx.fillStyle = surface;
     ctx.fillRect(0, 0, out.width, out.height);
-    ctx.fillStyle = readCssVar("--ink", "#111111");
-    ctx.font = "600 16px system-ui, -apple-system, sans-serif";
-    ctx.fillText(metric, pad, pad + 16);
+    ctx.fillStyle = text;
+    ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+    ctx.fillText(metric, pad, pad + fontSize);
     ctx.drawImage(src, pad, pad + titleH);
-    const a = document.createElement("a");
-    a.href = out.toDataURL("image/png");
-    a.download = `${metric.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "chart"}.png`;
-    a.click();
+    try {
+      const dataUrl = out.toDataURL("image/png");
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `${metric.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "chart"}.png`;
+      a.click();
+    } catch {
+      // Ignore tainted canvas or serialization errors
+    } finally {
+      out.width = 0;
+      out.height = 0;
+    }
   };
 
   const smoothing = (
