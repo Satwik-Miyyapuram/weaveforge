@@ -6,9 +6,11 @@ final class NavigationPolicyTests: XCTestCase {
         XCTAssertTrue(NavigationPolicy.isAllowed(URL(string: "https://app.weaveforge.org/papers")))
         XCTAssertTrue(NavigationPolicy.isAllowed(URL(string: "HTTPS://API.WEAVEFORGE.ORG/v1")))
         XCTAssertTrue(NavigationPolicy.isAllowed(URL(string: "https://accounts.google.com/o/oauth2/auth")))
+        XCTAssertTrue(NavigationPolicy.isAllowed(URL(string: "https://htrwmhtcvatvmijhjdid.supabase.co/auth/v1/authorize")))
 
         // Wildcard *.supabase.co tenants are not allow-listed.
         XCTAssertFalse(NavigationPolicy.isAllowed(URL(string: "https://evil.supabase.co/auth/v1")))
+        XCTAssertFalse(NavigationPolicy.isAllowed(URL(string: "https://supabase.co/auth/v1")))
         // Plain HTTP on an allow-listed host is rejected.
         XCTAssertFalse(NavigationPolicy.isAllowed(URL(string: "http://app.weaveforge.org/")))
         // Look-alike and untrusted hosts are rejected.

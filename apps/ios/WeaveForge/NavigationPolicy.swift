@@ -5,12 +5,14 @@ enum NavigationPolicy {
     static let appURL = URL(string: "https://app.weaveforge.org/")!
 
     /// Top-level hosts allowed to load inside the embedded WKWebView.
-    /// Kept narrow to first-party origins and OAuth sign-in endpoints.
+    /// Kept narrow to first-party origins, the pinned Supabase Auth project,
+    /// and Google OAuth sign-in endpoints (never wildcarding *.supabase.co).
     static let allowedHosts: [String] = [
         "app.weaveforge.org",
         "api.weaveforge.org",
         "weaveforge.org",
         "accounts.google.com",
+        "htrwmhtcvatvmijhjdid.supabase.co",
     ]
 
     /// The only non-web schemes a page may hand to another app (42-07).

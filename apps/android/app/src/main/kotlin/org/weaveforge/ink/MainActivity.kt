@@ -17,6 +17,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.net.URI
 
 /**
@@ -81,6 +83,24 @@ class MainActivity : AppCompatActivity() {
         // The parent decides which layer a touch stream belongs to; it wires its
         // overlay itself from the layout's id. The bridge needs it for the pen state.
         inkGesture = findViewById(R.id.inkGesture)
+
+        // Android 15 (targetSdk 35) enforces edge-to-edge. Apply system-bar,
+        // cutout, and keyboard insets as outer margins on `inkGesture` (never
+        // inner padding) so `webView` and `inkOverlay` keep identical (0, 0)
+        // coordinates while the app stays clear of the status and nav bars.
+        ViewCompat.setOnApplyWindowInsetsListener(inkGesture) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars()
+                    or WindowInsetsCompat.Type.displayCutout()
+                    or WindowInsetsCompat.Type.ime(),
+            )
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.setMargins(insets.left, insets.top, insets.right, insets.bottom)
+                view.layoutParams = lp
+            }
+            WindowInsetsCompat.CONSUMED
+        }
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
