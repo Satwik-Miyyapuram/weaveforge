@@ -1,18 +1,24 @@
 //! Line segmentation: a page's strokes grouped into the lines a recogniser
 //! reads (§5.4). A port of `packages/core/src/ink/parts.ts`.
 //!
-//! Strokes arrive in time order, so a stroke joins the line being built when it
-//! starts soon enough after it and sits at the same height. Only pen strokes are
-//! segmented; highlighter and shape strokes are not writing.
+//! Only pen strokes are segmented; highlighter and shape strokes are not writing.
+//! Grouping is spatial-first with local-x baseline tracking and a second pass for
+//! small diacritics/punctuation (`i`/`j` dots, `t`/`f` crossbars, periods, hyphens),
+//! so pauses, delayed edits, and gentle writing slant never shatter a line.
 
 use super::js_math;
 
-/// Idle gap, in ms, after which a stroke starts a new line rather than joining one.
+/// Legacy idle gap constant kept for API compatibility (spatial grouping no longer
+/// splits a line on thinking pauses).
 pub const INK_GROUP_WINDOW_MS: f64 = 2_000.0;
 
-/// How far a stroke's centre may sit from the line's, as a fraction of the
-/// running median stroke height.
+/// Minimum vertical band tolerance relative to a line's median stroke height.
 pub const INK_LINE_BAND_RATIO: f64 = 0.6;
+
+/// Strokes shorter than this fraction of the page's typical letter height are
+/// treated as diacritics/punctuation (`i`-dots, `t`-bars, commas, dashes) and
+/// attached to the nearest line in Pass 2 so they cannot trigger new lines.
+const SMALL_STROKE_RATIO: f64 = 0.35;
 
 /// The fields of a stroke that segmentation reads.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -31,7 +37,7 @@ pub struct SegmentStroke {
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct InkLineIndices {
-    /// Indices into the input strokes, in the order they joined the line.
+    /// Indices into the input strokes, in chronological order.
     pub stroke_indices: Vec<u32>,
     /// `[yMin, yMax]` over the line's strokes.
     pub y_band: [f64; 2],
@@ -67,6 +73,33 @@ pub fn ink_stroke_band(points: &[f64]) -> Option<(f64, f64)> {
     y_min.is_finite().then_some((y_min, y_max))
 }
 
+/// A stroke's 2D bounding box over finite `(x, y)` pairs.
+fn stroke_bounds(points: &[f64]) -> Option<(f64, f64, f64, f64)> {
+    let mut x_min = f64::INFINITY;
+    let mut x_max = f64::NEG_INFINITY;
+    let mut y_min = f64::INFINITY;
+    let mut y_max = f64::NEG_INFINITY;
+    for pair in points.as_chunks::<2>().0 {
+        let (x, y) = (pair[0], pair[1]);
+        if !x.is_finite() || !y.is_finite() {
+            continue;
+        }
+        if x < x_min {
+            x_min = x;
+        }
+        if x > x_max {
+            x_max = x;
+        }
+        if y < y_min {
+            y_min = y;
+        }
+        if y > y_max {
+            y_max = y;
+        }
+    }
+    (x_min.is_finite() && y_min.is_finite()).then_some((x_min, x_max, y_min, y_max))
+}
+
 fn start_time(stroke: &SegmentStroke, index: usize) -> f64 {
     match stroke.t0 {
         Some(t0) if t0.is_finite() => t0,
@@ -74,9 +107,7 @@ fn start_time(stroke: &SegmentStroke, index: usize) -> f64 {
     }
 }
 
-/// A stable sort by a finite key, as JS `sort((a, b) => key(a) - key(b))`
-/// (-0 and 0 tie). Binary insertion instead of `sort_by`: pages hold few
-/// strokes, and each `sort_by` instantiation costs kilobytes of WASM.
+/// A stable sort by a finite key, as JS `sort((a, b) => key(a) - key(b))`.
 fn stable_sort_by_key<T>(items: Vec<T>, key: impl Fn(&T) -> f64) -> Vec<T> {
     let mut sorted: Vec<T> = Vec::with_capacity(items.len());
     for item in items {
@@ -87,85 +118,394 @@ fn stable_sort_by_key<T>(items: Vec<T>, key: impl Fn(&T) -> f64) -> Vec<T> {
     sorted
 }
 
-struct Draft {
-    indices: Vec<u32>,
+#[derive(Clone, Copy)]
+struct BoxStroke {
+    index: usize,
+    order_pos: usize,
+    x_min: f64,
+    x_max: f64,
     y_min: f64,
     y_max: f64,
-    last_at: f64,
-    /// Stroke heights, kept sorted so the median is one lookup.
+    x_mid: f64,
+    y_mid: f64,
+    height: f64,
+}
+
+struct Draft {
+    /// Body strokes that define the line's baseline and height statistics.
+    body: Vec<BoxStroke>,
+    /// All strokes (body + attached diacritics/punctuation) in the line.
+    all: Vec<BoxStroke>,
+    x_min: f64,
+    x_max: f64,
+    y_min: f64,
+    y_max: f64,
+    /// Body stroke heights, kept sorted so the median is one lookup.
     heights: Vec<f64>,
 }
 
-/// Groups a page's strokes into lines.
-///
-/// Walking the pen strokes in time order, a stroke joins the current line when
-/// its y-centre is within `band_ratio` of the running median stroke height
-/// around the line's band and it started within `window_ms` of the line's last
-/// stroke. Otherwise it starts a new line. Lines come back sorted top to bottom.
-#[must_use]
-pub fn segment_ink_lines(
-    strokes: &[SegmentStroke],
-    window_ms: f64,
-    band_ratio: f64,
-) -> InkSegmentationIndices {
-    let mut line_of_stroke = vec![-1; strokes.len()];
-    let mut drafts: Vec<Draft> = Vec::new();
+impl Draft {
+    fn from_body(s: BoxStroke) -> Self {
+        Self {
+            body: vec![s],
+            all: vec![s],
+            x_min: s.x_min,
+            x_max: s.x_max,
+            y_min: s.y_min,
+            y_max: s.y_max,
+            heights: vec![s.height],
+        }
+    }
 
-    // Start times are finite: a missing or non-finite t0 falls back to the index.
+    fn push_body(&mut self, s: BoxStroke) {
+        self.body.push(s);
+        self.all.push(s);
+        self.x_min = js_math::min(self.x_min, s.x_min);
+        self.x_max = js_math::max(self.x_max, s.x_max);
+        self.y_min = js_math::min(self.y_min, s.y_min);
+        self.y_max = js_math::max(self.y_max, s.y_max);
+        insert_sorted(&mut self.heights, s.height);
+    }
+
+    fn push_mark(&mut self, s: BoxStroke) {
+        self.all.push(s);
+        self.x_min = js_math::min(self.x_min, s.x_min);
+        self.x_max = js_math::max(self.x_max, s.x_max);
+        self.y_min = js_math::min(self.y_min, s.y_min);
+        self.y_max = js_math::max(self.y_max, s.y_max);
+    }
+
+    fn merge_from(&mut self, other: Self) {
+        for s in other.body {
+            self.push_body(s);
+        }
+    }
+
+    /// Local `(y_mid, y_min, y_max)` of this line near horizontal position `x`,
+    /// computed from up to 5 horizontally nearest body strokes so a gentle
+    /// handwriting slant stays one line across the width of a page.
+    fn local_band(&self, x: f64, typical_h: f64) -> (f64, f64, f64) {
+        let mut nearest: Vec<(f64, &BoxStroke)> = self
+            .body
+            .iter()
+            .map(|b| {
+                let dx = if x < b.x_min {
+                    b.x_min - x
+                } else if x > b.x_max {
+                    x - b.x_max
+                } else {
+                    0.0
+                };
+                (dx, b)
+            })
+            .collect();
+        nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let window = js_math::max(8.0 * typical_h, 1.0);
+        let mut picked: Vec<&BoxStroke> = nearest
+            .iter()
+            .take(5)
+            .filter(|(dx, _)| *dx <= window)
+            .map(|(_, b)| *b)
+            .collect();
+        if picked.is_empty() {
+            picked = nearest.iter().take(3).map(|(_, b)| *b).collect();
+        }
+        let mut mids: Vec<f64> = picked.iter().map(|b| b.y_mid).collect();
+        mids.sort_by(f64::total_cmp);
+        let y_mid = median_of_sorted(&mids);
+        let mut y_min = f64::INFINITY;
+        let mut y_max = f64::NEG_INFINITY;
+        for b in &picked {
+            y_min = js_math::min(y_min, b.y_min);
+            y_max = js_math::max(y_max, b.y_max);
+        }
+        (y_mid, y_min, y_max)
+    }
+
+    /// Orders a line's strokes left-to-right for online handwriting recognisers:
+    /// body strokes sort by horizontal midpoint (`x_mid`), and small diacritics
+    /// (`i`/`j`-dots, `t`/`f`-crossbars) attach immediately after the body stroke
+    /// they sit over, while leading marks (e.g. a `-` bullet left of the first
+    /// body stroke) stay in front. This lets delayed edits and crossbacks
+    /// recognise cleanly instead of arriving out of order at the end of the line.
+    fn ordered_indices(&self) -> Vec<usize> {
+        let mut bodies = self.body.clone();
+        bodies.sort_by(|a, b| {
+            a.x_mid
+                .total_cmp(&b.x_mid)
+                .then(a.order_pos.cmp(&b.order_pos))
+        });
+        if self.all.len() == bodies.len() {
+            return bodies.iter().map(|s| s.index).collect();
+        }
+        let body_positions: Vec<usize> = bodies.iter().map(|s| s.order_pos).collect();
+        let mut marks: Vec<BoxStroke> = self
+            .all
+            .iter()
+            .copied()
+            .filter(|s| !body_positions.contains(&s.order_pos))
+            .collect();
+        marks.sort_by(|a, b| {
+            a.x_mid
+                .total_cmp(&b.x_mid)
+                .then(a.order_pos.cmp(&b.order_pos))
+        });
+
+        let mut before_first: Vec<usize> = Vec::new();
+        let mut after_body: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+        let first_x_min = bodies.first().map_or(f64::INFINITY, |b| b.x_min);
+        for m in marks {
+            if m.x_max < first_x_min {
+                before_first.push(m.index);
+                continue;
+            }
+            let mut best_idx = 0;
+            let mut best_dx = f64::INFINITY;
+            for (bi, b) in bodies.iter().enumerate() {
+                let dx = if m.x_mid < b.x_min {
+                    b.x_min - m.x_mid
+                } else if m.x_mid > b.x_max {
+                    m.x_mid - b.x_max
+                } else {
+                    0.0
+                };
+                if dx < best_dx {
+                    best_dx = dx;
+                    best_idx = bi;
+                }
+            }
+            after_body[best_idx].push(m.index);
+        }
+
+        let mut out = Vec::with_capacity(self.all.len());
+        out.extend(before_first);
+        for (bi, b) in bodies.iter().enumerate() {
+            out.push(b.index);
+            out.extend(&after_body[bi]);
+        }
+        out
+    }
+
+    /// Median vertical midpoint of body strokes (used for reading-order sorting).
+    fn sort_y(&self) -> f64 {
+        let mut mids: Vec<f64> = self.body.iter().map(|b| b.y_mid).collect();
+        mids.sort_by(f64::total_cmp);
+        median_of_sorted(&mids)
+    }
+}
+
+/// Robust estimate of typical letter height across a page, immune to large
+/// counts of tiny diacritics (`i`-dots, horizontal `t`-bars, periods).
+fn typical_letter_height(items: &[BoxStroke]) -> f64 {
+    let mut heights: Vec<f64> = items
+        .iter()
+        .map(|s| s.height)
+        .filter(|&h| h > 0.0)
+        .collect();
+    if heights.is_empty() {
+        return 1.0;
+    }
+    heights.sort_by(f64::total_cmp);
+    let q75 = heights[(heights.len() * 3) / 4];
+    let cutoff = 0.35 * q75;
+    let body_heights: Vec<f64> = heights.into_iter().filter(|&h| h >= cutoff).collect();
+    js_math::max(median_of_sorted(&body_heights), 1.0)
+}
+
+/// Best matching line draft for body stroke `s`, if any sits in the same vertical band.
+fn match_body_draft(
+    drafts: &[Draft],
+    s: BoxStroke,
+    typical_h: f64,
+    band_ratio: f64,
+) -> Option<usize> {
+    let mut best: Option<(usize, f64)> = None;
+    for (i, draft) in drafts.iter().enumerate() {
+        let (local_mid, local_min, local_max) = draft.local_band(s.x_mid, typical_h);
+        let line_h = js_math::max(median_of_sorted(&draft.heights), typical_h * 0.6);
+        let tol = js_math::max(js_math::max(band_ratio * line_h, 0.75 * typical_h), 1.0);
+        let dy = (s.y_mid - local_mid).abs();
+        let overlap = js_math::max(
+            0.0,
+            js_math::min(s.y_max, local_max) - js_math::max(s.y_min, local_min),
+        );
+        let min_h = js_math::max(js_math::min(s.height, line_h), 1.0);
+        let matches = dy <= tol || (overlap >= 0.45 * min_h && dy <= 1.25 * typical_h);
+        if matches && best.is_none_or(|(_, prev_dy)| dy < prev_dy) {
+            best = Some((i, dy));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// Merges drafts that belong to the same physical line when written out of order
+/// (e.g., left and right halves written separately).
+fn merge_same_line_drafts(drafts: &mut Vec<Draft>, typical_h: f64) {
+    let tol = js_math::max(0.65 * typical_h, 1.0);
+    let mut i = 0;
+    while i < drafts.len() {
+        let mut merged = false;
+        let mut j = i + 1;
+        while j < drafts.len() {
+            let (left_i, right_i) = if drafts[i].x_min <= drafts[j].x_min {
+                (i, j)
+            } else {
+                (j, i)
+            };
+            let x_overlap = js_math::max(
+                0.0,
+                js_math::min(drafts[left_i].x_max, drafts[right_i].x_max)
+                    - js_math::max(drafts[left_i].x_min, drafts[right_i].x_min),
+            );
+            let min_w = js_math::max(
+                js_math::min(
+                    drafts[left_i].x_max - drafts[left_i].x_min,
+                    drafts[right_i].x_max - drafts[right_i].x_min,
+                ),
+                1.0,
+            );
+            if x_overlap <= 0.35 * min_w {
+                let mid_x = (drafts[left_i].x_max + drafts[right_i].x_min) / 2.0;
+                let (y_a, _, _) = drafts[left_i].local_band(mid_x, typical_h);
+                let (y_b, _, _) = drafts[right_i].local_band(mid_x, typical_h);
+                if (y_a - y_b).abs() <= tol {
+                    let other = drafts.remove(j);
+                    drafts[i].merge_from(other);
+                    merged = true;
+                    break;
+                }
+            }
+            j += 1;
+        }
+        if !merged {
+            i += 1;
+        }
+    }
+}
+
+/// Nearest line draft for a small diacritic/punctuation stroke (`i`-dot, `t`-bar,
+/// period, bullet), preferring strokes horizontally close to the line.
+fn match_mark_draft(drafts: &[Draft], s: BoxStroke, typical_h: f64) -> Option<usize> {
+    let mut best: Option<(usize, f64)> = None;
+    let x_pad_right = 2.5 * typical_h;
+    let x_pad_left = 3.5 * typical_h;
+    for (i, draft) in drafts.iter().enumerate() {
+        if s.x_max < draft.x_min - x_pad_left || s.x_min > draft.x_max + x_pad_right {
+            continue;
+        }
+        let (local_mid, local_min, local_max) = draft.local_band(s.x_mid, typical_h);
+        if s.y_mid < local_min - 0.9 * typical_h || s.y_mid > local_max + 0.6 * typical_h {
+            continue;
+        }
+        let mut min_dx = f64::INFINITY;
+        for b in &draft.body {
+            let dx = if s.x_max < b.x_min {
+                b.x_min - s.x_max
+            } else if s.x_min > b.x_max {
+                s.x_min - b.x_max
+            } else {
+                0.0
+            };
+            if dx < min_dx {
+                min_dx = dx;
+            }
+        }
+        let score = min_dx + 2.0 * (s.y_mid - local_mid).abs();
+        if best.is_none_or(|(_, prev)| score < prev) {
+            best = Some((i, score));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
     let order: Vec<usize> = (0..strokes.len())
         .filter(|&i| strokes[i].tool == "pen" && strokes[i].points.len() >= 4)
         .collect();
     let order = stable_sort_by_key(order, |&i| start_time(&strokes[i], i));
-
-    for index in order {
-        let stroke = &strokes[index];
-        let Some((y_min, y_max)) = ink_stroke_band(&stroke.points) else {
-            continue;
-        };
-        let centre = (y_min + y_max) / 2.0;
-        let height = y_max - y_min;
-        let at = start_time(stroke, index);
-
-        let mut joined = false;
-        if let Some(current) = drafts.last_mut()
-            && at - current.last_at <= window_ms
-        {
-            let median = median_of_sorted(&current.heights);
-            let current_centre = (current.y_min + current.y_max) / 2.0;
-            let tolerance = js_math::max(band_ratio * median, 1.0);
-            if (centre - current_centre).abs() <= tolerance {
-                current.indices.push(index as u32);
-                current.y_min = js_math::min(current.y_min, y_min);
-                current.y_max = js_math::max(current.y_max, y_max);
-                current.last_at = js_math::max(current.last_at, at);
-                insert_sorted(&mut current.heights, height);
-                joined = true;
-            }
-        }
-        if !joined {
-            drafts.push(Draft {
-                indices: vec![index as u32],
+    order
+        .into_iter()
+        .enumerate()
+        .filter_map(|(order_pos, index)| {
+            let (x_min, x_max, y_min, y_max) = stroke_bounds(&strokes[index].points)?;
+            Some(BoxStroke {
+                index,
+                order_pos,
+                x_min,
+                x_max,
                 y_min,
                 y_max,
-                last_at: at,
-                heights: vec![height],
-            });
+                x_mid: (x_min + x_max) / 2.0,
+                y_mid: (y_min + y_max) / 2.0,
+                height: y_max - y_min,
+            })
+        })
+        .collect()
+}
+
+/// Groups a page's strokes into lines in reading order (top to bottom).
+///
+/// Body strokes are clustered spatially with local-x baseline tracking so pauses,
+/// delayed edits, and natural handwriting slant keep a line whole. Small strokes
+/// (`i`/`j` dots, `t`/`f` crossbars, punctuation, bullets) attach in a second pass
+/// so they never shatter a line or steal subsequent strokes.
+#[must_use]
+pub fn segment_ink_lines(
+    strokes: &[SegmentStroke],
+    _window_ms: f64,
+    band_ratio: f64,
+) -> InkSegmentationIndices {
+    let mut line_of_stroke = vec![-1; strokes.len()];
+    let items = collect_pen_boxes(strokes);
+    if items.is_empty() {
+        return InkSegmentationIndices {
+            lines: Vec::new(),
+            line_of_stroke,
+        };
+    }
+
+    let typical_h = typical_letter_height(&items);
+    let mark_cutoff = SMALL_STROKE_RATIO * typical_h;
+    let has_body = items.iter().any(|s| s.height >= mark_cutoff);
+    let mut drafts: Vec<Draft> = Vec::new();
+    let mut marks: Vec<BoxStroke> = Vec::new();
+    for item in items {
+        if !has_body || item.height >= mark_cutoff {
+            if let Some(target) = match_body_draft(&drafts, item, typical_h, band_ratio) {
+                drafts[target].push_body(item);
+            } else {
+                drafts.push(Draft::from_body(item));
+            }
+        } else {
+            marks.push(item);
+        }
+    }
+    merge_same_line_drafts(&mut drafts, typical_h);
+    for m in marks {
+        if let Some(target) = match_mark_draft(&drafts, m, typical_h) {
+            drafts[target].push_mark(m);
+        } else if let Some(target) = match_body_draft(&drafts, m, typical_h, band_ratio) {
+            drafts[target].push_body(m);
+        } else {
+            drafts.push(Draft::from_body(m));
         }
     }
 
-    // Reading order is top to bottom, not the order the lines were written in.
-    // Bands are finite: ink_stroke_band drops a stroke without one.
-    let drafts = stable_sort_by_key(drafts, |draft| draft.y_min);
-
+    let drafts = stable_sort_by_key(drafts, Draft::sort_y);
     let lines = drafts
         .into_iter()
         .enumerate()
         .map(|(line_index, draft)| {
-            for &index in &draft.indices {
-                line_of_stroke[index as usize] = line_index as i32;
-            }
+            let stroke_indices: Vec<u32> = draft
+                .ordered_indices()
+                .into_iter()
+                .map(|index| {
+                    line_of_stroke[index] = line_index as i32;
+                    index as u32
+                })
+                .collect();
             InkLineIndices {
-                stroke_indices: draft.indices,
+                stroke_indices,
                 y_band: [draft.y_min, draft.y_max],
             }
         })
@@ -288,15 +628,53 @@ mod tests {
     }
 
     #[test]
-    fn a_long_pause_or_another_height_starts_a_new_line_sorted_top_down() {
+    fn separate_heights_sort_top_down_and_pauses_keep_a_line_whole() {
         let strokes = [
             pen(&[0.0, 500.0, 10.0, 540.0], 0.0),
             pen(&[0.0, 100.0, 10.0, 140.0], 100.0),
-            pen(&[0.0, 105.0, 10.0, 135.0], 5_000.0),
+            // Same line after a 5 s pause stays on line 0 rather than shattering it.
+            pen(&[40.0, 105.0, 50.0, 135.0], 5_000.0),
         ];
         let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
-        assert_eq!(s.lines.len(), 3);
-        assert_eq!(s.line_of_stroke, vec![2, 0, 1]);
+        assert_eq!(s.lines.len(), 2);
+        assert_eq!(s.line_of_stroke, vec![1, 0, 0]);
+        assert_eq!(s.lines[0].stroke_indices, vec![1, 2]);
+        assert_eq!(s.lines[1].stroke_indices, vec![0]);
+    }
+
+    #[test]
+    fn diacritics_crossbars_and_delayed_edits_stay_attached_to_their_line() {
+        let strokes = [
+            // Line 0: stem of 'i', dot of 'i', stem of 't', next letter 's'
+            pen(&[100.0, 220.0, 100.0, 260.0], 0.0),
+            pen(&[100.0, 202.0, 102.0, 204.0], 100.0),
+            pen(&[130.0, 195.0, 130.0, 260.0], 200.0),
+            pen(&[160.0, 220.0, 180.0, 260.0], 300.0),
+            // Line 1 below
+            pen(&[100.0, 340.0, 120.0, 380.0], 500.0),
+            // Delayed crossbar on line 0's 't' added after writing line 1
+            pen(&[118.0, 215.0, 144.0, 215.0], 900.0),
+        ];
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 2);
+        // Delayed crossbar (5) is placed immediately after its 't' stem (2), before 's' (3).
+        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2, 5, 3]);
+        assert_eq!(s.lines[1].stroke_indices, vec![4]);
+    }
+
+    #[test]
+    fn gentle_slanted_line_stays_intact_across_a_page() {
+        // 15 letters sloping down by 4 units each (60 units total > 1 letter height)
+        let strokes: Vec<SegmentStroke> = (0..15)
+            .map(|i| {
+                let x = 100.0 + (i as f64) * 50.0;
+                let y = 200.0 + (i as f64) * 4.0;
+                pen(&[x, y, x + 25.0, y + 40.0], (i * 150) as f64)
+            })
+            .collect();
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 1);
+        assert_eq!(s.lines[0].stroke_indices.len(), 15);
     }
 
     #[test]

@@ -115,7 +115,9 @@ export class InkFacade {
   }
 
   /** The hints handed to an engine: the workspace's titles and keys, capped. */
-  async hints(lang = "en"): Promise<InkRecognitionHints> {
+  async hints(
+    lang = typeof navigator !== "undefined" && navigator.language ? navigator.language : "en",
+  ): Promise<InkRecognitionHints> {
     let sources: readonly (readonly string[])[] = [];
     try {
       sources = await this.deps.vocabulary();
