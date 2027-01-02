@@ -5,9 +5,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::ai::wiki_lint::{self, LintReport, WikiPageRef};
 
-use super::to_js;
-
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+use super::{from_js_json, from_js_json_opt, to_js_json};
 
 /// [`lint_wiki`](wiki_lint::lint_wiki). A missing `otherTitles` means none, as in the TS default.
 ///
@@ -21,13 +19,10 @@ pub fn lint_wiki_js(
     #[wasm_bindgen(unchecked_optional_param_type = "readonly string[]")] other_titles: Option<
         JsValue,
     >,
-) -> JsResult<JsValue> {
-    let pages: Vec<WikiPageRef> = serde_wasm_bindgen::from_value(pages)?;
-    let other_titles: Vec<String> = match other_titles {
-        Some(titles) if !titles.is_null() => serde_wasm_bindgen::from_value(titles)?,
-        _ => Vec::new(),
-    };
-    to_js(&wiki_lint::lint_wiki(&pages, &other_titles))
+) -> Result<JsValue, JsValue> {
+    let pages: Vec<WikiPageRef> = from_js_json(pages)?;
+    let other_titles: Vec<String> = from_js_json_opt(other_titles)?;
+    to_js_json(&wiki_lint::lint_wiki(&pages, &other_titles))
 }
 
 /// [`plan_fix_order`](wiki_lint::plan_fix_order).
@@ -38,7 +33,7 @@ pub fn lint_wiki_js(
 #[wasm_bindgen(js_name = planFixOrder, unchecked_return_type = "B.FixStep[]")]
 pub fn plan_fix_order_js(
     #[wasm_bindgen(unchecked_param_type = "B.LintReport")] report: JsValue,
-) -> JsResult<JsValue> {
-    let report: LintReport = serde_wasm_bindgen::from_value(report)?;
-    to_js(&wiki_lint::plan_fix_order(&report))
+) -> Result<JsValue, JsValue> {
+    let report: LintReport = from_js_json(report)?;
+    to_js_json(&wiki_lint::plan_fix_order(&report))
 }

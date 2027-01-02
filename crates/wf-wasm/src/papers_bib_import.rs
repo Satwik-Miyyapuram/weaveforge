@@ -5,7 +5,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::papers::bib_import::{self, BibImportPaper};
 
-use super::to_js;
+use super::{to_js, to_js_json};
 
 type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 
@@ -54,8 +54,8 @@ pub fn plan_bib_import_js(
     text: &str,
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] existing_dois: Vec<String>,
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] existing_keys: Vec<String>,
-) -> JsResult<JsValue> {
-    to_js(&bib_import::plan_bib_import(
+) -> Result<JsValue, JsValue> {
+    to_js_json(&bib_import::plan_bib_import(
         file_name,
         text,
         &existing_dois,

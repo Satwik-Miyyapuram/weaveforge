@@ -416,17 +416,17 @@ fn without_frontmatter(body: &str) -> &str {
 }
 
 /// Applies `f` to each line; JS line terminators (`\n`, `\r`, U+2028, U+2029) end a line.
-fn map_js_lines(text: &str, f: impl Fn(&str) -> String) -> String {
+fn map_js_lines<'a>(text: &'a str, f: impl Fn(&'a str) -> &'a str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut start = 0;
     for (i, c) in text.char_indices() {
         if matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') {
-            out.push_str(&f(&text[start..i]));
+            out.push_str(f(&text[start..i]));
             out.push(c);
             start = i + c.len_utf8();
         }
     }
-    out.push_str(&f(&text[start..]));
+    out.push_str(f(&text[start..]));
     out
 }
 
@@ -454,24 +454,25 @@ fn remove_matches(pattern: &LazyLock<Option<Regex>>, text: &str) -> String {
 
 /// UTF-16 length of the body with frontmatter, headings, bullets, links, quotes and tags removed.
 fn content_length(body: &str) -> usize {
-    let text = map_js_lines(without_frontmatter(body), |line| {
+    let mut text = map_js_lines(without_frontmatter(body), |line| {
         if is_heading(line) {
-            String::new()
+            ""
         } else {
-            line.to_owned()
+            strip_bullet(line)
         }
     });
-    let text = map_js_lines(&text, |line| strip_bullet(line).to_owned());
-    let text = remove_matches(&WIKILINK_RE, &text);
-    let text = text.replace("_Not written yet._", "");
-    let text = map_js_lines(&text, |line| {
-        if line.starts_with('>') {
-            String::new()
-        } else {
-            line.to_owned()
-        }
-    });
-    let text = remove_matches(&TAG_RE, &text);
+    if text.contains("[[") {
+        text = remove_matches(&WIKILINK_RE, &text);
+    }
+    if text.contains("_Not written yet._") {
+        text = text.replace("_Not written yet._", "");
+    }
+    if text.contains('>') {
+        text = map_js_lines(&text, |line| if line.starts_with('>') { "" } else { line });
+    }
+    if text.contains('#') {
+        text = remove_matches(&TAG_RE, &text);
+    }
     js_trim(&text).encode_utf16().count()
 }
 
