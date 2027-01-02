@@ -111,7 +111,7 @@ export function installRequestLog(): void {
     const method = methodOf(input as RequestInfo | URL, init);
     let response: Response;
     try {
-      response = await current(input, init);
+      response = await current.call(window, input, init);
     } catch (error) {
       // An abort is the caller's own choice.
       const aborted = (error as { name?: string } | null)?.name === "AbortError";

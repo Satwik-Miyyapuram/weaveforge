@@ -66,7 +66,7 @@ export function BulkEnrichModal({
             if (idx >= candidates.length) return;
             const prop = await lookupEnrichmentForPaper(
               candidates[idx]!,
-              globalThis.fetch,
+              (...args) => fetch(...args),
               controller.signal,
             );
             if (controller.signal.aborted) return;

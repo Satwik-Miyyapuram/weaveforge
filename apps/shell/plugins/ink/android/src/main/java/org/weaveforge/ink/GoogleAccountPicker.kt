@@ -110,7 +110,10 @@ class GoogleAccountPicker(private val activity: Activity) {
                     val credential = result.credential
                     val message = if (
                         credential is CustomCredential &&
-                        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        (
+                            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ||
+                                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL
+                            )
                     ) {
                         GoogleSignInMessages.signedIn(GoogleIdTokenCredential.createFrom(credential.data).idToken, nonce)
                     } else {
@@ -120,7 +123,10 @@ class GoogleAccountPicker(private val activity: Activity) {
                 }
 
                 override fun onError(e: GetCredentialException) {
-                    if (e is GetCredentialCancellationException) {
+                    if (
+                        e is GetCredentialCancellationException &&
+                        GoogleSignInMessages.isRealUserCancellation(e.errorMessage?.toString())
+                    ) {
                         finish(pick, GoogleSignInMessages.cancelled())
                         return
                     }
@@ -134,6 +140,7 @@ class GoogleAccountPicker(private val activity: Activity) {
                     }
                     val message = when (e) {
                         is NoCredentialException -> GoogleSignInMessages.failed("no_credential")
+                        is GetCredentialCancellationException -> GoogleSignInMessages.failed("play_services_error")
                         else -> GoogleSignInMessages.failed("error")
                     }
                     finish(pick, message)

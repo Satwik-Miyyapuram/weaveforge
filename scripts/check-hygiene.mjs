@@ -11,6 +11,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { boundsArrayLength } from "./lib/array-bounds.mjs";
+import { findUnboundWebGlobals } from "./lib/unbound-web-globals.mjs";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -277,6 +278,43 @@ const vendored = (f) => VENDORED.some((p) => f.startsWith(p));
       "docs naming a path that does not exist",
       unexplained,
       "point the doc at what is there now, or mark the file historical if it is a record rather than a guide",
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 6. Never pass unbound WebIDL globals (`globalThis.fetch`, `window.setTimeout`, ...)
+//    as function values.
+//
+// Node.js (Undici) accepts calling a detached `globalThis.fetch` through another
+// receiver (`opts.fetchFn(...)`, `this.fetchFn(...)`), whereas Chromium and
+// WebView2 enforce WebIDL brand checks and throw `Illegal invocation` at runtime.
+// Wrap in an arrow function (`(...args) => fetch(...args)`) or `.bind(globalThis)`.
+// ---------------------------------------------------------------------------
+{
+  const ALLOWED_PATCHERS = new Set([
+    "apps/web/src/lib/error-report/request-log.ts",
+  ]);
+  const offenders = [];
+  const webSources = tracked("apps/web/src", "packages").filter(
+    (f) =>
+      /^(?:apps\/web|packages\/[^/]+)\/src\//.test(f) &&
+      /\.tsx?$/.test(f) &&
+      !f.includes("/test/") &&
+      !/\.test\.tsx?$/.test(f) &&
+      !vendored(f) &&
+      !ALLOWED_PATCHERS.has(f),
+  );
+  for (const f of webSources) {
+    for (const hit of findUnboundWebGlobals(read(f))) {
+      offenders.push(`${f}:${hit.line} (${hit.match})`);
+    }
+  }
+  if (offenders.length) {
+    fail(
+      "unbound WebIDL global methods passed as values (throws Illegal invocation in Chromium/WebView2)",
+      offenders,
+      "wrap in an arrow function — e.g. `(...args) => fetch(...args)` — or bind explicitly with `.bind(globalThis)`",
     );
   }
 }

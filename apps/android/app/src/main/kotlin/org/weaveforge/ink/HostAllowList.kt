@@ -1,5 +1,7 @@
 package org.weaveforge.ink
 
+import java.net.URI
+
 /**
  * The build's host allow-list (`BuildConfig.ALLOWED_HOSTS`, see
  * `app/build.gradle.kts`) and the one rule for matching it. The shell's
@@ -44,4 +46,25 @@ object HostAllowList {
     /** Schemes permitted for external `ACTION_VIEW` handoffs out of the WebView. */
     fun isAllowedExternalScheme(scheme: String?): Boolean =
         scheme?.lowercase()?.let { it in EXTERNAL_SCHEMES } == true
+
+    /**
+     * Validates an incoming Android App Link (`ACTION_VIEW`) URL before loading it
+     * into the WebView (for example, an email sign-in magic link or password reset).
+     *
+     * Requires `https`, exact match to [appUrl]'s host, no embedded credentials,
+     * and standard HTTPS port. Preserves query parameters and hash fragments
+     * (needed by Supabase auth callbacks).
+     */
+    fun appLinkUrl(rawUrl: String?, appUrl: String): String? {
+        val candidate = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
+        val expectedHost = runCatching { URI(appUrl) }.getOrNull()?.host?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (uri.userInfo != null) return null
+        if (uri.port != -1 && uri.port != 443) return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host != expectedHost) return null
+        return candidate
+    }
 }
