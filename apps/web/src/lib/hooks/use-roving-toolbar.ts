@@ -9,7 +9,7 @@
  * Spread the result on the toolbar element: `<div role="toolbar" {...roving}>`.
  */
 
-import { useCallback, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, type FocusEvent, type KeyboardEvent } from "react";
 
 const CONTROLS = "button:not([disabled]), input:not([disabled]), select:not([disabled])";
 /** The nearest of these above a control owns it: a nested bar or an open menu is not ours. */
@@ -27,11 +27,14 @@ export function rovingItems(root: HTMLElement): HTMLElement[] {
 
 /** Make `current` (or, if it is gone, the first control) the only tab stop. */
 export function syncTabStops(root: HTMLElement, current: HTMLElement | null): void {
-  const items = rovingItems(root);
-  const stop = current && items.includes(current) ? current : items[0];
+  const all = ownControls(root);
+  const stop =
+    current && all.includes(current) && current.getClientRects().length > 0
+      ? current
+      : all.find((el) => el.getClientRects().length > 0);
   // Hidden ones too, so one that reappears is not a second stop. Write only on
   // change: this runs every render, and a same-value write is still a mutation.
-  for (const el of ownControls(root)) {
+  for (const el of all) {
     const want = el === stop ? 0 : -1;
     if (el.tabIndex !== want) el.tabIndex = want;
   }
@@ -64,7 +67,8 @@ export function useRovingToolbar<T extends HTMLElement = HTMLDivElement>() {
   const current = useRef<HTMLElement | null>(null);
 
   // Controls come and go with the tool and the page, so re-mark after every render.
-  useLayoutEffect(() => {
+  // Post-paint effect avoids forcing a synchronous document layout inside commitLayoutEffects.
+  useEffect(() => {
     if (ref.current) syncTabStops(ref.current, current.current);
   });
 

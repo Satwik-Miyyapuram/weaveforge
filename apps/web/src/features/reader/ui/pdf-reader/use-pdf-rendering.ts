@@ -102,6 +102,9 @@ export interface PdfRendering {
  * outside, which is how they would fall out of step.
  */
 
+/** Yields one macrotask so a page raster never chains into the observer or the previous page's frame. */
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 export function usePdfRendering({
   url,
   originalUrl,
@@ -309,9 +312,13 @@ useEffect(() => {
             } catch {
               /* a page whose annotations will not load simply has none */
             }
-            const rotated = readyCore().rotatedTextFlags(
-              Float64Array.from(items.flatMap((item) => [item.transform[0] ?? 0, item.transform[1] ?? 0])),
-            );
+            const ab = new Float64Array(items.length * 2);
+            for (let i = 0; i < items.length; i++) {
+              const t = items[i]!.transform;
+              ab[i * 2] = t[0] ?? 0;
+              ab[i * 2 + 1] = t[1] ?? 0;
+            }
+            const rotated = readyCore().rotatedTextFlags(ab);
             outlinePages[n - 1] = items.map((item, i) => ({
               str: item.str,
               fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
@@ -323,17 +330,14 @@ useEffect(() => {
             }));
           };
 
-          let nextPageIndex = 1;
           const cancelSignal = { get cancelled() { return cancelled; } };
-          const worker = async () => {
-            while (nextPageIndex <= opened.pageCount() && !cancelled) {
-              const pageNum = nextPageIndex++;
-              await extractPage(pageNum);
-              if (cancelled) return;
-              await idle(cancelSignal);
-            }
-          };
-          await Promise.all([worker(), worker()]);
+          // One page per idle slice (PDFium extraction is synchronous on the main thread),
+          // yielding first so the initial visible page paints before background extraction starts.
+          for (let pageNum = 1; pageNum <= opened.pageCount() && !cancelled; pageNum++) {
+            await idle(cancelSignal);
+            if (cancelled) return;
+            await extractPage(pageNum);
+          }
           for (let n = 1; n <= opened.pageCount(); n++) {
             texts[n - 1] ??= { pageIndex: n - 1, text: "" };
             outlinePages[n - 1] ??= [];
@@ -479,22 +483,6 @@ useEffect(() => {
       let work!: Promise<void>;
       work = (async () => {
         try {
-          const host = containerRef.current?.querySelector<HTMLDivElement>(
-            `[data-page="${pageNumber}"]`,
-          );
-          if (!host) return;
-          const box = pdf.pageBox(pageNumber - 1);
-          // The reader's `rotation` replaces the page's /Rotate; PDFium adds to it.
-          const degrees = rotation - box.rotate;
-          const viewport = pageViewport(box.view, { scale, rotation });
-          const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
-          if (!img) return;
-          const size = canvasSize(viewport.width, viewport.height, window.devicePixelRatio || 1);
-          const ratio = size.pixelWidth / size.cssWidth || 1;
-          const pageBox = host.querySelector<HTMLElement>(".pdf-reader-page") ?? host;
-          pageBox.style.width = `${size.cssWidth}px`;
-          pageBox.style.height = `${size.cssHeight}px`;
-
           // Paint offscreen, one page at a time; the img keeps its old picture
           // until the new one is in, so a zoom or turn does not flash white.
           const prevScratch = scratchQueue.current;
@@ -503,10 +491,32 @@ useEffect(() => {
             releaseScratch = resolve;
           });
           await prevScratch;
-          const renderStart = perfStart();
+          let renderStart: number | null = null;
           let shown: Promise<boolean> | null = null;
+          let host: HTMLDivElement | null = null;
+          let box: ReturnType<PdfiumDocument["pageBox"]> | null = null;
+          let viewport: ReturnType<typeof pageViewport> | null = null;
           try {
             if (isStale()) return;
+            await yieldToBrowser();
+            if (isStale()) return;
+            host = containerRef.current?.querySelector<HTMLDivElement>(
+              `[data-page="${pageNumber}"]`,
+            ) ?? null;
+            if (!host) return;
+            box = pdf.pageBox(pageNumber - 1);
+            // The reader's `rotation` replaces the page's /Rotate; PDFium adds to it.
+            const degrees = rotation - box.rotate;
+            viewport = pageViewport(box.view, { scale, rotation });
+            const img = host.querySelector<HTMLImageElement>("img.pdf-reader-bitmap");
+            if (!img) return;
+            const size = canvasSize(viewport.width, viewport.height, window.devicePixelRatio || 1);
+            const ratio = size.pixelWidth / size.cssWidth || 1;
+            const pageBox = host.querySelector<HTMLElement>(".pdf-reader-page") ?? host;
+            pageBox.style.width = `${size.cssWidth}px`;
+            pageBox.style.height = `${size.cssHeight}px`;
+
+            renderStart = perfStart();
             if (!scratchCanvasRef.current) {
               scratchCanvasRef.current = document.createElement("canvas");
             }
@@ -527,7 +537,7 @@ useEffect(() => {
             }
             releaseScratch();
           }
-          if (!shown || !(await shown)) return;
+          if (!shown || !host || !box || !viewport || !(await shown)) return;
           paintedPages.current.add(pageNumber);
           perfEnd("pdf:page-render", renderStart, pageNumber);
 
