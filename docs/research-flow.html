@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WeaveForge — Scientific Research Workflow Map</title>
+<title>WeaveForge - ML Research Gates &amp; Inside-Out Paper Flow</title>
 <style>
   :root {
     --ground: #f1f4f5;
@@ -22,6 +22,8 @@
     --new-soft: #dbe7ff;
     --gate: #9a5a0a;
     --gate-soft: #fae9cf;
+    --gap: #0e7490;
+    --gap-soft: #cffafe;
     --loop: #9b3556;
     --loop-soft: #f9dfe8;
     --rail: #54469c;
@@ -48,6 +50,8 @@
     --new-soft: #152b54;
     --gate: #ebb057;
     --gate-soft: #3a2910;
+    --gap: #38bdf8;
+    --gap-soft: #0e3247;
     --loop: #f07ea2;
     --loop-soft: #3e1827;
     --rail: #ada2f7;
@@ -73,6 +77,8 @@
       --new-soft: #152b54;
       --gate: #ebb057;
       --gate-soft: #3a2910;
+      --gap: #38bdf8;
+      --gap-soft: #0e3247;
       --loop: #f07ea2;
       --loop-soft: #3e1827;
       --rail: #ada2f7;
@@ -114,7 +120,7 @@
   .eyebrow {
     font-family: var(--mono);
     font-size: 11px;
-    letter-spacing: .09em;
+    letter-spacing: .08em;
     text-transform: uppercase;
     color: var(--muted);
   }
@@ -143,6 +149,7 @@
     padding: 6px 11px;
     border-radius: 999px;
     cursor: pointer;
+    text-decoration: none;
     transition: background .15s, border-color .15s, color .15s;
   }
   .pill:hover { border-color: var(--line-strong); color: var(--ink); }
@@ -152,35 +159,52 @@
     color: var(--accent);
     font-weight: 600;
   }
+  .pill.link-pill {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    color: var(--accent);
+  }
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 390px;
+    grid-template-columns: minmax(0, 1fr) 410px;
     min-height: calc(100vh - 72px);
   }
-  @media (max-width: 1120px) {
+  @media (max-width: 1180px) {
     .workspace { grid-template-columns: 1fr; }
     aside.inspector { border-left: none; border-top: 1px solid var(--line); }
   }
 
   .canvas-pane {
-    padding: 20px 24px 36px;
+    padding: 18px 22px 34px;
     overflow: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
+
+  .rules-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 12px;
+    color: var(--ink-2);
+    background: color-mix(in srgb, var(--accent-soft) 36%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+    border-radius: 12px;
+    padding: 9px 14px;
+  }
+  .rules-strip strong { color: var(--ink); }
 
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    gap: 12px 16px;
     font-size: 12px;
     color: var(--ink-2);
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 12px;
-    padding: 10px 14px;
+    padding: 9px 14px;
   }
   .legend-item {
     display: inline-flex;
@@ -193,8 +217,10 @@
     border-radius: 3px;
     border: 2px solid currentColor;
   }
+  .swatch.dashed { border-style: dashed; }
   .swatch.diamond { transform: rotate(45deg); border-radius: 2px; width: 10px; height: 10px; }
   .swatch.line-solid { width: 22px; height: 0; border-radius: 0; border: none; border-top: 2px solid var(--line-strong); }
+  .swatch.line-pass { width: 22px; height: 0; border-radius: 0; border: none; border-top: 2px solid var(--good); }
   .swatch.line-loop { width: 22px; height: 0; border-radius: 0; border: none; border-top: 2px dashed var(--loop); }
 
   .diagram-shell {
@@ -202,13 +228,13 @@
     border: 1px solid var(--line);
     border-radius: 16px;
     box-shadow: var(--shadow);
-    padding: 14px;
+    padding: 12px;
     overflow: auto;
   }
 
   svg#flow {
     width: 100%;
-    min-width: 1040px;
+    min-width: 1180px;
     height: auto;
     display: block;
     user-select: none;
@@ -224,26 +250,37 @@
   .phase-label {
     font-family: var(--mono);
     font-size: 11px;
-    font-weight: 600;
-    letter-spacing: .07em;
+    font-weight: 700;
+    letter-spacing: .06em;
     text-transform: uppercase;
+    fill: var(--ink-2);
+  }
+  .phase-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 500;
     fill: var(--muted);
   }
 
   .edge {
     fill: none;
     stroke: var(--line-strong);
-    stroke-width: 2;
+    stroke-width: 1.9;
     transition: opacity .18s, stroke-width .18s;
   }
   .edge.loop {
     stroke: var(--loop);
     stroke-dasharray: 6 4;
-    stroke-width: 1.9;
+    stroke-width: 1.85;
   }
   .edge.pass {
     stroke: var(--good);
-    stroke-width: 2.2;
+    stroke-width: 2.1;
+  }
+  .edge.skip {
+    stroke: var(--good);
+    stroke-dasharray: 4 4;
+    stroke-width: 1.7;
   }
   .edge.rail-edge {
     stroke: var(--rail);
@@ -253,8 +290,8 @@
   }
   .edge-label {
     font-family: var(--mono);
-    font-size: 10.5px;
-    font-weight: 500;
+    font-size: 10px;
+    font-weight: 600;
     fill: var(--muted);
   }
   .edge-label.loop { fill: var(--loop); }
@@ -272,15 +309,25 @@
   }
   .node.v11 rect.box {
     stroke: var(--new);
-    fill: color-mix(in srgb, var(--new-soft) 40%, var(--surface));
+    fill: color-mix(in srgb, var(--new-soft) 42%, var(--surface));
   }
   .node.core rect.box {
     stroke: var(--good);
-    fill: color-mix(in srgb, var(--good-soft) 32%, var(--surface));
+    fill: color-mix(in srgb, var(--good-soft) 34%, var(--surface));
+  }
+  .node.gap rect.box {
+    stroke: var(--gap);
+    stroke-dasharray: 6 3;
+    fill: color-mix(in srgb, var(--gap-soft) 38%, var(--surface));
   }
   .node.rail rect.box {
     stroke: var(--rail);
-    fill: color-mix(in srgb, var(--rail-soft) 45%, var(--surface));
+    fill: color-mix(in srgb, var(--rail-soft) 44%, var(--surface));
+    stroke-dasharray: 5 3;
+  }
+  .node.interrupt rect.box {
+    stroke: var(--loop);
+    fill: color-mix(in srgb, var(--loop-soft) 46%, var(--surface));
     stroke-dasharray: 5 3;
   }
   .node.gate polygon.diamond {
@@ -302,37 +349,39 @@
   .node.dimmed,
   .edge.dimmed,
   .edge-label.dimmed {
-    opacity: .18;
+    opacity: .16;
   }
 
   .node-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     fill: var(--ink);
   }
   .node-sub {
-    font-size: 11px;
+    font-size: 10.6px;
     fill: var(--ink-2);
   }
   .node-tag {
     font-family: var(--mono);
-    font-size: 9.5px;
+    font-size: 9.2px;
     font-weight: 600;
     fill: var(--muted);
   }
   .node.v11 .node-tag { fill: var(--new); }
   .node.core .node-tag { fill: var(--good); }
+  .node.gap .node-tag { fill: var(--gap); }
   .node.gate .node-title { fill: var(--gate); font-size: 11.5px; }
   .node.gate .node-sub { fill: var(--ink-2); font-size: 10px; }
   .node.rail .node-tag { fill: var(--rail); }
+  .node.interrupt .node-tag { fill: var(--loop); }
 
   aside.inspector {
     background: var(--surface);
     border-left: 1px solid var(--line);
-    padding: 20px 22px 32px;
+    padding: 18px 20px 32px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 14px;
     overflow: auto;
   }
 
@@ -344,7 +393,7 @@
   }
   .badge {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     padding: 3px 8px;
     border-radius: 6px;
@@ -353,38 +402,39 @@
   .badge.v11 { background: var(--new-soft); color: var(--new); border-color: color-mix(in srgb, var(--new) 30%, transparent); }
   .badge.core { background: var(--good-soft); color: var(--good); border-color: color-mix(in srgb, var(--good) 30%, transparent); }
   .badge.gate { background: var(--gate-soft); color: var(--gate); border-color: color-mix(in srgb, var(--gate) 35%, transparent); }
+  .badge.gap { background: var(--gap-soft); color: var(--gap); border-color: color-mix(in srgb, var(--gap) 35%, transparent); }
   .badge.rail { background: var(--rail-soft); color: var(--rail); border-color: color-mix(in srgb, var(--rail) 30%, transparent); }
   .badge.loop { background: var(--loop-soft); color: var(--loop); border-color: color-mix(in srgb, var(--loop) 30%, transparent); }
 
   .inspector h2 {
     margin: 0;
-    font-size: 19px;
+    font-size: 18.5px;
     line-height: 1.25;
   }
   .inspector p.lead {
     margin: 0;
     color: var(--ink-2);
-    font-size: 13.5px;
+    font-size: 13px;
   }
 
   .card {
     background: var(--ground);
     border: 1px solid var(--line);
     border-radius: 12px;
-    padding: 12px 14px;
+    padding: 11px 13px;
   }
   .card h3 {
-    margin: 0 0 8px;
+    margin: 0 0 7px;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 10.5px;
     letter-spacing: .07em;
     text-transform: uppercase;
     color: var(--muted);
   }
   .card ul {
     margin: 0;
-    padding-left: 18px;
-    font-size: 13px;
+    padding-left: 17px;
+    font-size: 12.6px;
     color: var(--ink-2);
     display: flex;
     flex-direction: column;
@@ -392,7 +442,7 @@
   }
   .card code {
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: 11px;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -410,7 +460,7 @@
     border: 1px solid var(--line);
     background: var(--surface);
     color: var(--ink);
-    font-size: 12px;
+    font-size: 11.8px;
     padding: 5px 9px;
     border-radius: 8px;
     cursor: pointer;
@@ -420,286 +470,386 @@
 
   .stats-strip {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
   }
   .stat {
     background: var(--ground);
     border: 1px solid var(--line);
     border-radius: 10px;
-    padding: 8px 10px;
+    padding: 7px 6px;
     text-align: center;
   }
-  .stat strong { display: block; font-size: 18px; line-height: 1.2; }
-  .stat span { font-size: 11px; color: var(--muted); }
+  .stat strong { display: block; font-size: 16.5px; line-height: 1.2; }
+  .stat span { font-size: 10.5px; color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <span class="eyebrow">WeaveForge Living Architecture · v1.1.0</span>
-    <h1>Scientific Research Workflow Flow</h1>
+    <span class="eyebrow">WeaveForge Living Workflow · v1.1.0 · research-gates + ml-paper-writing</span>
+    <h1>ML Research Gates &amp; Inside-Out Paper Flow</h1>
   </div>
   <div class="toolbar" role="toolbar" aria-label="Flow filters and display">
-    <button class="pill" data-filter="all" aria-pressed="true">Full Cycle</button>
-    <button class="pill" data-filter="loops" aria-pressed="false">Feedback &amp; Failure Loops</button>
-    <button class="pill" data-filter="gates" aria-pressed="false">Decision Gates</button>
-    <button class="pill" data-filter="v11" aria-pressed="false">New in v1.1.0</button>
+    <button class="pill" data-filter="all" aria-pressed="true">Full Flow</button>
+    <button class="pill" data-filter="gates" aria-pressed="false">5 Standalone Gates</button>
+    <button class="pill" data-filter="writing" aria-pressed="false">Inside-Out Writing</button>
+    <button class="pill" data-filter="loops" aria-pressed="false">Loops &amp; Interrupts</button>
+    <button class="pill" data-filter="gaps" aria-pressed="false">v1.2 Product Gaps</button>
     <button class="pill" data-filter="rails" aria-pressed="false">Always-On Rails</button>
+    <a class="pill link-pill" href="./atlas.html">Architecture Flow (atlas.html) ↗</a>
     <button class="pill" id="theme-toggle" aria-pressed="false">Toggle Theme</button>
   </div>
 </header>
 
 <div class="workspace">
   <main class="canvas-pane">
+    <div class="rules-strip" aria-label="Core skill invariants">
+      <span><strong>Standalone gates:</strong> start at Gate 1, 2, 3, 4 or 5 independently; an open earlier gate never blocks a later gate.</span>
+      <span><strong>Test order:</strong> lock stop rules -> check leaks -> run -> read result.</span>
+      <span><strong>Deep searches:</strong> Gates 1, 2 and 5 (bounded reading in between).</span>
+      <span><strong>Inside-out paper:</strong> claims &amp; figures first, abstract last; plain words first, always.</span>
+    </div>
+
     <div class="legend" aria-label="Diagram legend">
-      <span class="legend-item"><span class="swatch" style="color:var(--good);background:var(--good-soft)"></span> Core workflow (v1.0.6)</span>
-      <span class="legend-item"><span class="swatch" style="color:var(--new);background:var(--new-soft)"></span> Enhanced / Added in v1.1.0</span>
-      <span class="legend-item"><span class="swatch diamond" style="color:var(--gate);background:var(--gate-soft)"></span> Scientific Decision Gate</span>
-      <span class="legend-item"><span class="swatch" style="color:var(--rail);background:var(--rail-soft)"></span> Continuous Parallel Rail</span>
-      <span class="legend-item"><span class="swatch line-solid"></span> Forward flow</span>
-      <span class="legend-item"><span class="swatch line-loop"></span> Real-world iteration / failure / rebuttal loop</span>
+      <span class="legend-item"><span class="swatch" style="color:var(--new);background:var(--new-soft)"></span> Strong WeaveForge v1.1.0 coverage</span>
+      <span class="legend-item"><span class="swatch" style="color:var(--good);background:var(--good-soft)"></span> Core vault workflow</span>
+      <span class="legend-item"><span class="swatch dashed" style="color:var(--gap);background:var(--gap-soft)"></span> Skill rigor stage (v1.2 product gap)</span>
+      <span class="legend-item"><span class="swatch diamond" style="color:var(--gate);background:var(--gate-soft)"></span> Gate / Stop Check</span>
+      <span class="legend-item"><span class="swatch dashed" style="color:var(--loop);background:var(--loop-soft)"></span> Standing Rival-Paper Interrupt</span>
+      <span class="legend-item"><span class="swatch dashed" style="color:var(--rail);background:var(--rail-soft)"></span> Always-On Rail</span>
+      <span class="legend-item"><span class="swatch line-pass"></span> Gate pass / skip</span>
+      <span class="legend-item"><span class="swatch line-loop"></span> Pivot / fix / rebuttal loop</span>
     </div>
 
     <div class="diagram-shell">
-      <svg id="flow" viewBox="0 0 1320 820" role="img" aria-label="Interactive scientific research workflow diagram showing branching stages, decision gates, failure loops, and continuous rails">
+      <svg id="flow" viewBox="0 0 1560 924" role="img" aria-label="Interactive ML research gates and inside-out paper writing workflow diagram">
         <defs>
-          <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--line-strong)"/>
           </marker>
-          <marker id="arrow-loop" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <marker id="arrow-loop" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--loop)"/>
           </marker>
-          <marker id="arrow-pass" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <marker id="arrow-pass" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--good)"/>
           </marker>
-          <marker id="arrow-rail" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <marker id="arrow-rail" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.8" markerHeight="5.8" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="var(--rail)"/>
           </marker>
         </defs>
 
-        <!-- Phase background swimlanes -->
-        <rect class="phase-band" x="18" y="18" width="232" height="638"/>
-        <text class="phase-label" x="32" y="40">1. Problem &amp; Scope</text>
+        <!-- 5 Stage Swimlanes -->
+        <rect class="phase-band" x="18" y="18" width="292" height="704"/>
+        <text class="phase-label" x="32" y="40">Gate 1 · Question</text>
+        <text class="phase-sub" x="32" y="56">Standalone entry · Deep search #1</text>
 
-        <rect class="phase-band" x="266" y="18" width="332" height="638"/>
-        <text class="phase-label" x="280" y="40">2. Literature &amp; Synthesis Loop</text>
+        <rect class="phase-band" x="326" y="18" width="284" height="704"/>
+        <text class="phase-label" x="340" y="40">Gate 2 · Method &amp; Gate 3 · Theory</text>
+        <text class="phase-sub" x="340" y="56">Standalone entry · Deep search #2</text>
 
-        <rect class="phase-band" x="614" y="18" width="290" height="638"/>
-        <text class="phase-label" x="628" y="40">3. Method &amp; Experiments Loop</text>
+        <rect class="phase-band" x="626" y="18" width="284" height="704"/>
+        <text class="phase-label" x="640" y="40">Gate 4 · Test &amp; Gate 5 · Evidence</text>
+        <text class="phase-sub" x="640" y="56">Standalone entry · Deep search #3</text>
 
-        <rect class="phase-band" x="920" y="18" width="382" height="638"/>
-        <text class="phase-label" x="934" y="40">4. Writing, Review &amp; Archival</text>
+        <rect class="phase-band" x="926" y="18" width="304" height="704"/>
+        <text class="phase-label" x="940" y="40">Inside-Out Writing (Steps 1-7)</text>
+        <text class="phase-sub" x="940" y="56">Evidence outward · Never Page 1 first</text>
 
-        <!-- Always-on bottom rail band -->
-        <rect class="phase-band" x="18" y="676" width="1284" height="126"/>
-        <text class="phase-label" x="32" y="698">Continuous Parallel Rails (Active Across Every Research Stage)</text>
+        <rect class="phase-band" x="1246" y="18" width="296" height="704"/>
+        <text class="phase-label" x="1260" y="40">Critic Loop, Submit &amp; Archive</text>
+        <text class="phase-sub" x="1260" y="56">3-persona review · Human outside read</text>
+
+        <!-- Always-On Bottom Band -->
+        <rect class="phase-band" x="18" y="742" width="1524" height="164"/>
+        <text class="phase-label" x="32" y="764">Standing Interrupts &amp; Always-On Rails (Active Across All 5 Gates and Paper Writing)</text>
 
         <!-- ===== EDGES ===== -->
-        <!-- Forward main flow -->
-        <path class="edge" data-tags="main" d="M 134 134 L 134 176" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main" d="M 234 222 L 284 114" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main" d="M 432 140 L 432 178" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main" d="M 432 260 L 432 298" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main" d="M 432 380 L 432 418" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main gates" d="M 432 500 L 432 536" marker-end="url(#arrow)"/>
+        <!-- Lane 1 vertical -->
+        <path class="edge" data-tags="main gates" d="M 170 172 L 170 202" marker-end="url(#arrow)"/>
+        <path class="edge" data-tags="main gates" d="M 170 300 L 170 330" marker-end="url(#arrow)"/>
+        <path class="edge" data-tags="main gates" d="M 170 428 L 170 470" marker-end="url(#arrow)"/>
 
-        <!-- Gate 1 outcomes -->
-        <path class="edge pass" data-tags="main gates" d="M 526 588 C 588 588, 592 108, 634 108" marker-end="url(#arrow-pass)"/>
-        <text class="edge-label pass" data-tags="main gates" x="546" y="576">Real gap</text>
+        <!-- Gate 1 fail loop -->
+        <path class="edge loop" data-tags="loops gates" d="M 68 524 L 30 524 L 30 124 L 44 124" marker-end="url(#arrow-loop)"/>
+        <text class="edge-label loop" data-tags="loops gates" x="170" y="596" text-anchor="middle">Too small / solved -> pivot question</text>
 
-        <path class="edge loop" data-tags="loops gates" d="M 338 588 C 134 588, 134 450, 134 268" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops gates" x="150" y="574">Already solved → pivot / narrow scope</text>
+        <!-- Gate 1 pass -> Gate 2 -->
+        <path class="edge pass" data-tags="main gates" d="M 272 524 L 318 524 L 318 128 L 346 128" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates" x="276" y="514">Pass</text>
 
-        <!-- Lit snowball internal loop -->
-        <path class="edge loop" data-tags="loops" d="M 578 338 C 602 310, 602 150, 578 106" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops" x="530" y="278" transform="rotate(-90 595 235)">Cited-by / refs</text>
+        <!-- Lane 2 vertical -->
+        <path class="edge" data-tags="main gates" d="M 470 186 L 470 222" marker-end="url(#arrow)"/>
+        <path class="edge pass" data-tags="main gates" d="M 470 324 L 470 374" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates" x="478" y="354">Pass</text>
+        <path class="edge" data-tags="main gates" d="M 470 480 L 470 522" marker-end="url(#arrow)"/>
 
-        <!-- Experimentation forward -->
-        <path class="edge" data-tags="main" d="M 759 144 L 759 184" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main" d="M 759 266 L 759 306" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main gates" d="M 759 388 L 759 428" marker-end="url(#arrow)"/>
+        <!-- Gate 2 fail loop -->
+        <path class="edge loop" data-tags="loops gates" d="M 374 274 L 336 274 L 336 130 L 346 130" marker-end="url(#arrow-loop)"/>
+        <text class="edge-label loop" data-tags="loops gates" x="342" y="340">No gain</text>
 
-        <!-- Gate 2 outcomes -->
-        <path class="edge pass" data-tags="main gates" d="M 852 480 C 906 480, 906 108, 940 108" marker-end="url(#arrow-pass)"/>
-        <text class="edge-label pass" data-tags="main gates" x="856" y="468">Solid results</text>
+        <!-- Gate 2 skip Gate 3 (no proofs) -->
+        <path class="edge skip" data-tags="main gates" d="M 566 274 L 600 274 L 600 574 L 568 574" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates" x="590" y="426" text-anchor="middle" transform="rotate(-90 590 426)">skip 3 (no proofs)</text>
 
-        <!-- Negative result -> Method redesign loop -->
-        <path class="edge loop" data-tags="loops gates" d="M 666 480 C 626 480, 622 250, 636 112" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops gates" x="626" y="514">Fails / ablations weak → redesign</text>
+        <!-- Gate 3 pass/skip -> Gate 4 -->
+        <path class="edge pass" data-tags="main gates" d="M 566 574 L 618 574 L 618 128 L 646 128" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates" x="572" y="564">Pass</text>
 
-        <!-- Surprising negative result -> Back to Literature -->
-        <path class="edge loop" data-tags="loops gates" d="M 759 532 C 759 634, 520 644, 504 498" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops gates" x="540" y="638">Surprising anomaly → check literature</text>
+        <!-- Lane 3 vertical -->
+        <path class="edge" data-tags="main gates" d="M 770 186 L 770 222" marker-end="url(#arrow)"/>
+        <path class="edge pass" data-tags="main gates" d="M 770 324 L 770 374" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates" x="778" y="354">Leak-free</text>
+        <path class="edge" data-tags="main gates" d="M 770 480 L 770 522" marker-end="url(#arrow)"/>
 
-        <!-- Writing & Review forward -->
-        <path class="edge" data-tags="main" d="M 1111 144 L 1111 180" marker-end="url(#arrow)"/>
-        <path class="edge" data-tags="main gates" d="M 1111 262 L 1111 296" marker-end="url(#arrow)"/>
+        <!-- Gate 4 fail loop -->
+        <path class="edge loop" data-tags="loops gates" d="M 674 274 L 636 274 L 636 130 L 646 130" marker-end="url(#arrow-loop)"/>
+        <text class="edge-label loop" data-tags="loops gates" x="642" y="340">Leak</text>
 
-        <!-- Gate 3 outcomes -->
-        <path class="edge pass" data-tags="main gates" d="M 1111 398 L 1111 432" marker-end="url(#arrow-pass)"/>
-        <text class="edge-label pass" data-tags="main gates" x="1120" y="420">Ready</text>
+        <!-- Gate 5 pass -> Writing Step 1 -->
+        <path class="edge pass" data-tags="main gates writing" d="M 866 574 L 918 574 L 918 128 L 942 128" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main gates writing" x="909" y="356" text-anchor="middle" transform="rotate(-90 909 356)">Freeze exp 7-9d early</text>
 
-        <path class="edge loop" data-tags="loops gates" d="M 1212 347 C 1272 347, 1272 220, 1252 220" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops gates" x="1218" y="334">Fix cites</text>
+        <!-- Gate 5 fail loop back to Gate 2 Method -->
+        <path class="edge loop" data-tags="loops gates" d="M 770 624 L 770 666 L 610 666 L 610 156 L 594 156" marker-end="url(#arrow-loop)"/>
+        <text class="edge-label loop" data-tags="loops gates" x="752" y="681" text-anchor="middle">Falsified / weak ablations -> redesign</text>
 
-        <path class="edge" data-tags="main" d="M 1111 510 L 1111 548" marker-end="url(#arrow)"/>
+        <!-- Lane 4 vertical (Inside-Out Writing) -->
+        <path class="edge" data-tags="main writing" d="M 1078 186 L 1078 216" marker-end="url(#arrow)"/>
+        <path class="edge" data-tags="main writing" d="M 1078 328 L 1078 358" marker-end="url(#arrow)"/>
+        <path class="edge" data-tags="main writing" d="M 1078 470 L 1078 500" marker-end="url(#arrow)"/>
 
-        <!-- Peer Review / Rebuttal loop back to Experiments + Lit -->
-        <path class="edge loop" data-tags="loops" d="M 940 471 C 896 471, 902 225, 884 225" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops" x="888" y="352" transform="rotate(-90 906 352)">R&amp;R / new ablations</text>
+        <!-- Pre-critic -> Critic Loop -->
+        <path class="edge" data-tags="main writing" d="M 1212 558 L 1238 558 L 1238 126 L 1262 126" marker-end="url(#arrow)"/>
 
-        <!-- Archive -> Next research question long-horizon loop -->
-        <path class="edge loop" data-tags="loops" d="M 940 598 C 820 656, 70 662, 62 134" marker-end="url(#arrow-loop)"/>
-        <text class="edge-label loop" data-tags="loops" x="76" y="646">Published artifact seeds next paper</text>
+        <!-- Lane 5 vertical -->
+        <path class="edge" data-tags="main writing" d="M 1394 180 L 1394 216" marker-end="url(#arrow)"/>
+        <path class="edge pass" data-tags="main writing gates" d="M 1394 322 L 1394 366" marker-end="url(#arrow-pass)"/>
+        <text class="edge-label pass" data-tags="main writing gates" x="1402" y="349">0 majors</text>
+        <path class="edge" data-tags="main writing" d="M 1394 474 L 1394 504" marker-end="url(#arrow)"/>
 
-        <!-- Continuous rails feeding up -->
-        <path class="edge rail-edge" data-tags="rails" d="M 225 714 L 400 140" marker-end="url(#arrow-rail)"/>
-        <path class="edge rail-edge" data-tags="rails" d="M 660 714 L 759 388" marker-end="url(#arrow-rail)"/>
-        <path class="edge rail-edge" data-tags="rails" d="M 1095 714 L 1111 262" marker-end="url(#arrow-rail)"/>
+        <!-- Critic fail 1: prose/claim fix -> back to Writing Body -->
+        <path class="edge loop" data-tags="loops writing" d="M 1292 270 L 1214 270" marker-end="url(#arrow-loop)"/>
+        <text class="edge-label loop" data-tags="loops writing" x="1253" y="261" text-anchor="middle">Fix text</text>
+
+        <!-- Critic fail 2 + R&R loop -> back to Gate 5 Experiments -->
+        <path class="edge loop" data-tags="loops writing gates" d="M 1496 270 L 1532 270 L 1532 698 L 900 698 L 900 428 L 894 428" marker-end="url(#arrow-loop)"/>
+        <path class="edge loop" data-tags="loops writing" d="M 1524 422 L 1532 422" />
+        <text class="edge-label loop" data-tags="loops writing gates" x="1220" y="713" text-anchor="middle">Missing evidence / R&amp;R ablations -> run new experiments (better wording cannot fix missing evidence)</text>
+
+        <!-- Bottom rail subtle connectors -->
+        <path class="edge rail-edge" data-tags="rails loops" d="M 214 742 L 214 724" marker-end="url(#arrow-rail)"/>
+        <path class="edge rail-edge" data-tags="rails" d="M 590 742 L 590 724" marker-end="url(#arrow-rail)"/>
+        <path class="edge rail-edge" data-tags="rails" d="M 966 742 L 966 724" marker-end="url(#arrow-rail)"/>
+        <path class="edge rail-edge" data-tags="rails" d="M 1342 742 L 1342 724" marker-end="url(#arrow-rail)"/>
 
         <!-- ===== NODES ===== -->
 
-        <!-- Column 1: Problem & Scope -->
-        <g class="node core" data-id="setup" data-tags="main core" transform="translate(34, 62)">
-          <rect class="box" width="200" height="72"/>
-          <text class="node-tag" x="12" y="20">STAGE 0 · v1.0.6 + v1.1</text>
-          <text class="node-title" x="12" y="40">Seed &amp; Project Setup</text>
-          <text class="node-sub" x="12" y="58">Onboarding, Zotero, BibTeX, Git</text>
+        <!-- LANE 1: GATE 1 QUESTION -->
+        <g class="node gap" data-id="g1-problem" data-tags="main gates gaps" transform="translate(46, 76)">
+          <rect class="box" width="248" height="96"/>
+          <text class="node-tag" x="12" y="20">1.failure · 1.model · v1.2 GAP</text>
+          <text class="node-title" x="12" y="40">Failure &amp; Problem Model</text>
+          <text class="node-sub" x="12" y="59">Real failure + formal model &amp; scope</text>
+          <text class="node-sub" x="12" y="76">BEFORE question; park methods</text>
         </g>
 
-        <g class="node core" data-id="question" data-tags="main core" transform="translate(34, 178)">
-          <rect class="box" width="200" height="88"/>
-          <text class="node-tag" x="12" y="20">PROBLEM FRAMING</text>
-          <text class="node-title" x="12" y="40">Research Question &amp;</text>
-          <text class="node-title" x="12" y="56">Falsifiable Hypothesis</text>
-          <text class="node-sub" x="12" y="74">Notes, Canvas, Plan milestones</text>
+        <g class="node v11" data-id="g1-lit" data-tags="main gates v11" transform="translate(46, 204)">
+          <rect class="box" width="248" height="96"/>
+          <text class="node-tag" x="12" y="20">1.papers · 1.eight · v1.1.0</text>
+          <text class="node-title" x="12" y="40">Deep Search #1 &amp; Eight Qs</text>
+          <text class="node-sub" x="12" y="59">Snowball until 2 dry searches; audit</text>
+          <text class="node-sub" x="12" y="76">appendices &amp; prompts; plain eight.md</text>
         </g>
 
-        <!-- Column 2: Literature & Synthesis -->
-        <g class="node v11" data-id="discover" data-tags="main v11" transform="translate(286, 62)">
-          <rect class="box" width="292" height="78"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Discover, Clip &amp; Bulk-Enrich</text>
-          <text class="node-sub" x="12" y="59">OpenAlex/S2/arXiv · MV3 Clipper · Raw BibTeX</text>
+        <g class="node gap" data-id="g1-pilot" data-tags="main gates gaps" transform="translate(46, 332)">
+          <rect class="box" width="248" height="96"/>
+          <text class="node-tag" x="12" y="20">1.rules · 1.pilot · 1.outside</text>
+          <text class="node-title" x="12" y="40">Lock Stop Rules &amp; Pilot</text>
+          <text class="node-sub" x="12" y="59">Lock gap/cases BEFORE running;</text>
+          <text class="node-sub" x="12" y="76">simple, best, told, model + human</text>
         </g>
 
-        <g class="node v11" data-id="triage" data-tags="main v11 loops" transform="translate(286, 180)">
-          <rect class="box" width="292" height="80"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Snowball, Screen &amp; Prioritize</text>
-          <text class="node-sub" x="12" y="59">Graph Snowball · PRISMA · Priority Queue · p. N</text>
+        <g class="node gate" data-id="gate-1" data-tags="main gates loops" transform="translate(170, 524)">
+          <polygon class="diamond" points="0,-52 102,0 0,52 -102,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Gate 1: Question</text>
+          <text class="node-sub" text-anchor="middle" y="10">Real failure &amp;</text>
+          <text class="node-sub" text-anchor="middle" y="23">non-trivial gap?</text>
         </g>
 
-        <g class="node v11" data-id="read" data-tags="main v11" transform="translate(286, 300)">
-          <rect class="box" width="292" height="80"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">3-Pass Deep Read, Ink &amp; Snip</text>
-          <text class="node-sub" x="12" y="59">PDFium · Ink · Fig/Eq Snip · Highlights Hub</text>
+        <!-- LANE 2: GATE 2 METHOD & GATE 3 THEORY -->
+        <g class="node gap" data-id="g2-method" data-tags="main gates gaps" transform="translate(348, 76)">
+          <rect class="box" width="244" height="110"/>
+          <text class="node-tag" x="12" y="20">2.limits · 2.parts · 2.assume</text>
+          <text class="node-title" x="12" y="40">Upper Limits &amp; Smallest Fix</text>
+          <text class="node-sub" x="12" y="59">Check told/best bounds first; list</text>
+          <text class="node-sub" x="12" y="76">parts + ablations &amp; assumptions;</text>
+          <text class="node-sub" x="12" y="93">run Deep Search #2 on method</text>
         </g>
 
-        <g class="node v11" data-id="synthesize" data-tags="main v11" transform="translate(286, 420)">
-          <rect class="box" width="292" height="80"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Synthesize: Matrix &amp; Graph</text>
-          <text class="node-sub" x="12" y="59">Lit-Review LaTeX/CSV/Bib/RIS · Wiki · Graph</text>
+        <g class="node gate" data-id="gate-2" data-tags="main gates loops" transform="translate(470, 274)">
+          <polygon class="diamond" points="0,-50 96,0 0,50 -96,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Gate 2: Method</text>
+          <text class="node-sub" text-anchor="middle" y="10">Beats simple rule</text>
+          <text class="node-sub" text-anchor="middle" y="23">&amp; parts earned?</text>
         </g>
 
-        <!-- Gate 1 Diamond -->
-        <g class="node gate" data-id="gate-novelty" data-tags="main gates loops" transform="translate(432, 588)">
-          <polygon class="diamond" points="0,-52 94,0 0,52 -94,0"/>
-          <text class="node-title" text-anchor="middle" y="-6">Gate 1: Novelty</text>
-          <text class="node-sub" text-anchor="middle" y="10">Is the gap real</text>
-          <text class="node-sub" text-anchor="middle" y="23">&amp; unsolved?</text>
+        <g class="node core" data-id="g3-theory" data-tags="main gates core gaps" transform="translate(348, 376)">
+          <rect class="box" width="244" height="104"/>
+          <text class="node-tag" x="12" y="20">3.proofs · 3.example · OPTIONAL</text>
+          <text class="node-title" x="12" y="40">Theory &amp; Proofs</text>
+          <text class="node-sub" x="12" y="59">Plain + symbols; hand &amp; script</text>
+          <text class="node-sub" x="12" y="76">example; drop 1 assumption; search</text>
+          <text class="node-sub" x="12" y="93">older results; human 3.checker</text>
         </g>
 
-        <!-- Column 3: Method & Experiments -->
-        <g class="node v11" data-id="method" data-tags="main v11" transform="translate(636, 62)">
-          <rect class="box" width="246" height="82"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Method, Theory &amp; Plan</text>
-          <text class="node-sub" x="12" y="59">Canvas · KaTeX · Deadline Countdown</text>
+        <g class="node gate" data-id="gate-3" data-tags="main gates" transform="translate(470, 574)">
+          <polygon class="diamond" points="0,-50 96,0 0,50 -96,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Gate 3: Theory</text>
+          <text class="node-sub" text-anchor="middle" y="10">Sound, new, or</text>
+          <text class="node-sub" text-anchor="middle" y="23">skip 3 (no proofs)?</text>
         </g>
 
-        <g class="node core" data-id="run-exp" data-tags="main core loops" transform="translate(636, 186)">
-          <rect class="box" width="246" height="80"/>
-          <text class="node-tag" x="12" y="20">CORE v1.0.6</text>
-          <text class="node-title" x="12" y="40">Code, Track &amp; Run</text>
-          <text class="node-sub" x="12" y="59">Git commits · Python SDK · Live uPlot</text>
+        <!-- LANE 3: GATE 4 TEST & GATE 5 EVIDENCE -->
+        <g class="node gap" data-id="g4-world" data-tags="main gates gaps" transform="translate(648, 76)">
+          <rect class="box" width="244" height="110"/>
+          <text class="node-tag" x="12" y="20">4.claim · 4.leaks · 4.two · v1.2 GAP</text>
+          <text class="node-title" x="12" y="40">Test World &amp; Leak Checks</text>
+          <text class="node-sub" x="12" y="59">Lock stop rules BEFORE test; run</text>
+          <text class="node-sub" x="12" y="76">irrelevant-only leak probe; small +</text>
+          <text class="node-sub" x="12" y="93">realistic tests; 4.sources &amp; 4.expert</text>
         </g>
 
-        <g class="node v11" data-id="analyze" data-tags="main v11" transform="translate(636, 308)">
-          <rect class="box" width="246" height="80"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Compare, Ablate &amp; Export</text>
-          <text class="node-sub" x="12" y="59">LaTeX booktabs (bold best) · Chart PNG</text>
+        <g class="node gate" data-id="gate-4" data-tags="main gates loops" transform="translate(770, 274)">
+          <polygon class="diamond" points="0,-50 96,0 0,50 -96,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Gate 4: Test</text>
+          <text class="node-sub" text-anchor="middle" y="10">Leak-free &amp;</text>
+          <text class="node-sub" text-anchor="middle" y="23">measures claim?</text>
         </g>
 
-        <!-- Gate 2 Diamond -->
-        <g class="node gate" data-id="gate-results" data-tags="main gates loops" transform="translate(759, 480)">
-          <polygon class="diamond" points="0,-52 93,0 0,52 -93,0"/>
-          <text class="node-title" text-anchor="middle" y="-6">Gate 2: Evidence</text>
-          <text class="node-sub" text-anchor="middle" y="10">Hypothesis holds</text>
-          <text class="node-sub" text-anchor="middle" y="23">&amp; reproducible?</text>
+        <g class="node v11" data-id="g5-exp" data-tags="main gates v11 loops" transform="translate(648, 376)">
+          <rect class="box" width="244" height="104"/>
+          <text class="node-tag" x="12" y="20">5.fair · 5.spread · 5.compute · v1.1</text>
+          <text class="node-title" x="12" y="40">4-Step Experiments &amp; CI</text>
+          <text class="node-sub" x="12" y="59">1.Cheap falsifier 2.Fair rivals</text>
+          <text class="node-sub" x="12" y="76">3.Ablations 4.Break assumptions;</text>
+          <text class="node-sub" x="12" y="93">paired 95% CI/IQM; Search #3 &lt;=14d</text>
         </g>
 
-        <!-- Column 4: Writing, Review & Archival -->
-        <g class="node v11" data-id="write" data-tags="main v11" transform="translate(942, 62)">
-          <rect class="box" width="338" height="82"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Outline &amp; Side-by-Side Write</text>
-          <text class="node-sub" x="12" y="59">Workspace Split · Inline CSV→Table · Pinned Snips</text>
+        <g class="node gate" data-id="gate-5" data-tags="main gates loops" transform="translate(770, 574)">
+          <polygon class="diamond" points="0,-50 96,0 0,50 -96,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Gate 5: Evidence</text>
+          <text class="node-sub" text-anchor="middle" y="10">5.claims &amp; check</text>
+          <text class="node-sub" text-anchor="middle" y="23">1 2 3 4 5 pass?</text>
         </g>
 
-        <g class="node v11" data-id="latex" data-tags="main v11" transform="translate(942, 182)">
-          <rect class="box" width="338" height="80"/>
-          <text class="node-tag" x="12" y="20">NEW IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Dual Markdown ↔ LaTeX &amp; Overleaf</text>
-          <text class="node-sub" x="12" y="59">Instant Toggle · \cite{} · Venue Templates · Sync</text>
+        <!-- LANE 4: INSIDE-OUT PAPER WRITING -->
+        <g class="node gap" data-id="w-claims" data-tags="main writing gaps v11" transform="translate(944, 76)">
+          <rect class="box" width="268" height="110"/>
+          <text class="node-tag" x="12" y="20">STEPS 1-2 · claims.csv · skeleton.md</text>
+          <text class="node-title" x="12" y="40">Claims, Figures &amp; Skeleton</text>
+          <text class="node-sub" x="12" y="59">Lock 3-4 claims + evidence paths;</text>
+          <text class="node-sub" x="12" y="76">Table 1 + self-contained captions;</text>
+          <text class="node-sub" x="12" y="93">20-30 plain topic sentences first</text>
         </g>
 
-        <!-- Gate 3 Diamond -->
-        <g class="node gate" data-id="gate-submit" data-tags="main gates loops v11" transform="translate(1111, 347)">
-          <polygon class="diamond" points="0,-51 101,0 0,51 -101,0"/>
-          <text class="node-title" text-anchor="middle" y="-6">Gate 3: Readiness</text>
-          <text class="node-sub" text-anchor="middle" y="10">Cites, DOIs, keys &amp;</text>
-          <text class="node-sub" text-anchor="middle" y="23">word budget clean?</text>
+        <g class="node v11" data-id="w-body" data-tags="main writing v11" transform="translate(944, 218)">
+          <rect class="box" width="268" height="110"/>
+          <text class="node-tag" x="12" y="20">STEPS 3-5 · notation.md · v1.1.0</text>
+          <text class="node-title" x="12" y="40">Setup, Method &amp; Results</text>
+          <text class="node-sub" x="12" y="59">Pure-fact setup -> 3-layer theory -></text>
+          <text class="node-sub" x="12" y="76">Results mirroring Sub-RQs (Claim -></text>
+          <text class="node-sub" x="12" y="93">Numbers -> Caveat); MD &lt;-&gt; LaTeX</text>
         </g>
 
-        <g class="node v11" data-id="review" data-tags="main v11 loops" transform="translate(942, 434)">
-          <rect class="box" width="338" height="76"/>
-          <text class="node-tag" x="12" y="20">ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Advisor Review, Submit &amp; Rebut</text>
-          <text class="node-sub" x="12" y="59">Offline HTML Bundle · CRDT Collab · Supervisor View</text>
+        <g class="node v11" data-id="w-frame" data-tags="main writing v11 gaps" transform="translate(944, 360)">
+          <rect class="box" width="268" height="110"/>
+          <text class="node-tag" x="12" y="20">STEPS 6-7 · terms.txt · LAST</text>
+          <text class="node-title" x="12" y="40">Related Work, Intro &amp; Abstract</text>
+          <text class="node-sub" x="12" y="59">3 thematic RW paras; 4-para Intro +</text>
+          <text class="node-sub" x="12" y="76">Hero Fig; 4-sentence Abstract &lt;=200w</text>
+          <text class="node-sub" x="12" y="93">LAST; plain-words &amp; synonym audit</text>
         </g>
 
-        <g class="node core" data-id="archive" data-tags="main core loops" transform="translate(942, 550)">
-          <rect class="box" width="338" height="76"/>
-          <text class="node-tag" x="12" y="20">CORE v1.0.6</text>
-          <text class="node-title" x="12" y="40">Publish &amp; Local-First Archive</text>
-          <text class="node-sub" x="12" y="59">Plain Markdown/YAML Vault · Used-Only .bib · Export</text>
+        <g class="node gap" data-id="w-check" data-tags="main writing gaps v11" transform="translate(944, 502)">
+          <rect class="box" width="268" height="112"/>
+          <text class="node-tag" x="12" y="20">PRE-CRITIC · paper_check.py · VENUE</text>
+          <text class="node-title" x="12" y="40">Numbers, Venue &amp; Script Check</text>
+          <text class="node-sub" x="12" y="59">Check raw logs, .bib, notation.md;</text>
+          <text class="node-sub" x="12" y="76">ICML/ICLR/NeurIPS rules, -0.5p float</text>
+          <text class="node-sub" x="12" y="93">slack, blind review &amp; AI disclosure</text>
         </g>
 
-        <!-- Bottom Continuous Rails -->
-        <g class="node rail" data-id="rail-watchlist" data-tags="rails v11" transform="translate(34, 714)">
-          <rect class="box" width="382" height="72"/>
-          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · NEW IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Automated Paper Watchlist</text>
-          <text class="node-sub" x="12" y="58">Saved OpenAlex topic alerts → 1-click add new preprints</text>
+        <!-- LANE 5: CRITIC LOOP, SUBMIT & ARCHIVE -->
+        <g class="node gap" data-id="c-critic" data-tags="main writing gaps loops" transform="translate(1264, 76)">
+          <rect class="box" width="260" height="104"/>
+          <text class="node-tag" x="12" y="20">CRITIC LOOP · v1.2 GAP</text>
+          <text class="node-title" x="12" y="40">3-Persona Critic Loop</text>
+          <text class="node-sub" x="12" y="59">30s Reader, Expert, Outsider; ICML</text>
+          <text class="node-sub" x="12" y="76">1-4 scores; [major] vs [minor]; push</text>
+          <text class="node-sub" x="12" y="93">back on bad critiques; keep settled</text>
         </g>
 
-        <g class="node rail" data-id="rail-search" data-tags="rails v11" transform="translate(468, 714)">
-          <rect class="box" width="382" height="72"/>
-          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · ENHANCED IN v1.1.0</text>
-          <text class="node-title" x="12" y="40">Instant Memory: Ctrl+K &amp; Logbook</text>
-          <text class="node-sub" x="12" y="58">BM25 + ONNX Semantic + Full-Text PDF Passages + Daily Log</text>
+        <g class="node gate" data-id="gate-critic" data-tags="main writing gates loops" transform="translate(1394, 270)">
+          <polygon class="diamond" points="0,-52 102,0 0,52 -102,0"/>
+          <text class="node-title" text-anchor="middle" y="-6">Submit Gate</text>
+          <text class="node-sub" text-anchor="middle" y="10">Remaining majors: 0</text>
+          <text class="node-sub" text-anchor="middle" y="23">&amp; 0 LaTeX errors?</text>
         </g>
 
-        <g class="node rail" data-id="rail-ai" data-tags="rails core" transform="translate(902, 714)">
-          <rect class="box" width="382" height="72"/>
-          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · CORE v1.0.6</text>
+        <g class="node v11" data-id="c-submit" data-tags="main writing v11 loops" transform="translate(1264, 368)">
+          <rect class="box" width="260" height="106"/>
+          <text class="node-tag" x="12" y="20">HUMAN READ · SUBMIT · v1.1.0</text>
+          <text class="node-title" x="12" y="40">Outside Read, Submit &amp; R&amp;R</text>
+          <text class="node-sub" x="12" y="59">Fresh human reader before upload;</text>
+          <text class="node-sub" x="12" y="76">Offline HTML advisor bundle; Overleaf</text>
+          <text class="node-sub" x="12" y="93">templates; R&amp;R loops to Gate 5</text>
+        </g>
+
+        <g class="node core" data-id="c-archive" data-tags="main core" transform="translate(1264, 506)">
+          <rect class="box" width="260" height="108"/>
+          <text class="node-tag" x="12" y="20">LOCAL-FIRST ARCHIVE · CORE</text>
+          <text class="node-title" x="12" y="40">Publish &amp; Plain-Text Archive</text>
+          <text class="node-sub" x="12" y="59">Markdown/YAML vault, gates.jsonl,</text>
+          <text class="node-sub" x="12" y="76">trail.md, used-only .bib; open limits</text>
+          <text class="node-sub" x="12" y="93">seed the next research failure</text>
+        </g>
+
+        <!-- BOTTOM RAILS & STANDING INTERRUPT -->
+        <g class="node interrupt" data-id="rail-newpaper" data-tags="rails loops gaps v11" transform="translate(34, 780)">
+          <rect class="box" width="360" height="108"/>
+          <text class="node-tag" x="12" y="20">STANDING INTERRUPT · new-paper.md</text>
+          <text class="node-title" x="12" y="40">New Rival Paper Appeared</text>
+          <text class="node-sub" x="12" y="59">Fires at ANY gate; classify exact/part/near/none;</text>
+          <text class="node-sub" x="12" y="76">full-read appendices &amp; prompts; check concurrent</text>
+          <text class="node-sub" x="12" y="93">date &amp; rerun code before pivoting; Watchlist alerts</text>
+        </g>
+
+        <g class="node rail" data-id="rail-ledger" data-tags="rails gaps" transform="translate(410, 780)">
+          <rect class="box" width="360" height="108"/>
+          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · gates.jsonl + paper/</text>
+          <text class="node-title" x="12" y="40">Evidence Ledger &amp; Plain Words</text>
+          <text class="node-sub" x="12" y="59">Tamper-checked gates.jsonl; human person quotes;</text>
+          <text class="node-sub" x="12" y="76">done elsewhere vs override; paper/ files (claims,</text>
+          <text class="node-sub" x="12" y="93">skeleton, notation, terms, trail); plain words first</text>
+        </g>
+
+        <g class="node rail" data-id="rail-memory" data-tags="rails v11" transform="translate(786, 780)">
+          <rect class="box" width="360" height="108"/>
+          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · v1.1.0</text>
+          <text class="node-title" x="12" y="40">Instant Memory: Ctrl+K, PDFs &amp; Log</text>
+          <text class="node-sub" x="12" y="59">BM25 + local ONNX semantic + full-text PDF</text>
+          <text class="node-sub" x="12" y="76">passage search; Highlights &amp; Snips Hub (Show more);</text>
+          <text class="node-sub" x="12" y="93">daily Logbook &amp; Deadline Countdown</text>
+        </g>
+
+        <g class="node rail" data-id="rail-ai" data-tags="rails core" transform="translate(1162, 780)">
+          <rect class="box" width="360" height="108"/>
+          <text class="node-tag" x="12" y="20">ALWAYS-ON RAIL · CORE + MCP</text>
           <text class="node-title" x="12" y="40">Local AI &amp; 34-Tool MCP Server</text>
-          <text class="node-sub" x="12" y="58">AI Review Queue · Ink Vision/OCR · Suggest Edits/Citations</text>
+          <text class="node-sub" x="12" y="59">Loopback MCP server + /ai-review approval queue;</text>
+          <text class="node-sub" x="12" y="76">Ink Vision/OCR; strict critic (never counts as</text>
+          <text class="node-sub" x="12" y="93">human person quote, 3.checker or 4.expert)</text>
         </g>
       </svg>
     </div>
@@ -712,320 +862,457 @@
 
 <script>
 const NODES = {
-  setup: {
-    title: "Seed & Project Setup",
-    badges: [["Stage 0", "core"], ["Core v1.0.6", "core"]],
-    lead: "Every research project begins by consolidating existing libraries, repos, advisor notes, and bibliography formats into one local-first vault.",
+  "g1-problem": {
+    title: "Gate 1.1: Failure & Problem Model",
+    badges: [["Gate 1: Question", "gate"], ["Standalone Entry", "core"], ["v1.2 Gap", "gap"]],
+    lead: "Start from a failure that matters outside one benchmark, then write the formal problem model and working scope BEFORE locking the research question.",
     practice: [
-      "Create a project workspace tied to a local folder (plain Markdown + YAML) so files outlive any tool.",
-      "Import prior literature via Zotero cloud / Zotero 7 local sync, BibTeX files, or OneNote exports.",
-      "Link GitHub/GitLab repositories, Overleaf sync, and the local MCP server for AI assistants."
+      "Write the real failure with sources in <code>research/failure.md</code> (<code>1.failure</code>), not 'improve Paper X'.",
+      "Write the formal problem model (environment, states, actions, observations, transitions, reward/regret objective) and an explicit <strong>Working Scope &amp; Non-Goals</strong> block in <code>research/problem-model.md</code> (<code>1.model</code>) BEFORE running <code>question \"...\"</code>.",
+      "Keep method ideas, specific algorithms, training-free choices, and cognitive analogies strictly OUT of Gate 1: park them in <code>research/method-parking-lot.md</code> until Gate 2.",
+      "Plain words first, always: explain every term in everyday English before naming it."
     ],
     weaveforge: [
-      "Interactive <code>OnboardingWizard</code> &amp; multi-project switcher",
-      "Cross-platform desktop (Windows x64/arm64, macOS arm64, Linux x64) + Android/iOS",
-      "Zotero sync, BibTeX &amp; OneNote import in <code>/settings</code> &amp; <code>/papers</code>"
+      "<code>/notes</code> &amp; <code>/wiki</code> for plain-Markdown <code>failure.md</code>, <code>problem-model.md</code>, and <code>method-parking-lot.md</code>",
+      "<code>/canvas</code> for environment/scope diagrams with pen ink &amp; Excalidraw support",
+      "<code>/plan</code> milestones to bound Gate 1 exploration"
     ],
-    gaps: ["No major gaps remaining for setup."],
-    next: ["question", "discover"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Guided Gate 1 Project Template that creates <code>failure.md</code>, <code>problem-model.md</code>, and <code>method-parking-lot.md</code> before locking the RQ.",
+      "<strong>v1.2 candidate:</strong> Solution-leakage check warning if method names creep into the question note."
+    ],
+    next: ["g1-lit", "rail-newpaper"]
   },
-  question: {
-    title: "Research Question & Falsifiable Hypothesis",
-    badges: [["Problem Framing", "core"], ["Iterative Entry", "loop"]],
-    lead: "Before running experiments, strong researchers write down an explicit claim, baseline comparison, and falsification criteria—and revise them as the literature pushes back.",
+  "g1-lit": {
+    title: "Gate 1.2: Deep Search #1 & Eight Questions",
+    badges: [["Gate 1: Question", "gate"], ["Deep Search #1", "v11"], ["v1.1.0 Strong", "v11"]],
+    lead: "Search deeply at Gate 1 (then keep reading small and fixed until Gates 2 and 5). Audit close rivals in full, including appendices and prompts, and answer the eight plain-English questions.",
     practice: [
-      "Draft the core question, scope boundaries, and what result would falsify the hypothesis.",
-      "Sketch early mental models and open sub-questions before committing weeks to code.",
-      "Expect to revisit this node whenever Gate 1 (Novelty) reveals prior work or Gate 2 reveals an anomaly."
+      "Start with the limitations and future work of 5 to 10 strong papers, then follow references backward and forward with varied terms.",
+      "Log every search (<code>search \"words\" --where ... --closer yes|no</code>) and stop when two searches in a row with different words find no closer rival (<code>1.papers</code>).",
+      "For every <code>exact</code> or <code>part</code> rival, read the full paper including appendices and prompts; never stretch a paper beyond what it literally proves, and keep comparison axes orthogonal.",
+      "Answer all 8 Heilmeier-style questions in plain words with zero undefined terms in <code>research/eight.md</code> (<code>1.eight</code>)."
     ],
     weaveforge: [
-      "<code>/notes</code> &amp; <code>/wiki</code> for structured problem statements and concept definitions",
-      "<code>/canvas</code> for freeform hypothesis &amp; system diagrams",
-      "<code>/plan</code> milestones to bound exploration time"
+      "Unified federated search (OpenAlex, Semantic Scholar, arXiv) + 1-click MV3 Browser Clipper + raw BibTeX paste + Bulk Metadata &amp; OA PDF Enricher (<code>v1.1.0</code>)",
+      "Citation Snowballing in <code>/graph</code> (Cited-by &amp; References), PRISMA screening, Reading Progress (<code>p. N</code>) &amp; Priority Queue (<code>v1.1.0</code>)",
+      "Native PDFium reader with Ink Writing Margin, Figure/Table/Eq Snips, Cross-Paper Highlights Hub, and Lit-Review Extraction Matrix (<code>v1.1.0</code>)"
     ],
-    gaps: ["Optional future idea: structured Hypothesis → Claim → Evidence tracker linking claims directly to experiment runs."],
-    next: ["discover", "gate-novelty"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Search-query log (<code>closer: yes|no</code>) inside <code>/lists</code> showing when 2 dry searches in a row are reached.",
+      "<strong>v1.2 candidate:</strong> Built-in <code>read_depth</code> (<code>full</code> / <code>main</code> / <code>partly</code>) and <code>overlap</code> (<code>exact</code> / <code>part</code> / <code>near</code> / <code>none</code>) paper fields."
+    ],
+    next: ["g1-pilot", "rail-newpaper"]
   },
-  discover: {
-    title: "Discover, Clip & Bulk-Enrich",
-    badges: [["Literature Loop", "loop"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Capture papers effortlessly wherever you find them—arXiv, Google Scholar, publisher pages, or federated search—and automatically backfill missing metadata and open-access PDFs.",
+  "g1-pilot": {
+    title: "Gate 1.3: Lock Stop Rules, Pilot Test & Outside Check",
+    badges: [["Gate 1: Question", "gate"], ["Strict Order", "loop"], ["v1.2 Gap", "gap"]],
+    lead: "Lock stop rules BEFORE running any pilot so limits are never lowered after seeing numbers. Compare a strong simple rule, best possible guesser, told-the-answer oracle, and the real model on the exact same cases.",
     practice: [
-      "Run broad seed queries across multiple indexes to avoid single-source blind spots.",
-      "Capture papers in one click from the browser without copy-pasting metadata by hand.",
-      "Clean up incomplete entries (missing DOIs, venues, years, or OA PDFs) before citing."
+      "Lock stop rules first (<code>lock --gap ... --help-points ... --cases ... --by \"Name\"</code>): the human decides limits before any result is seen (<code>1.rules</code>). Cannot be overridden.",
+      "Run a paired pilot CSV (<code>1.pilot</code>, <code>1.simple</code>) with columns <code>case, simple, best, told, model</code> (plus cheap alternatives like a larger model). Make the simple rule genuinely strong.",
+      "Get an outside human check (<code>1.outside</code>): someone outside the project reads a 1-page summary for ~30 minutes and tries to find holes; record their real quote via <code>person</code>."
     ],
     weaveforge: [
-      "Unified federated search (OpenAlex, Semantic Scholar, arXiv) in <code>Ctrl+Shift+L</code> &amp; <code>/papers</code>",
-      "<strong>v1.1.0:</strong> 1-click MV3 Browser Clipper (<code>apps/browser-clipper/</code>) for arXiv/DOI/PubMed/IEEE/ACM/OpenReview",
-      "<strong>v1.1.0:</strong> Paste raw BibTeX directly in Add Paper (handles nested braces &amp; corporate authors)",
-      "<strong>v1.1.0:</strong> Bulk Metadata &amp; OA PDF Enricher (fills year, venue, DOI, URL, OA PDF via OpenAlex)"
+      "<code>/experiments</code> Python SDK &amp; Compare Table track paired pilot runs tied to exact Git commits",
+      "<code>/logbook</code> records locked stop rules and outside feedback timestamps",
+      "1-click Offline HTML Research Bundle (<code>v1.1.0</code>) makes sharing the 1-page outside summary zero-friction"
     ],
-    gaps: ["Chrome Web Store listing for the MV3 clipper (currently loaded unpacked / bundled ZIP)."],
-    next: ["triage", "rail-watchlist"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Immutable Pre-Registration Lock card in <code>/experiments</code> (hashes stop rules + timestamp before runs are linked).",
+      "<strong>v1.2 candidate:</strong> Dedicated <code>simple / best / told / model</code> pilot CSV inspector computing 'Pass / Too small / Unclear'."
+    ],
+    next: ["gate-1"]
   },
-  triage: {
-    title: "Snowball, Screen & Prioritize",
-    badges: [["Literature Loop", "loop"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Good literature reviews expand via citation graphs (backward references + forward cited-by) while aggressively pruning noise so deep reading time goes only to high-value papers.",
+  "gate-1": {
+    title: "Gate 1 Decision: Is the Question Ready?",
+    badges: [["Gate 1", "gate"], ["Standalone", "core"], ["Pivot Loop", "loop"]],
+    lead: "Run <code>gate.py check 1</code>. 'Too small' is a hard stop signal: change or drop the question, never lower the limit. 'Unclear' means plan more cases, lock again with a reason, and run fresh cases.",
     practice: [
-      "Pass 1 (Keshav): skim title, abstract, figures, and conclusions in 5 minutes; mark Skip vs Read.",
-      "Follow citation chains backward (foundations) and forward (recent follow-ups &amp; critiques).",
-      "For systematic reviews, record explicit include/exclude reasons (PRISMA)."
+      "Checks: <code>1.failure</code>, <code>1.model</code>, <code>1.papers</code>, <code>1.eight</code>, <code>1.rules</code>, <code>1.pilot</code>, <code>1.simple</code>, <code>1.outside</code>.",
+      "<code>pilot</code> and <code>rules</code> cannot be overridden: without them, nothing shows the problem is real.",
+      "Changing the question with <code>gate.py question</code> intentionally clears old evidence, rules, and results (keeping papers logged) and asks for each paper's overlap again."
     ],
     weaveforge: [
-      "<strong>v1.1.0:</strong> Interactive Citation Snowballing in <code>/graph</code> (OpenAlex Cited-by &amp; References + 1-click Add &amp; link)",
-      "Nested Reading Lists &amp; dual-reviewer PRISMA screening with LaTeX diagram export in <code>/lists</code>",
-      "<strong>v1.1.0:</strong> Reading Progress (<code>p. N</code>) and Priority Queue (<code>High / Normal / Low</code>) on Paper Cards"
+      "Decision recorded in <code>/logbook</code>; linked papers, notes, and pilot runs stay auditable in local Markdown/YAML",
+      "Local MCP server lets your research-gates assistant read vault papers, notes, and runs when auditing Gate 1"
     ],
-    gaps: ["Priority Queue &amp; Watchlist are currently device-local (localStorage); vault-level sync is a future polish item."],
-    next: ["read", "discover"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Native Gate Status strip on Project Home reading/displaying <code>research/gates.jsonl</code> per gate (1 to 5)."
+    ],
+    next: ["g2-method", "g1-problem"]
   },
-  read: {
-    title: "3-Pass Deep Read, Ink & Snip",
-    badges: [["Deep Reading", "v11"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Pass 2 extracts key methods, equations, and visual evidence; Pass 3 reconstructs proofs/assumptions in the margin and connects highlights directly to future paper sections.",
+  "g2-method": {
+    title: "Gate 2.1: Upper Limits, Smallest Method & Deep Search #2",
+    badges: [["Gate 2: Method", "gate"], ["Deep Search #2", "v11"], ["v1.2 Gap", "gap"]],
+    lead: "Inspect the two upper bounds from the pilot before designing anything complex, then build the smallest method that attacks the observed failure and tie every component to an ablation.",
     practice: [
-      "Highlight claims with quotation intent (Direct quote, Paraphrase, Summary) and pin directly to manuscript sections.",
-      "Handwrite derivations or diagrams in the margin while reading on tablet/pen devices.",
-      "Snip key architecture figures, tables, and equations with page-anchored backlinks."
+      "Check <code>2.limits</code> first: if <code>told</code> does not beat <code>model</code>, the hidden information does not matter; if <code>best</code> (or a strong stand-in) does not beat <code>simple</code>, no method can.",
+      "Start with the smallest method that attacks the failure. Pull parked ideas from <code>research/method-parking-lot.md</code> only if earned.",
+      "List every part in <code>research/parts.md</code> (<code>2.parts</code>): failure it answers, where we saw that failure, and how we will ablate it. Delete any part with no failure.",
+      "List every assumption in <code>research/assumptions.md</code> (<code>2.assume</code>), marked <code>shown</code>, <code>from a study</code>, or <code>guess</code>.",
+      "Run <strong>Deep Search #2</strong> using the words of the method, and watch for the 4 mistakes: guess as explanation, unknown gain source, decorative math, loose terms."
     ],
     weaveforge: [
-      "Native PDFium reader (<code>/reader</code>) with dark PDF mode, clickable citation popovers, and expandable Ink Writing Margin",
-      "<strong>v1.1.0:</strong> PDF Figure, Table &amp; Equation Snip (crop PNG + caption + clickable <code>/reader?paper=...&amp;page=...</code> backlink)",
-      "<strong>v1.1.0:</strong> Cross-Paper Highlights &amp; Snips Hub (filter across project by tag, color, or quotation type)",
-      "<strong>v1.1.0:</strong> Full-Text PDF Passage Search in <code>Ctrl+K</code> jumping directly to the exact page"
+      "<code>/canvas</code> + KaTeX <code>/notes</code> for method design, component tables, and assumption tracking",
+      "Federated search + <code>/graph</code> snowballing + <code>/lists</code> matrix for Deep Search #2 on method terminology"
     ],
-    gaps: ["Multi-column automatic figure boundary snap (manual rectangle drag works reliably on all layouts)."],
-    next: ["synthesize", "discover"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Method Parts -> Ablation matrix linking each row of <code>parts.md</code> directly to an experiment ablation run.",
+      "<strong>v1.2 candidate:</strong> Assumption badges (<code>shown</code> / <code>from a study</code> / <code>guess</code>) linking to cited papers or runs."
+    ],
+    next: ["gate-2"]
   },
-  synthesize: {
-    title: "Synthesize: Lit-Review Matrix & Knowledge Graph",
-    badges: [["Synthesis", "v11"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Individual paper notes do not make a Related Work section—researchers synthesize across papers by comparing datasets, baselines, assumptions, and open weaknesses in a structured matrix.",
+  "gate-2": {
+    title: "Gate 2 Decision: Is the Method Ready?",
+    badges: [["Gate 2", "gate"], ["Standalone", "core"], ["Redesign Loop", "loop"]],
+    lead: "Run <code>gate.py check 2</code>. Every part must answer a real observed failure, assumptions must be labeled honestly, and Deep Search #2 must show no existing method already does this.",
     practice: [
-      "Build a comparison matrix (columns for method, dataset, metric, limitation) across screened papers.",
-      "Map conceptual clusters and citation relationships to expose under-explored intersections.",
-      "Export clean BibTeX/RIS subsets or LaTeX comparison tables directly into the manuscript."
+      "Can be entered directly without passing Gate 1 (needs only <code>lock</code> and <code>pilot</code> for <code>2.limits</code>).",
+      "If a part has no observed failure or no planned ablation, cut it or loop back to Method Design.",
+      "If the project has no formal proofs, proceed straight to Gate 4 using <code>skip 3 --by \"Name\" --reason \"...\"</code>."
     ],
     weaveforge: [
-      "Custom paper fields &amp; inline Extraction Matrix in <code>/lists</code>",
-      "<strong>v1.1.0:</strong> Matrix Authors &amp; Venue columns + clean nested <code>Copy ▸</code> (LaTeX booktabs / Markdown / CSV) &amp; <code>Download ▸</code> (CSV / normalized BibTeX / RIS)",
-      "Knowledge Graph (<code>/graph</code>) with auto-linked citations, local neighborhoods, and Wiki Concept pages (<code>/wiki</code>)"
+      "Cross-check method novelty via <code>/graph</code>, <code>/lists</code> extraction matrix, and <code>Ctrl+K</code> full-text PDF search"
     ],
-    gaps: ["No major gaps remaining."],
-    next: ["gate-novelty", "write"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Gate 2 pass/blocked indicator synced with <code>gates.jsonl</code>."
+    ],
+    next: ["g3-theory", "g4-world", "g2-method"]
   },
-  "gate-novelty": {
-    title: "Gate 1 — Novelty & Gap Validation",
-    badges: [["Decision Gate", "gate"], ["Pivot Loop", "loop"]],
-    lead: "Before investing weeks in implementation and GPU hours, test whether your question is genuinely unsolved and whether existing baselines already answer it.",
+  "g3-theory": {
+    title: "Gate 3.1: Theory & Proofs (Optional)",
+    badges: [["Gate 3: Theory", "gate"], ["Optional / skip 3", "core"], ["v1.2 Gap", "gap"]],
+    lead: "If the paper includes proofs, verify every assumption in plain words and symbols, test the smallest example by hand and by script, try to break the claim, and have another human check the proof.",
     practice: [
-      "Verify that no paper in your snowball graph or matrix already solves the exact claim.",
-      "If solved: loop back to Problem Framing to narrow the setting, challenge an assumption, or pivot.",
-      "If open: lock down concrete baselines, datasets, and success metrics and move to Method &amp; Experiments."
+      "State every assumption in plain words and in symbols (<code>3.proofs</code>).",
+      "Work through the smallest example by hand, then verify it with a short program and attach the script/output (<code>3.example</code>).",
+      "Remove one assumption at a time to search for a counterexample; if nothing breaks, the assumption may be unnecessary.",
+      "Search older results (including other fields and other words) and write what is new compared with them (<code>3.known</code>).",
+      "Have a real human who did not write the proof check it (<code>3.checker</code>). An AI check helps beforehand, but never counts as <code>3.checker</code>."
     ],
     weaveforge: [
-      "Cross-check via <code>/graph</code> citation neighborhoods, <code>/lists</code> extraction matrix, and <code>Ctrl+K</code> hybrid + PDF search",
-      "Record the go/pivot decision in <code>/logbook</code> so future-you remembers why discarded directions failed"
+      "KaTeX math notes, dual Markdown/LaTeX editing, and handwritten proof derivations in <code>/canvas</code> or PDF Writing Margin",
+      "Git repo browser links verification scripts (<code>3.example</code>) directly beside proof notes",
+      "Supervisor View &amp; Offline HTML bundle let an external human proof checker inspect derivations easily"
     ],
-    gaps: ["Manual researcher judgment (intentionally human-in-the-loop)."],
-    next: ["method", "question"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Dedicated Proof Dependency / Assumption-Removal checklist card with explicit human <code>3.checker</code> sign-off."
+    ],
+    next: ["gate-3"]
   },
-  method: {
-    title: "Method Design, Theory & Experimental Plan",
-    badges: [["Method & Plan", "v11"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Translate the validated gap into a concrete algorithm, proof sketch, ablation plan, and backward schedule anchored to conference or thesis deadlines.",
+  "gate-3": {
+    title: "Gate 3 Decision: Is the Theory Ready (or Skipped)?",
+    badges: [["Gate 3", "gate"], ["Optional", "core"]],
+    lead: "Run <code>gate.py check 3</code>, or record <code>skip 3 --by \"Name\" --reason \"...\"</code> when the project has no formal proofs.",
     practice: [
-      "Sketch architectures, causal graphs, and proof dependencies before writing training code.",
-      "Define required baselines, ablations, and compute budgets upfront to avoid p-hacking or scope creep.",
-      "Track submission, abstract, and rebuttal deadlines visibly."
+      "Push back on claims that hold only by construction of the toy example, and on proofs that write 'clearly' over a missing step.",
+      "Once checked or explicitly skipped, move on to Gate 4 (Test World &amp; Leak Checks)."
     ],
     weaveforge: [
-      "Freeform <code>/canvas</code> (with Excalidraw import/export + pen ink) &amp; KaTeX-enabled <code>/notes</code>",
-      "<code>/plan</code> milestone timeline tied to papers and experiments",
-      "<strong>v1.1.0:</strong> Local-timezone Submission &amp; Deadline Countdown badges on Plan &amp; Home"
+      "Tracked alongside project milestones in <code>/plan</code> and <code>/logbook</code>"
     ],
-    gaps: ["Optional future idea: statistical power / seed-count calculator helper."],
-    next: ["run-exp"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Explicit <code>passed</code> / <code>skipped</code> / <code>done elsewhere</code> badge per gate."
+    ],
+    next: ["g4-world"]
   },
-  "run-exp": {
-    title: "Code, Track & Run Experiments",
-    badges: [["Experiments Loop", "loop"], ["Core v1.0.6", "core"]],
-    lead: "Real experimentation is tightly coupled to Git state: every metric curve must trace back to an exact commit, hyperparameter config, and lab-notebook observation.",
+  "g4-world": {
+    title: "Gate 4.1: Test World, Leak Probes & Two Tests",
+    badges: [["Gate 4: Test", "gate"], ["Strict Order", "loop"], ["v1.2 Gap", "gap"]],
+    lead: "Check the controlled test world and choose the realistic test, then freeze both. Always follow the intra-test order: lock stop rules, check leaks, run test, then read results.",
     practice: [
-      "Link every run to a Git branch/commit and log metrics continuously (online or offline).",
-      "Record hypotheses, anomalies, and hyperparameters in a chronological daily logbook.",
-      "Expect to return here from Gate 2 (failed ablations) and from Peer Review (R&amp;R reviewer requests)."
+      "Starting directly at Gate 4 needs only: 1-sentence question (<code>question</code>), stop rules locked before running (<code>lock</code>), and (if using pilot) post-lock results.",
+      "<code>4.claim</code>: write explicitly how a high score could happen even if the claim were false.",
+      "<code>4.leaks</code>: test for leaked answers, wrong labels, weak rivals, and dataset shortcuts by running a method that sees ONLY irrelevant parts. High score = shortcut!",
+      "<code>4.two</code>: pair a small controlled world (isolating the mechanism) with a realistic benchmark.",
+      "<code>4.sources</code>: log dataset versions, licences, allowed uses, and mark every simulated parameter <code>from a study</code> (with link) or <code>our choice</code>.",
+      "<code>4.expert</code>: ask a real domain expert whether the setup is realistic and quote their words. Evidence files are hash-frozen once added."
     ],
     weaveforge: [
-      "Git branch &amp; commit browser with 1-click Track as Experiment",
-      "<code>/experiments</code> Cards &amp; live uPlot curves with EMA smoothing, Python SDK + offline relay inbox",
-      "<code>/logbook</code> chronological daily &amp; project research journal"
+      "<code>/experiments</code> tracks leak-probe baseline runs and links them to exact Git commits",
+      "<code>/notes</code> &amp; <code>/logbook</code> document dataset licences, simulation parameters, and expert quotes"
     ],
-    gaps: ["Optional future idea: multi-seed mean ± std automatic aggregation across grouped runs."],
-    next: ["analyze"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Dataset/Benchmark Source &amp; Licence Registry with SHA-256 file freeze check (auto-warns if a frozen test file changes).",
+      "<strong>v1.2 candidate:</strong> Built-in 'Irrelevant-Parts Leak Probe' checklist template in <code>/experiments</code>."
+    ],
+    next: ["gate-4"]
   },
-  analyze: {
-    title: "Compare, Ablate & Export Publication Artifacts",
-    badges: [["Analysis", "v11"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Distill noisy runs into rigorous comparisons: identify winning hyperparameters, inspect failure cases, and export camera-ready tables and HiDPI plots with zero manual transcription errors.",
+  "gate-4": {
+    title: "Gate 4 Decision: Is the Test World Leak-Free?",
+    badges: [["Gate 4", "gate"], ["Standalone", "core"], ["Leak Loop", "loop"]],
+    lead: "Run <code>gate.py check 4</code>. If a shortcut or leak is found, fix the test world before burning GPU hours on full experiments. Modifying a frozen evidence file closes the gate until re-checked.",
     practice: [
-      "Compare top runs side-by-side across primary metrics and ablations.",
-      "Never hand-type numbers into LaTeX tables—export directly from tracked runs to prevent transcription bugs.",
-      "Export crisp HiDPI theme-aware charts ready for slides, drafts, or papers."
+      "Verifies <code>4.claim</code>, <code>4.leaks</code>, <code>4.two</code>, <code>4.sources</code>, and <code>4.expert</code>.",
+      "If any evidence file changes after being added, the script detects the hash mismatch and re-opens the gate."
     ],
     weaveforge: [
-      "<code>/experiments</code> Compare Table with Tick Top-3 &amp; Clear",
-      "<strong>v1.1.0:</strong> Copy/Download LaTeX <code>booktabs</code> table (auto-bolds best metric via <code>\\textbf{}</code>) &amp; CSV inside clean <code>⋯</code> menu",
-      "<strong>v1.1.0:</strong> HiDPI Dark/Light-aware Chart PNG export directly from uPlot cards"
+      "Git commit tracking in WeaveForge links benchmark code revisions to experiment groups"
     ],
-    gaps: ["Optional future idea: vector PDF/SVG chart export for journal submission alongside PNG."],
-    next: ["gate-results", "write"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Automated file-hash tamper indicator on linked experiment artifacts."
+    ],
+    next: ["g5-exp", "g4-world"]
   },
-  "gate-results": {
-    title: "Gate 2 — Evidence & Reproducibility Check",
-    badges: [["Decision Gate", "gate"], ["Failure / Discovery Loop", "loop"]],
-    lead: "Most real science happens right here: results either fail expectations (forcing method redesign), reveal a surprising phenomenon (sending you back to literature), or survive ablations and move to writing.",
+  "g5-exp": {
+    title: "Gate 5.1: 4-Step Experiments, Statistics & Deep Search #3",
+    badges: [["Gate 5: Evidence", "gate"], ["Deep Search #3", "v11"], ["v1.1.0 Strong", "v11"]],
+    lead: "Run experiments in strict scientific order: cheap falsifier first, fair tuned rivals second, one-part-at-a-time ablations third, and deliberate assumption-breaking failure analysis fourth.",
     practice: [
-      "If ablations fail: log the failure mode and loop back to Method Design.",
-      "If an unexpected anomaly appears: loop back to Literature—it may be a known artifact or a better paper!",
-      "If solid &amp; reproducible: freeze tables/charts and feed directly into Manuscript Drafting."
+      "<strong>Order:</strong> (1) Cheap test that could prove us wrong -> (2) Fair comparison (rivals get equal care, compute, and tuning: <code>5.fair</code>) -> (3) One-part-at-a-time ablations -> (4) Break assumptions on purpose and report failure modes (<code>5.limits5</code>).",
+      "Decide run counts beforehand; for LLMs, vary prompt wordings and test more than one model.",
+      "<strong>Statistics (<code>5.spread</code>):</strong> paired binary outcomes -> difference with 95% CI; multi-task few runs -> IQM with 95% CI; any two methods -> 95% CI of the <em>difference</em> (not just separate bars). One statistical rule across the whole paper.",
+      "Record total compute including failed runs (<code>5.compute</code>), link every abstract/intro claim to raw result files in <code>claims.csv</code> (<code>5.claims</code>), and run <strong>Deep Search #3</strong> within 14 days of submission (<code>5.search</code>)."
     ],
     weaveforge: [
-      "Side-by-side run comparison in <code>/experiments</code> + structured post-mortems in <code>/logbook</code>",
-      "Experiment artifact picker directly inside <code>/report</code> sections"
+      "<code>/experiments</code> Cards, live uPlot curves with EMA smoothing, Python SDK + offline relay inbox, Git commit links",
+      "<strong>v1.1.0:</strong> Compare Table with Copy/Download LaTeX <code>booktabs</code> (auto-bolds best via <code>\\textbf{}</code>), CSV export, and HiDPI Light/Dark Chart PNG export",
+      "<strong>v1.1.0:</strong> Deadline Countdown badges on Plan &amp; Home to enforce the 7-9 day experiment freeze",
+      "<strong>v1.1.0:</strong> Paper Watchlist + federated search + Citation Snowballing for the 14-day pre-submission search"
     ],
-    gaps: ["No major gaps; multi-seed statistical significance tests would further strengthen this gate."],
-    next: ["write", "method", "synthesize"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Paired-difference 95% CI &amp; IQM statistics engine across grouped multi-seed runs.",
+      "<strong>v1.2 candidate:</strong> Total compute tracker (GPU-hours including stopped/failed runs) + vector SVG/PDF chart export."
+    ],
+    next: ["gate-5", "rail-newpaper"]
   },
-  write: {
-    title: "Outline & Side-by-Side Manuscript Drafting",
-    badges: [["Writing", "v11"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Strong papers start while late experiments are still running: outline claims, pull pinned evidence from PDFs and runs side-by-side, and paste tabular data straight into prose.",
+  "gate-5": {
+    title: "Gate 5 Decision: Is the Evidence Ready to Submit?",
+    badges: [["Gate 5", "gate"], ["check 1 2 3 4 5", "gate"], ["Failure Loop", "loop"]],
+    lead: "Run <code>gate.py check 5</code> (and for 'Ready to submit', run <code>check 1 2 3 4 5</code> reporting each stage separately). Freeze experiments 7 to 9 days before the deadline before writing the final framing.",
     practice: [
-      "Build a hierarchical section outline with explicit word/page budgets per section.",
-      "Keep source PDFs open beside your draft so citations and quotes stay accurate.",
-      "Paste CSV/TSV outputs from scripts directly into tables without manual reformatting."
+      "Gate 5 checks the <em>evidence</em> behind the paper (<code>5.fair</code>, <code>5.limits5</code>, <code>5.spread</code>, <code>5.claims</code>, <code>5.compute</code>, <code>5.search</code>), not the prose.",
+      "<code>claims.csv</code> bridges directly into <code>ml-paper-writing</code> Step 1: check every linked file yourself, because the script only verifies the file exists.",
+      "If ablations fail or the cheap falsifier refutes the claim, loop back to Gate 2 (Method) or publish an honest negative result."
     ],
     weaveforge: [
-      "<code>/workspace</code> split panes (PDF Reader + Report/Note side-by-side natively)",
-      "<code>/report</code> hierarchical outline with status, word-count targets, pinned excerpts &amp; experiment artifacts",
-      "<strong>v1.1.0:</strong> Inline CSV/TSV → instant Markdown or LaTeX <code>booktabs</code> table paste (with 1-step Undo)"
+      "Experiment artifact picker inside <code>/report</code> pins frozen runs directly into manuscript sections"
     ],
-    gaps: ["No major gaps remaining."],
-    next: ["latex"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Live <code>claims.csv</code> table linking each claim row to its exact WeaveForge experiment run, table, or proof note."
+    ],
+    next: ["w-claims", "g2-method"]
   },
-  latex: {
-    title: "Dual Markdown ↔ LaTeX & Overleaf Sync",
-    badges: [["New in v1.1.0", "v11"], ["Writing", "v11"]],
-    lead: "Researchers draft fast in Markdown early on, then inevitably transition to LaTeX for camera-ready math, venue macros, and Overleaf co-authoring—so switching instantaneously per section removes the painful handoff cliff.",
+  "w-claims": {
+    title: "Writing Steps 1-2: Claims, Figures, Table 1 & Topic Skeleton",
+    badges: [["ml-paper-writing", "writing"], ["Inside-Out Start", "v11"], ["v1.2 Gap", "gap"]],
+    lead: "Never start on Page 1. Lock the 3-4 exact claims, design the figures and Table 1 with self-contained captions, and write one plain topic sentence per paragraph (~20-30 total) before drafting prose.",
     practice: [
-      "Toggle any section between Markdown and raw LaTeX without losing unsaved edits.",
-      "Use live <code>\\cite{}</code> autocomplete backed by your verified library keys.",
-      "Export cleanly into venue-specific templates (NeurIPS, ICML, ICLR, IEEE, ACM, Thesis) or sync live with Overleaf."
+      "<strong>Step 1:</strong> Lock 3-4 main claims in <code>paper/claims.csv</code> (<code>claim,evidence</code>). Design Figures + Table 1 with self-contained captions (axes, error bars, 1-sentence takeaway) so a 30-second reviewer gets the whole story.",
+      "<strong>Step 2:</strong> Write <code>paper/skeleton.md</code>: one plain-English topic sentence per paragraph under section headings (~20-30 total). Read top-to-bottom to fix logic gaps in 10 seconds instead of 6 hours.",
+      "Choose venue &amp; paper type early (e.g. ICML 2027 General / Theory / Negative Results; NeurIPS 2026) and settle claims before the abstract deadline (~1 week early)."
     ],
     weaveforge: [
-      "<strong>v1.1.0:</strong> Instant <strong>Markdown | LaTeX</strong> toggle per report section (CodeMirror 6 sTeX syntax, <code>\\cite{</code> autocomplete, KaTeX Read preview, 1-click Convert draft to LaTeX)",
-      "<strong>v1.1.0:</strong> Venue LaTeX Templates (NeurIPS, ICML, ICLR, IEEE, ACM, Thesis)",
-      "Overleaf live editor, Git sync, and Overleaf ZIP export (preserving LaTeX-mode sections verbatim)"
+      "<code>/report</code> hierarchical section outline with word-count targets, pinned PDF snips, and pinned experiment tables/charts",
+      "<strong>v1.1.0:</strong> Inline CSV/TSV paste -> instant Markdown or LaTeX <code>booktabs</code> table + Chart PNG export"
     ],
-    gaps: ["Optional future idea: local TeX Live / Tectonic compile preview offline without Overleaf."],
-    next: ["gate-submit"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> First-class <strong>Skeleton View</strong> toggle in <code>/report</code> that shows/edits only the first topic sentence of every paragraph across all sections.",
+      "<strong>v1.2 candidate:</strong> Built-in <code>claims.csv</code> claim-to-evidence tracker panel inside <code>/report</code>."
+    ],
+    next: ["w-body"]
   },
-  "gate-submit": {
-    title: "Gate 3 — Pre-Submission Readiness Check",
-    badges: [["Decision Gate", "gate"], ["New in v1.1.0", "v11"]],
-    lead: "Catch embarrassing submission bugs automatically before uploading: unresolved citations, colliding BibTeX keys, missing DOIs/venues, broken internal links, and empty sections.",
+  "w-body": {
+    title: "Writing Steps 3-5: Setup, 3-Layer Method/Theory & Results",
+    badges: [["ml-paper-writing", "writing"], ["v1.1.0 Strong", "v11"]],
+    lead: "Draft fast in plain English or Markdown from the skeleton (separate drafting from editing and LaTeX typesetting). Mark missing details visibly with [NUMBER], [CHECK], or [CITE] instead of guessing.",
     practice: [
-      "Audit every cited paper for year, venue, and DOI completeness.",
-      "Deduplicate colliding cite keys (<code>kingma2014a</code>, <code>kingma2014b</code>) and strip uncited bloat into a used-only <code>.bib</code>.",
-      "Verify total word/page budget against venue limits."
+      "<strong>Step 3 (Setup &amp; Experiments):</strong> Pure facts first (models, datasets, hyperparameters, baselines, controls, single statistical rule) to build momentum.",
+      "<strong>Step 4 (Theory / Method + Appendix):</strong> Present every result in 3 layers: 1-sentence plain intuition -> exact math -> 1-sentence consequence. Keep full statement, assumptions, and proof idea in main text. Track one symbol per object in <code>paper/notation.md</code>.",
+      "<strong>Step 5 (Results):</strong> Mirror Sub-RQs 1-to-1 (§5.1 = RQ1, §5.2 = RQ2). Every paragraph: Claim (1 sentence) -> Exact numbers pointing to Table/Figure -> Interpretation or caveat. Never make up a number or citation."
     ],
     weaveforge: [
-      "<strong>v1.1.0:</strong> 1-click Pre-Submission Readiness Check modal on <code>/report</code>",
-      "<strong>v1.1.0:</strong> Used-only <code>.bib</code> export with automatic cite-key deduplication &amp; IEEE/APA reference list",
-      "Built-in Overleaf bibliography linter"
+      "<code>/workspace</code> native split view (PDF Reader + Report/Note side-by-side)",
+      "<strong>v1.1.0:</strong> Instant <strong>Markdown | LaTeX</strong> toggle per section in <code>/report</code> (CodeMirror 6 sTeX syntax, live <code>\\cite{}</code> autocomplete, KaTeX preview, 1-click Markdown -> LaTeX conversion)",
+      "<strong>v1.1.0:</strong> Inline CSV/TSV paste directly into Markdown or LaTeX <code>booktabs</code> tables with 1-step Undo"
     ],
-    gaps: ["No major gaps remaining."],
-    next: ["review", "latex"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> <code>notation.md</code> symbol table panel warning on overloaded symbols or dropped unused symbols.",
+      "<strong>v1.2 candidate:</strong> Automatic highlighting of unresolved <code>[NUMBER:]</code> / <code>[CHECK:]</code> / <code>[CITE:]</code> markers in the Readiness Check."
+    ],
+    next: ["w-frame"]
   },
-  review: {
-    title: "Advisor Review, Submission & Rebuttal (R&R)",
-    badges: [["Review & Collab", "v11"], ["Rebuttal Loop", "loop"]],
-    lead: "Feedback arrives first from advisors and co-authors, then from peer reviewers—often triggering targeted rebuttal experiments, additional baselines, and related-work updates.",
+  "w-frame": {
+    title: "Writing Steps 6-7: Related Work, Intro, Limits & Abstract LAST",
+    badges: [["ml-paper-writing", "writing"], ["Plain Words First", "v11"]],
+    lead: "Write Related Work, Introduction, Limitations, and the Abstract LAST after theory and numbers are frozen, then run a plain-words and synonym-drift pass.",
     practice: [
-      "Send advisors a clean, zero-install snapshot they can read offline in any browser.",
-      "Collaborate live on drafts with inline comments and supervisor review.",
-      "During rebuttal / R&amp;R, loop directly back into Experiments (new ablations) and Literature (reviewer-suggested papers)."
+      "<strong>Step 6 (Related Work):</strong> 3 short thematic paragraphs (never a chronological laundry list), each ending with one crisp sentence stating how your work differs. Cite own papers in the third person (never 'our earlier work').",
+      "<strong>Step 7 (Intro + Limits + Abstract):</strong> 4-paragraph Intro (Tension -> Gap &amp; hard lines -> Approach &amp; Hero Fig 1 -> Main RQ, Sub-RQs &amp; 3 grounded bullets). 4-sentence Abstract (&lt;=200 words: Problem -> Framework -> Experiments -> 2-3 honest headline numbers).",
+      "<strong>Plain-words &amp; synonym-drift audit (<code>paper/terms.txt</code>):</strong> Title: 0 specialist terms (unless needed for search); Abstract: &lt;=2 (explained on the spot); Main text: delete terms used &lt;3 times unless needed for comparison; lock every concept to one word; never use em dashes."
     ],
     weaveforge: [
-      "<strong>v1.1.0:</strong> 1-click Shareable Offline HTML Research Bundle (TOC, rendered Markdown &amp; LaTeX sections, IEEE refs, collapsible normalized BibTeX, experiments table)",
-      "Live CRDT collaborative editing (<code>/collab</code>), project/item sharing, and Supervisor View comments"
+      "<code>/lists</code> Lit-Review Extraction Matrix (Authors, Venue, custom columns + LaTeX/Markdown/BibTeX export) feeds Step 6 directly",
+      "Cross-Paper Highlights Hub (<code>v1.1.0</code>) copies quote + cite key straight into prose",
+      "<code>/report</code> section word-count targets help keep the Abstract &lt;=200 words"
     ],
-    gaps: ["Peer-review rebuttal response letters typically live in LaTeX/Overleaf alongside camera-ready edits."],
-    next: ["archive", "run-exp"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Built-in Plain-Words &amp; Synonym-Drift linter (<code>terms.txt</code> frequency &lt;3 check, first-use-before-definition check, em-dash &amp; blind-review 'our earlier work' check)."
+    ],
+    next: ["w-check"]
   },
-  archive: {
-    title: "Publish & Local-First Archive",
-    badges: [["Archival", "core"], ["Next Cycle Loop", "loop"]],
-    lead: "Every finished paper becomes an open, durable artifact—code, data, bibliography, and plain-text notes—that directly seeds the next research question.",
+  "w-check": {
+    title: "Pre-Critic & Venue Rules Audit",
+    badges: [["ml-paper-writing", "writing"], ["paper_check.py", "gap"], ["v1.1.0 + v1.2", "v11"]],
+    lead: "Before spending critic rounds on wording, run every deterministic check that has an objective right answer: raw logs, citations, symbols, venue format rules, and page budget.",
     practice: [
-      "Keep all notes, metadata, and bibliographies in open plain-text formats (Markdown, YAML, BibTeX) with zero vendor lock-in.",
-      "Export a complete archival bundle alongside camera-ready code and datasets.",
-      "Carry open limitations &amp; future work forward as Seed #1 for the next project."
+      "Verify every number against the raw log/results file (never trust an earlier draft), every citation against <code>.bib</code> and the actual PDF, and every symbol against <code>notation.md</code>.",
+      "Run <code>paper_check.py main.tex --bib refs.bib --log main.log --venue icml|iclr|neurips</code>, <code>--terms paper/terms.txt</code>, and <code>--skeleton</code>.",
+      "Verify venue rules (which override everything): page budget minus 0.4-0.5p float slack (7.5-7.6p for 8p ICML; 8.5-8.6p for 9p ICLR/NeurIPS), no margin/font hacks, blind-review anonymity, required Impact / AI Disclosure / Checklist statements, and error-bar definitions."
     ],
     weaveforge: [
-      "Local-first plain Markdown/YAML workspace folder with atomic writes and backups",
+      "<strong>v1.1.0:</strong> 1-click Pre-Submission Readiness Check modal on <code>/report</code> (empty sections, broken links, cited papers missing year/venue/DOI, word budget)",
+      "<strong>v1.1.0:</strong> Used-only <code>.bib</code> export with 1-click cite-key deduplication (<code>kingma2014a/b</code>) &amp; IEEE/APA refs",
+      "<strong>v1.1.0:</strong> Venue LaTeX Templates (NeurIPS, ICML, ICLR, IEEE, ACM, Thesis) &amp; Overleaf bib linter"
+    ],
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Expand Readiness Check to run <code>paper_check.py</code> rules natively (venue checklist/AI disclosure check, blind-review leak scan, unresolved <code>[NUMBER]/[CITE]</code> scan, <code>terms.txt</code> check).",
+      "<strong>v1.2 candidate:</strong> Offline Tectonic / TeX Live compile preview for exact float-slack page count."
+    ],
+    next: ["c-critic"]
+  },
+  "c-critic": {
+    title: "3-Persona Adversarial Critic Loop",
+    badges: [["critic-loop.md", "writing"], ["Strict Reviewer", "loop"], ["v1.2 Gap", "gap"]],
+    lead: "Review each section, then the full compiled PDF, as three distinct readers. Separate rejection-level [major] issues from [minor] polish, push back on wrong critiques, and track settled decisions.",
+    practice: [
+      "<strong>1. The 30-second reader:</strong> reads ONLY title, abstract, figures, captions, and Table 1. Would they say 'just a small tweak on Method X'?",
+      "<strong>2. The expert:</strong> hunts for rejection grounds (wrong proof step, overclaim, missing control/baseline, under-tuned rival, missing close paper).",
+      "<strong>3. The outsider:</strong> sharp ML researcher from another subfield; flags every sentence read twice and any term/symbol before its meaning (<code>[major]</code> in title/abstract/caption).",
+      "Score 1-4 on ICML's 4 axes (Soundness, Presentation, Significance, Originality). Any venue-rule break is <code>[major]</code>. Keep a settled-issues log between rounds; re-check numbers in all 4 places (text, table, abstract, caption)."
+    ],
+    weaveforge: [
+      "<code>/ai-review</code> human-in-the-loop proposal queue and local MCP server allow running structured critic passes against live report sections",
+      "Supervisor View inline comments capture human review threads"
+    ],
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Dedicated <strong>Critic Round Tracker</strong> in <code>/report</code> logging <code>[major]</code> / <code>[minor]</code> items, 1-4 axis scores, author pushback/settled log, and <code>Remaining majors</code> counter."
+    ],
+    next: ["gate-critic"]
+  },
+  "gate-critic": {
+    title: "Submit Gate: Remaining Majors = 0 & 0 LaTeX Errors?",
+    badges: [["Submit Gate", "gate"], ["Stop Rule", "loop"]],
+    lead: "Stop iterating when a round hits <code>Remaining majors: 0</code> with 0 LaTeX errors and 0 undefined references. Better wording cannot repair a missing experiment: either run the experiment or narrow the claim.",
+    practice: [
+      "If a <code>[major]</code> needs new evidence -> loop straight back to Gate 5 Experiments (never dress up missing evidence with prose).",
+      "If a <code>[major]</code> is wording, claim scope, or math presentation -> loop back to Writing Body/Framing and re-check all 4 copies of any changed number.",
+      "Once <code>Remaining majors: 0</code>, stop (further rounds mostly churn taste) and hand to a fresh outside human reader."
+    ],
+    weaveforge: [
+      "Pre-Submission Readiness Check + Overleaf live sync &amp; ZIP export preserve LaTeX-mode sections verbatim"
+    ],
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Combined Gate 1-5 + Critic 0-majors Submission Readiness dashboard."
+    ],
+    next: ["c-submit", "w-body", "g5-exp"]
+  },
+  "c-submit": {
+    title: "Outside Human Read, Venue Submit & Rebuttal (R&R)",
+    badges: [["Human Check", "core"], ["v1.1.0 Strong", "v11"], ["Rebuttal Loop", "loop"]],
+    lead: "A critic round by the same AI that drafted the text is weaker than a fresh reader. Always get one outside human reader before submission, then handle R&R ablations cleanly.",
+    practice: [
+      "Share a self-contained snapshot with an outside human reader / advisor before the deadline.",
+      "Verify non-writing venue logistics early (OpenReview profiles, abstract deadline ~1 week before paper, author lock, reviewer nomination, anonymous code link).",
+      "During rebuttal / R&amp;R (e.g. ICLR live revision), loop directly back to Gate 5 Experiments for new ablations and <code>new-paper.md</code> for reviewer-cited papers."
+    ],
+    weaveforge: [
+      "<strong>v1.1.0:</strong> 1-click Shareable Offline HTML Research Bundle (TOC, rendered Markdown &amp; LaTeX, IEEE refs, collapsible normalized BibTeX, experiments table)",
+      "Live CRDT co-editing (<code>/collab</code>), Supervisor View comments, Overleaf Git sync &amp; Venue Templates"
+    ],
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Venue non-writing logistics checklist (OpenReview profile, abstract lock date, anonymous artifact check) attached to Deadline Countdown."
+    ],
+    next: ["c-archive", "g5-exp"]
+  },
+  "c-archive": {
+    title: "Publish & Local-First Plain-Text Archive",
+    badges: [["Archival", "core"], ["Zero Lock-In", "core"]],
+    lead: "Keep every paper, gate ledger, evolution trail, note, and bibliography in open plain-text files so your work outlives any platform and seeds the next research failure.",
+    practice: [
+      "Archive plain Markdown/YAML notes, <code>research/gates.jsonl</code>, <code>paper/claims.csv</code>, <code>paper/trail.md</code>, and used-only <code>.bib</code> alongside camera-ready code.",
+      "Carry honest limitations and failure modes forward as Seed #1 for your next Gate 1 failure note."
+    ],
+    weaveforge: [
+      "Local-first plain Markdown/YAML workspace folder with atomic writes &amp; backups",
       "Full user data export ZIP + normalized used-only <code>.bib</code>"
     ],
-    gaps: ["Optional future idea: 1-click Zenodo / OSF archival metadata generator (<code>CITATION.cff</code>)."],
-    next: ["setup", "question"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> 1-click <code>CITATION.cff</code> &amp; Zenodo/OSF archival bundle exporter."
+    ],
+    next: ["g1-problem"]
   },
-  "rail-watchlist": {
-    title: "Always-On Rail: Automated Paper Watchlist",
-    badges: [["Always-On Rail", "rail"], ["New in v1.1.0", "v11"]],
-    lead: "Research does not pause while you code or write: new preprints appear every week and can scoop your method or become required Related Work.",
+  "rail-newpaper": {
+    title: "Standing Interrupt: A New Rival Paper Appeared (new-paper.md)",
+    badges: [["Standing Interrupt", "loop"], ["Any Gate", "gate"], ["v1.1.0 + v1.2", "v11"]],
+    lead: "Do not panic or restart a project because of one paper. Read enough to classify its overlap, audit appendices and prompts for close rivals, and run two checks before ever dropping a question.",
     practice: [
-      "Monitor key topic queries continuously from Day 1 through camera-ready submission.",
-      "Triage newly published papers in seconds without re-running manual searches."
+      "Log once via <code>gate.py paper ID ... --read full|main|partly --overlap exact|part|near|none --reviewed yes|no --public YYYY-MM-DD</code>. If unsure between two rows, pick the upper one.",
+      "<code>exact</code> / <code>part</code> require a <strong>full read</strong> including appendices &amp; prompts; zero metaphor stretching; orthogonal comparison axes.",
+      "<strong>Two checks before dropping a question on <code>exact</code>:</strong> (1) Is it earlier work, or concurrent under the venue's cutoff (e.g. ICML &lt;2 months before deadline; NeurIPS 2026 fixed date)? (2) Do its results hold up when checked / code rerun? If either fails, re-log as <code>part</code> with evidence."
     ],
     weaveforge: [
-      "<strong>v1.1.0:</strong> Saved OpenAlex topic Watchlist in <code>/papers</code> with 1-click Add to library &amp; abort-safe refresh"
+      "<strong>v1.1.0:</strong> Automated OpenAlex Paper Watchlist in <code>/papers</code> + 1-click MV3 Browser Clipper + raw BibTeX paste",
+      "PDFium reader with Ink Margin, Snips, and full-text search for appendix/prompt audits"
     ],
-    gaps: ["Currently triggered on demand in the Watchlist modal (device-local storage); scheduled background digest is a future enhancement."],
-    next: ["discover", "triage"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> 1-click 'Rival Audit' modal on Paper Cards capturing <code>overlap</code>, <code>read_depth</code>, concurrent-work venue cutoff check, and rerun-verdict note."
+    ],
+    next: ["g1-lit", "g2-method", "g5-exp"]
   },
-  "rail-search": {
-    title: "Always-On Rail: Instant Memory (Ctrl+K & Logbook)",
-    badges: [["Always-On Rail", "rail"], ["Enhanced in v1.1.0", "v11"]],
-    lead: "Across a 6–36 month thesis or paper cycle, finding the exact paragraph in a paper you read four months ago—or why an experiment failed—must take under two seconds.",
+  "rail-ledger": {
+    title: "Always-On Rail: Evidence Ledger & Plain-Words Discipline",
+    badges: [["Always-On Rail", "rail"], ["gates.jsonl + paper/", "gap"]],
+    lead: "Two small sets of plain-text files stop a research project from drifting away from reality: <code>research/gates.jsonl</code> (what was proven) and <code>paper/</code> (claims, skeleton, notation, terms, evolution trail).",
+    practice: [
+      "<code>gates.jsonl</code> is append-only and tamper-checked (never edit by hand). Distinguishes <code>passed</code>, <code>done elsewhere</code> (unverified), <code>skipped</code>, and visible <code>override</code>.",
+      "Human-only honesty rules: <code>person</code> only for real human quotes; <code>lock</code> chosen by human before results; <code>--read full</code> only if every page + appendix was read.",
+      "<code>paper/</code> working files: <code>claims.csv</code>, <code>skeleton.md</code>, <code>notation.md</code>, <code>terms.txt</code>, and <code>trail.md</code> (one unified source of truth + Evolution Trail explaining why you pivoted).",
+      "<strong>Plain words first, always</strong> across problem model, question, evidence files, paper prose, and replies."
+    ],
+    weaveforge: [
+      "All vault files are plain Markdown/YAML/CSV on disk, compatible with Git and CLI scripts like <code>gate.py</code> and <code>paper_check.py</code>",
+      "<code>/logbook</code> serves as a natural chronological Evolution Trail"
+    ],
+    gaps: [
+      "<strong>v1.2 candidate:</strong> Native WeaveForge viewer/editor for <code>research/gates.jsonl</code> and the 5 <code>paper/</code> companion files right inside the project sidebar."
+    ],
+    next: ["gate-1", "gate-5", "w-claims"]
+  },
+  "rail-memory": {
+    title: "Always-On Rail: Instant Memory (Ctrl+K, PDFs & Logbook)",
+    badges: [["Always-On Rail", "rail"], ["v1.1.0 Strong", "v11"]],
+    lead: "Across a 6-36 month thesis or conference cycle, locating an appendix caveat, an earlier failed run, or a quote from 4 months ago must take under two seconds.",
     practice: [
       "Search across notes, paper metadata, semantic concepts, and full PDF page text from one command bar.",
-      "Keep a frictionless chronological research logbook tying every day's work together."
+      "Check paper history before reading anything twice; keep daily logbook entries so discarded directions stay documented."
     ],
     weaveforge: [
       "Hybrid BM25 + local ONNX semantic search in <code>Ctrl+K</code>",
-      "<strong>v1.1.0:</strong> Full-Text PDF Passage Search jumping straight to <code>/reader?paper=&lt;id&gt;&amp;page=&lt;index&gt;</code>",
-      "<code>/logbook</code> daily &amp; project log entries"
+      "<strong>v1.1.0:</strong> Full-Text PDF Passage Search jumping directly to <code>/reader?paper=&lt;id&gt;&amp;page=&lt;index&gt;</code>",
+      "<strong>v1.1.0:</strong> Cross-Paper Highlights &amp; Snips Hub (with paginated Show more) + <code>/logbook</code>"
     ],
-    gaps: ["No major gaps remaining."],
-    next: ["read", "analyze", "write"]
+    gaps: ["No major gaps remaining for search &amp; retrieval."],
+    next: ["g1-lit", "g5-exp", "w-body"]
   },
   "rail-ai": {
     title: "Always-On Rail: Local AI & 34-Tool MCP Server",
-    badges: [["Always-On Rail", "rail"], ["Core v1.0.6", "core"]],
-    lead: "AI assists every stage—reading ink sketches, proposing citations, filling extraction matrices, and reviewing drafts—while keeping the human researcher in strict approval control.",
+    badges: [["Always-On Rail", "rail"], ["Human-in-the-Loop", "core"]],
+    lead: "AI acts as a strict critic, reader assistant, and script runner over localhost MCP while the human stays in charge of claims, stop rules, overrides, and final prose.",
     practice: [
-      "Connect local AI coding/research agents safely over localhost MCP with explicit proposal review.",
-      "Hand handwritten ink pages to multimodal vision/OCR models instead of lossy text conversion."
+      "The author wants a critic, not a helper who agrees: state what is blocked, why it matters in 1 sentence, and the smallest step to open it.",
+      "AI checks help before human checks, but NEVER count as <code>1.outside</code>, <code>3.checker</code>, <code>4.expert</code>, or the fresh pre-submission human reader.",
+      "Disclose substantive AI help honestly per venue rules (ICML 2027 / ICLR 2027 / NeurIPS 2026)."
     ],
     weaveforge: [
       "Local loopback MCP server (34 tools: papers, notes, experiments, relations, reading lists, report, <code>get_ink_notes</code>, <code>suggest_paper_add</code>, BibTeX export)",
-      "<code>/ai-review</code> human-in-the-loop proposal approval queue"
+      "<code>/ai-review</code> human approval queue: every AI edit or citation suggestion requires explicit human acceptance"
     ],
-    gaps: ["No major gaps remaining."],
-    next: ["read", "synthesize", "write"]
+    gaps: [
+      "<strong>v1.2 candidate:</strong> MCP tools for reading/appending <code>research/gates.jsonl</code> and <code>paper/claims.csv</code> through the approval queue."
+    ],
+    next: ["c-critic", "rail-ledger"]
   }
 };
 
@@ -1033,7 +1320,7 @@ const inspector = document.getElementById("inspector");
 const allNodes = [...document.querySelectorAll(".node")];
 const allEdges = [...document.querySelectorAll(".edge, .edge-label")];
 
-let selectedId = "gate-results";
+let selectedId = "gate-1";
 let activeFilter = "all";
 
 function renderInspector(id) {
@@ -1058,23 +1345,24 @@ function renderInspector(id) {
 
   inspector.innerHTML = `
     <div class="stats-strip" aria-label="Workflow coverage summary">
-      <div class="stat"><strong>19</strong><span>Flow Nodes</span></div>
-      <div class="stat"><strong>3</strong><span>Decision Gates</span></div>
-      <div class="stat"><strong>6</strong><span>Feedback Loops</span></div>
+      <div class="stat"><strong>5</strong><span>Standalone Gates</span></div>
+      <div class="stat"><strong>7</strong><span>Writing Steps</span></div>
+      <div class="stat"><strong>3</strong><span>Deep Searches</span></div>
+      <div class="stat"><strong>1</strong><span>Rival Interrupt</span></div>
     </div>
     <div class="badge-row">${badgesHtml}</div>
     <h2>${n.title}</h2>
     <p class="lead">${n.lead}</p>
     <div class="card">
-      <h3>How Real Research Works Here</h3>
+      <h3>Skill Rules &amp; Artifacts</h3>
       <ul>${practiceHtml}</ul>
     </div>
     <div class="card">
-      <h3>WeaveForge Coverage</h3>
+      <h3>WeaveForge v1.1.0 Coverage</h3>
       <ul>${wfHtml}</ul>
     </div>
     <div class="card">
-      <h3>Remaining Gaps / Future Work</h3>
+      <h3>Remaining Gaps (v1.2 Candidates)</h3>
       <ul>${gapsHtml}</ul>
     </div>
     <div class="card">
