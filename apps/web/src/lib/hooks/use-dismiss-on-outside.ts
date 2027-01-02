@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
+import { useScreenActive } from "./use-screen-active";
 
 interface FlyoutEntry {
   flyout: Element;
@@ -106,8 +107,16 @@ export function useDismissOnOutside(
   onDismiss: () => void,
   within: RefObject<HTMLElement | null> | readonly RefObject<HTMLElement | null>[],
 ): void {
+  const screenActive = useScreenActive();
+
+  // Close open portaled popovers/menus immediately when their keep-alive screen hides.
   useEffect(() => {
-    if (!open) return;
+    if (open && !screenActive) onDismiss();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, screenActive]);
+
+  useEffect(() => {
+    if (!open || !screenActive) return;
     const refs = Array.isArray(within) ? within : [within as RefObject<HTMLElement | null>];
 
     const onDown = (event: PointerEvent) => {
@@ -143,5 +152,5 @@ export function useDismissOnOutside(
     // `onDismiss` is a setter or a small closure at every call site; including
     // it would re-install both listeners on each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, screenActive]);
 }

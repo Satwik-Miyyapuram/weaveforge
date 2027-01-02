@@ -9,6 +9,7 @@ import { createElement, useRef } from "react";
 import { act, create } from "react-test-renderer";
 
 import { registerMenuFlyout, useDismissOnOutside } from "../use-dismiss-on-outside";
+import { ScreenActiveContext } from "../use-screen-active";
 import { useBarMenu } from "../../../features/ink/ui/ink-bar-menus";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -169,5 +170,29 @@ test("Escape falls through to parent popover when an owned flyout has no onClose
   assert.equal(parentDismissed, 1, "parent dismisses instead of deadlocking when flyout has no onClose");
 
   unregister();
+  act(() => r.unmount());
+});
+
+test("useDismissOnOutside closes open overlays when their keep-alive screen hides", () => {
+  listeners.length = 0;
+  let dismissed = 0;
+  function Probe() {
+    const ref = useRef<HTMLElement | null>(inside);
+    useDismissOnOutside(true, () => void (dismissed += 1), ref);
+    return null;
+  }
+  let r!: ReturnType<typeof create>;
+  act(() => {
+    r = create(createElement(ScreenActiveContext.Provider, { value: true }, createElement(Probe)));
+  });
+  assert.equal(dismissed, 0);
+  assert.equal(listeners.length, 2, "listeners active while screen is visible");
+
+  act(() => {
+    r.update(createElement(ScreenActiveContext.Provider, { value: false }, createElement(Probe)));
+  });
+  assert.equal(dismissed, 1, "hiding the screen dismisses open portaled overlays");
+  assert.equal(listeners.length, 0, "document listeners detached while hidden");
+
   act(() => r.unmount());
 });

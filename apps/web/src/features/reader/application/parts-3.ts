@@ -237,7 +237,7 @@ export async function evictReaderPdfCache(paperId: string): Promise<void> {
  */
 export async function resolvePaperPdfSourceForReader(
   paper: Parameters<typeof paperToPdfSourcePaper>[0],
-  options: { skipCache?: boolean } = {},
+  options: { skipCache?: boolean; seedCache?: boolean } = {},
 ): Promise<PdfSourceResolution & { revokeUrl?: string }> {
   const cache = options.skipCache ? undefined : getReaderPdfByteCache();
   const resolution = await resolvePaperPdfSource(paper, cache, await githubRemotePdfSources());
@@ -258,8 +258,9 @@ export async function resolvePaperPdfSourceForReader(
     };
   }
 
-  // Best-effort: seed cache from a successful remote resolve.
-  if (cache && paper.id && readyCore().isRemotePdfUrl(resolution.hit.url)) {
+  // Best-effort: seed cache from a successful remote resolve, unless the caller
+  // will fetch the bytes itself (e.g. `indexLibraryPdfs`, avoiding a 2x download).
+  if (options.seedCache !== false && cache && paper.id && readyCore().isRemotePdfUrl(resolution.hit.url)) {
     void seedCacheFromUrl(cache, paper.id, resolution.hit.url);
   }
 

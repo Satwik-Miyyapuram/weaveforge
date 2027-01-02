@@ -71,6 +71,12 @@ function paintBlob(
   ctx.putImageData(img, 0, 0);
 }
 
+function zeroCanvas(canvas: HTMLCanvasElement | null): void {
+  if (!canvas) return;
+  if (canvas.width !== 0) canvas.width = 0;
+  if (canvas.height !== 0) canvas.height = 0;
+}
+
 /**
  * Renders three soft, pre-dithered translucent blobs that drift slowly over
  * the theme's untouched default --bg (pure #000000 in AMOLED).
@@ -87,13 +93,25 @@ export function GlassBackdrop() {
     probeCanvas.width = 1;
     probeCanvas.height = 1;
     const probe = probeCanvas.getContext("2d", { willReadFrequently: true });
-    if (!probe) return;
+    if (!probe) {
+      zeroCanvas(probeCanvas);
+      return;
+    }
+
+    const clearBlobs = () => {
+      zeroCanvas(blobARef.current);
+      zeroCanvas(blobBRef.current);
+      zeroCanvas(blobCRef.current);
+    };
 
     const paint = () => {
       const root = document.documentElement;
       const surfaces = root.dataset.surfaces;
       const theme = root.dataset.theme ?? "";
-      if (surfaces !== "glass" || EXCLUDED_THEMES.has(theme)) return;
+      if (surfaces !== "glass" || EXCLUDED_THEMES.has(theme)) {
+        clearBlobs();
+        return;
+      }
 
       const cs = getComputedStyle(root);
       const bg = resolveRgb(probe, cs.getPropertyValue("--bg").trim());
@@ -135,14 +153,16 @@ export function GlassBackdrop() {
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      clearBlobs();
+      zeroCanvas(probeCanvas);
     };
   }, []);
 
   return (
     <div className="glass-drift" aria-hidden="true">
-      <canvas ref={blobARef} className="glass-blob glass-blob--a" />
-      <canvas ref={blobBRef} className="glass-blob glass-blob--b" />
-      <canvas ref={blobCRef} className="glass-blob glass-blob--c" />
+      <canvas ref={blobARef} width={0} height={0} className="glass-blob glass-blob--a" />
+      <canvas ref={blobBRef} width={0} height={0} className="glass-blob glass-blob--b" />
+      <canvas ref={blobCRef} width={0} height={0} className="glass-blob glass-blob--c" />
     </div>
   );
 }

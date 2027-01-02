@@ -58,8 +58,25 @@ const TAG = `<script src="/_demo/bridge.js?v=${bridgeHash}" data-project="${proj
 function inject(dir) {
   for (const name of readdirSync(dir)) {
     const p = path.join(dir, name);
-    if (statSync(p).isDirectory()) inject(p);
-    else if (name.endsWith(".html")) writeFileSync(p, readFileSync(p, "utf8").replace("<head>", "<head>" + TAG));
+    if (statSync(p).isDirectory()) {
+      // Next.js 16 static export emits `__next.<seg>/<rest>.txt` in folders while
+      // `next/link` prefetches flat `__next.<seg>.<rest>.txt`. Mirror them beside
+      // the folder so plain static hosts (demo.weaveforge.org) answer with 200.
+      if (name.startsWith("__next.")) {
+        const mirrorNested = (subDir, parts) => {
+          for (const entry of readdirSync(subDir)) {
+            const full = path.join(subDir, entry);
+            if (statSync(full).isDirectory()) mirrorNested(full, [...parts, entry]);
+            else if (entry.endsWith(".txt")) {
+              const flat = path.join(dir, `${parts.join(".")}.${entry}`);
+              if (!existsSync(flat)) cpSync(full, flat);
+            }
+          }
+        };
+        mirrorNested(p, [name]);
+      }
+      inject(p);
+    } else if (name.endsWith(".html")) writeFileSync(p, readFileSync(p, "utf8").replace("<head>", "<head>" + TAG));
   }
 }
 inject(OUT);

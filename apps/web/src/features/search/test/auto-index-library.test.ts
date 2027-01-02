@@ -11,6 +11,7 @@ import test, { before } from "node:test";
 import type { Paper } from "@weaveforge/core";
 import { loadTestCore } from "@/lib/test/load-test-core";
 import {
+  autoIndexEnabled,
   autoIndexStatus,
   setAutoIndexDeps,
   setAutoIndexEnabled,
@@ -102,4 +103,19 @@ test("recorded failures are not retried on the next project's run", async () => 
   const runs = deps("p-skip-failed");
   await startAutoIndex(0);
   assert.deepEqual(runs, [["b"]]);
+});
+
+test("autoIndexEnabled defaults to false in docs-demo mode", () => {
+  store.clear();
+  const g = globalThis as { window?: { weaveforge?: { version?: string; fetchTitle?: () => void } } };
+  const prevWindow = g.window;
+  try {
+    g.window = { weaveforge: { version: "docs-demo", fetchTitle() {} } };
+    assert.equal(autoIndexEnabled(), false);
+    g.window = { weaveforge: { version: "1.0.6", fetchTitle() {} } };
+    assert.equal(autoIndexEnabled(), true);
+  } finally {
+    if (prevWindow === undefined) delete g.window;
+    else g.window = prevWindow;
+  }
 });

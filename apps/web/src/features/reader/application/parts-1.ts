@@ -1,5 +1,6 @@
 import { getContainer } from "@/bootstrap";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { desktop } from "@/lib/desktop/desktop-bridge";
 import { readyCore } from "@/lib/rust-core";
 import type {
   OpenAccessCandidate,
@@ -374,10 +375,10 @@ export async function downloadLibraryPdfs(
   };
   // A folder is the whole reason this walk exists, so a session without one is
   // over before it costs anything: no container read, no cache, no network.
-  // Online web mode fetches a paper's PDF when the paper is opened, and never
-  // in the background — background bulk fetching is what exhausts a browser's
-  // storage quota and somebody else's bandwidth for papers nobody opened.
-  if (!activeWorkspaceFs()) return progress;
+  // Online web mode and the static docs demo fetch a paper's PDF only when
+  // opened, never in the background — bulk fetching in docs-demo would store
+  // 100 in-memory copies in the demo bridge until the tab runs out of memory.
+  if (!activeWorkspaceFs() || desktop()?.version === "docs-demo") return progress;
   const cache = getReaderPdfByteCache();
   if (!cache) return progress;
   const container = getContainer();
@@ -452,7 +453,7 @@ export function downloadLibraryPdfsOnce(
  * again on open.
  */
 export async function downloadPaperPdf(paperId: string): Promise<boolean> {
-  if (!activeWorkspaceFs()) return false;
+  if (!activeWorkspaceFs() || desktop()?.version === "docs-demo") return false;
   const cache = getReaderPdfByteCache();
   if (!cache) return false;
   try {

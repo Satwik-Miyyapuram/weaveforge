@@ -24,8 +24,32 @@ const LINK_PROTOCOLS = new Set(["http:", "https:", "ftp:", "mailto:", "tel:"]);
 const FPDF_REVERSE_BYTE_ORDER = 0x10;
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
-/** Documents open on the module; at zero its heap (which never shrinks) is let go. */
+/** Documents open on the module; at zero (with no batch holds) its heap (which never shrinks) is let go. */
 let openDocuments = 0;
+/** Active batch holds (e.g. library PDF indexing) keeping one module alive across sequential docs. */
+let batchHolds = 0;
+
+function releasePdfiumIfIdle(): void {
+  if (openDocuments > 0 || batchHolds > 0) return;
+  modulePromise = null;
+}
+
+/**
+ * Keep the PDFium WASM module loaded across a sequential batch of `readWithPdfium`
+ * calls (such as indexing a library of PDFs) instead of re-fetching and recompiling
+ * the 4.6 MB WASM module for every paper. Call the returned disposer when the batch
+ * finishes to release the cached module reference so its linear memory can be GC'd.
+ */
+export function retainPdfium(): () => void {
+  batchHolds++;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    batchHolds = Math.max(0, batchHolds - 1);
+    releasePdfiumIfIdle();
+  };
+}
 
 /**
  * The debug build hooks warning getters (`asm`, `buffer`, library symbols) on
@@ -368,7 +392,8 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
       open = false;
       m.FPDF_CloseDocument(doc);
       m.pdfium.wasmExports.free(ptr);
-      if (--openDocuments === 0) modulePromise = null;
+      openDocuments = Math.max(0, openDocuments - 1);
+      releasePdfiumIfIdle();
     },
   };
 }
