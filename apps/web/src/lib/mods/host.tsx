@@ -108,9 +108,21 @@ export function createAppModHost(deps: ModHostDeps): ModHost {
     onEvent: (event, handler) => onModEvent(event, handler),
     networkFetch: (url, init) => fetch(url, init),
     registerView: (v) => {
-      // The view mounts once per file; `text` is the body it opened with.
+      // The view mounts once per file; refs keep `save` passing the latest base
+      // body and `onSave` callback across repeated saves so CAS does not reject save #2+.
       function ModFileView({ doc, onSave }: FileViewProps) {
-        const ctx = { path: doc.path, text: doc.body, save: async (text: string) => void (await onSave(text, doc.body)) };
+        const bodyRef = useRef(doc.body);
+        const onSaveRef = useRef(onSave);
+        bodyRef.current = doc.body;
+        onSaveRef.current = onSave;
+        const ctx = {
+          path: doc.path,
+          text: doc.body,
+          save: async (text: string) => {
+            await onSaveRef.current(text, bodyRef.current);
+            bodyRef.current = text;
+          },
+        };
         return createElement(ModMount<typeof ctx>, { key: doc.path, mount: v.mount, ctx });
       }
       return fileViewRegistry.register({ id: v.extension.toLowerCase(), label: v.label, component: ModFileView });

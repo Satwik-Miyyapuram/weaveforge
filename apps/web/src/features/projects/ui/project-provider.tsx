@@ -21,6 +21,19 @@ import { readStored, removeStored, writeStored } from "@/lib/safe-storage";
 const STORAGE_KEY = "thesis.projectId";
 const SNAPSHOT = "projects";
 
+let activeProjectSwitcher: ((id: string | null) => void) | null = null;
+
+/**
+ * Switch the active project through the mounted `ProjectProvider` so screen caches,
+ * auto-indexing, search index, storage, and React state stay in sync. Returns false
+ * when no provider is mounted.
+ */
+export function switchActiveProject(id: string | null): boolean {
+  if (!activeProjectSwitcher) return false;
+  activeProjectSwitcher(id);
+  return true;
+}
+
 export interface ProjectState {
   projects: Project[];
   current: Project | null;
@@ -138,6 +151,13 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     writeDeviceSnapshot(SNAPSHOT, list);
     return list;
   }, []);
+
+  useEffect(() => {
+    activeProjectSwitcher = apply;
+    return () => {
+      if (activeProjectSwitcher === apply) activeProjectSwitcher = null;
+    };
+  }, [apply]);
 
   useEffect(() => {
     if (selectedRef.current) getContainer().projects.watchProject(selectedRef.current);

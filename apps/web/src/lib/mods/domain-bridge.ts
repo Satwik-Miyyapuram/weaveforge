@@ -32,8 +32,10 @@ import type {
 
 import { getContainer } from "@/bootstrap";
 import { scaffoldNewPaperNote } from "@/features/papers/application/parts-2";
+import { switchActiveProject } from "@/features/projects/ui/project-provider";
 import { getReaderPdfByteCache } from "@/features/reader/application/parts-3";
 import { activeWorkspaceFs } from "@/features/workspace/application/workspace-folder";
+import { clearAllScreenCaches } from "@/lib/cache/parts-2";
 import { emitModEvent } from "./mod-events";
 
 export interface ModDomainApis {
@@ -374,7 +376,11 @@ export function createModDomainApis(): ModDomainApis {
           const note = await getContainer().vault.getPage(id);
           if (!note) return;
           const clean = tag.replace(/^#/, "").trim();
-          const nextBody = (note.body ?? "").replace(new RegExp(`#${clean}\\b`, "g"), "").trim();
+          if (!clean) return;
+          const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const nextBody = (note.body ?? "")
+            .replace(new RegExp(`#${escaped}(?![A-Za-z0-9_-])`, "g"), "")
+            .trim();
           await getContainer().vault.manageVaultPage.update(id, { body: nextBody });
         }
       },
@@ -392,8 +398,19 @@ export function createModDomainApis(): ModDomainApis {
       create: (name) => getContainer().projects.manageProject.create({ name }),
       async switch(projectId) {
         const c = getContainer();
-        c.projects.context.projectId = projectId;
-        c.projects.watchProject(projectId);
+        const all = await c.projects.listProjects();
+        if (!all.some((p) => p.id === projectId)) {
+          throw new Error(`Unknown project id: ${projectId}`);
+        }
+        if (!switchActiveProject(projectId)) {
+          if (c.projects.context.projectId !== projectId) {
+            void import("@/features/search/application/parts-1").then((m) => m.stopAutoIndex());
+            c.search?.invalidate();
+          }
+          clearAllScreenCaches();
+          c.projects.context.projectId = projectId;
+          c.projects.watchProject(projectId);
+        }
         emitModEvent("project:switched", { projectId });
       },
     },

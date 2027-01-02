@@ -86,7 +86,8 @@ let githubProbe: { at: number; set: boolean } | null = null;
 export async function githubRemotePdfSources(
   deps: { isDesktop?: boolean; fetchFn?: typeof fetch; now?: () => number } = {},
 ): Promise<RemotePdfSources> {
-  const isDesktop = deps.isDesktop ?? desktop() !== null;
+  const bridge = desktop();
+  const isDesktop = deps.isDesktop ?? (bridge !== null && bridge.version !== "docs-demo");
   if (!isDesktop) return {};
   const now = (deps.now ?? Date.now)();
   if (!githubProbe || now - githubProbe.at >= GITHUB_PROBE_MS) {
@@ -259,8 +260,15 @@ export async function resolvePaperPdfSourceForReader(
   }
 
   // Best-effort: seed cache from a successful remote resolve, unless the caller
-  // will fetch the bytes itself (e.g. `indexLibraryPdfs`, avoiding a 2x download).
-  if (options.seedCache !== false && cache && paper.id && readyCore().isRemotePdfUrl(resolution.hit.url)) {
+  // will fetch the bytes itself (e.g. `indexLibraryPdfs`, avoiding a 2x download)
+  // or we are in the read-only `docs-demo` sandbox.
+  if (
+    options.seedCache !== false &&
+    desktop()?.version !== "docs-demo" &&
+    cache &&
+    paper.id &&
+    readyCore().isRemotePdfUrl(resolution.hit.url)
+  ) {
     void seedCacheFromUrl(cache, paper.id, resolution.hit.url);
   }
 
