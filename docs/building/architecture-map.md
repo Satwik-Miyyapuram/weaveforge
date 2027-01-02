@@ -96,7 +96,7 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 | Where | Size | What lives there |
 | --- | --- | --- |
 | `packages/core` | 23,170 lines | Domain and application logic shared by every surface |
-| `apps/web` | 325,335 lines | The app itself: screens, features, API routes, backend wiring |
+| `apps/web` | 325,391 lines | The app itself: screens, features, API routes, backend wiring |
 | `apps/shell` | 53,418 lines | The Tauri shell — what only an installed app can do |
 | `crates` | 234,034 lines | Rust core, store, WASM, bindings, and ink crates |
 | `apps/relay` | 43,605 lines | Collaboration and sync relay server |
@@ -106,7 +106,7 @@ Counted from the files git is tracking, not remembered — run `npm run docs:gen
 | `db/migrations` | 166 files | The schema, as an ordered sequence |
 | `docs` | 158 files | Documentation, this page included |
 
-**686,538 lines of code in all**, across 4,089 source files.
+**686,594 lines of code in all**, across 4,090 source files.
 
 <!-- /generated:code-map -->
 
