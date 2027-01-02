@@ -95,18 +95,21 @@ fn mark_margin_band(lines: &[AnalysisTextLine], furniture: &mut [bool]) {
         in_band.extend(band_members(lines, members));
     }
 
+    let mut keyed: Vec<(usize, String)> = Vec::with_capacity(in_band.len());
     let mut band_pages: HashMap<String, HashSet<u64>> = HashMap::new();
     for &i in &in_band {
         let Some(line) = lines.get(i) else {
             continue;
         };
+        let key = furniture_key(&line.text);
         let _ = band_pages
-            .entry(furniture_key(&line.text))
+            .entry(key.clone())
             .or_default()
             .insert(line.page.to_bits());
+        keyed.push((i, key));
     }
 
-    for &i in &in_band {
+    for (i, key) in keyed {
         let Some(line) = lines.get(i) else {
             continue;
         };
@@ -117,9 +120,7 @@ fn mark_margin_band(lines: &[AnalysisTextLine], furniture: &mut [bool]) {
         if re_matches(&STRUCTURAL_HEADING, &line.text) {
             continue;
         }
-        let pages = band_pages
-            .get(&furniture_key(&line.text))
-            .map_or(0, HashSet::len);
+        let pages = band_pages.get(&key).map_or(0, HashSet::len);
         if pages >= 2 {
             mark(furniture, i);
         }
