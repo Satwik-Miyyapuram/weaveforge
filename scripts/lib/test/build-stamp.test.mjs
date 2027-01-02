@@ -138,23 +138,25 @@ test("saveCachedArtifacts and restoreCachedArtifacts round-trip and respect WF_B
   const cacheDir = path.join(root, "cache");
   const srcDir = path.join(root, "built");
   const destDir = path.join(root, "restored");
-  mkdirSync(srcDir, { recursive: true });
+  mkdirSync(path.join(srcDir, "snippets", "wf"), { recursive: true });
   writeFileSync(path.join(srcDir, "a.wasm"), "wasm-bytes");
   writeFileSync(path.join(srcDir, "a.js"), "export const x = 1;");
+  writeFileSync(path.join(srcDir, "snippets", "wf", "inline0.js"), "export const h = 1;");
 
   const fingerprint = "f".repeat(64);
   assert.equal(
-    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], destDir }),
+    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], optionalDirs: ["snippets"], destDir }),
     false,
   );
 
-  saveCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], srcDir, maxEntries: 2 });
+  saveCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], optionalDirs: ["snippets"], srcDir, maxEntries: 2 });
   assert.equal(
-    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], destDir }),
+    restoreCachedArtifacts({ cacheDir, fingerprint, files: ["a.wasm", "a.js"], optionalDirs: ["snippets"], destDir }),
     true,
   );
   assert.equal(readFileSync(path.join(destDir, "a.wasm"), "utf8"), "wasm-bytes");
   assert.equal(readFileSync(path.join(destDir, "a.js"), "utf8"), "export const x = 1;");
+  assert.equal(readFileSync(path.join(destDir, "snippets", "wf", "inline0.js"), "utf8"), "export const h = 1;");
 
   const prevDisable = process.env.WF_BUILD_CACHE;
   process.env.WF_BUILD_CACHE = "0";

@@ -7,6 +7,7 @@
  */
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -113,7 +114,7 @@ export function defaultArtifactCacheDir(namespace, env = process.env) {
  * @param {{ cacheDir: string, fingerprint: string, files: string[], destDir: string }} opts
  * @returns {boolean}
  */
-export function restoreCachedArtifacts({ cacheDir, fingerprint, files, destDir }) {
+export function restoreCachedArtifacts({ cacheDir, fingerprint, files, optionalDirs = [], destDir }) {
   if (process.env.WF_FORCE_REBUILD === "1" || process.env.WF_BUILD_CACHE === "0") return false;
   const entryDir = path.join(cacheDir, fingerprint);
   if (!existsSync(path.join(entryDir, CACHE_MARKER))) return false;
@@ -127,6 +128,14 @@ export function restoreCachedArtifacts({ cacheDir, fingerprint, files, destDir }
       const tmp = `${dest}.${process.pid}.tmp`;
       copyFileSync(path.join(entryDir, file), tmp);
       renameSync(tmp, dest);
+    }
+    for (const dir of optionalDirs) {
+      const srcSub = path.join(entryDir, dir);
+      const destSub = path.join(destDir, dir);
+      rmSync(destSub, { recursive: true, force: true });
+      if (existsSync(srcSub)) {
+        cpSync(srcSub, destSub, { recursive: true });
+      }
     }
     const now = new Date();
     try {
@@ -144,9 +153,9 @@ export function restoreCachedArtifacts({ cacheDir, fingerprint, files, destDir }
  * Atomically store build outputs under `cacheDir/<fingerprint>/` and prune old
  * entries beyond `maxEntries` (oldest mtime first). Never throws on cache I/O
  * errors so builds remain resilient on read-only or restricted filesystems.
- * @param {{ cacheDir: string, fingerprint: string, files: string[], srcDir: string, maxEntries?: number }} opts
+ * @param {{ cacheDir: string, fingerprint: string, files: string[], optionalDirs?: string[], srcDir: string, maxEntries?: number }} opts
  */
-export function saveCachedArtifacts({ cacheDir, fingerprint, files, srcDir, maxEntries = 12 }) {
+export function saveCachedArtifacts({ cacheDir, fingerprint, files, optionalDirs = [], srcDir, maxEntries = 12 }) {
   if (process.env.WF_BUILD_CACHE === "0") return;
   const entryDir = path.join(cacheDir, fingerprint);
   const tmpDir = path.join(cacheDir, `.tmp-${fingerprint}-${process.pid}`);
@@ -156,6 +165,12 @@ export function saveCachedArtifacts({ cacheDir, fingerprint, files, srcDir, maxE
     mkdirSync(tmpDir, { recursive: true });
     for (const file of files) {
       copyFileSync(path.join(srcDir, file), path.join(tmpDir, file));
+    }
+    for (const dir of optionalDirs) {
+      const srcSub = path.join(srcDir, dir);
+      if (existsSync(srcSub)) {
+        cpSync(srcSub, path.join(tmpDir, dir), { recursive: true });
+      }
     }
     writeFileSync(path.join(tmpDir, CACHE_MARKER), `${new Date().toISOString()}\n`);
     if (existsSync(entryDir)) {

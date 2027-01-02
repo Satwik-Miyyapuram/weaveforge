@@ -127,7 +127,10 @@ export function OverleafWorkspace({
     pinsStore.set([...next]).catch(() => {});
   };
 
-  const rows = mergeOverleafProjects(session.projects, linked.reports);
+  const rows = useMemo(
+    () => mergeOverleafProjects(session.projects, linked.reports),
+    [session.projects, linked.reports],
+  );
   const visible = pickedOverleafProjects(rows, picked);
   const shown = filterOverleafProjects(visible, query);
   const shownPinned = shown.filter((row) => pinned.has(row.id));
@@ -165,7 +168,7 @@ export function OverleafWorkspace({
   );
 
   const listing = !open && rows.length > 0;
-  const withPreview = rows.filter((row) => hasOverleafThumb(row.id)).length;
+  const withPreview = useMemo(() => rows.filter((row) => hasOverleafThumb(row.id)).length, [rows]);
   const headParts: OverleafHead = {
     eyebrow: listing ? `${rows.length} projects · ${withPreview} with preview` : undefined,
     search: listing ? { value: query, onChange: setQuery, label: "Search projects" } : undefined,

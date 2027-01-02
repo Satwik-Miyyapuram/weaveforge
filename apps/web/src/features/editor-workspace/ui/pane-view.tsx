@@ -18,6 +18,7 @@ import type {
 import { type WorkspaceCommand } from "../application/parts";
 import { readyCore } from "@/lib/rust-core";
 import { PaneFocusedContext, PaneTabShownContext } from "@/lib/hooks/use-pane-focused";
+import { ScreenActiveContext, useScreenActive } from "@/lib/hooks/use-screen-active";
 import { openContextMenu } from "@/components/context-menu-store";
 import type { MenuItem } from "@/components/menu";
 import { Breadcrumbs } from "./breadcrumbs";
@@ -206,6 +207,7 @@ function PaneLeafView({
   focus,
   slot,
 }: TreeProps & { leaf: PaneLeaf }) {
+  const screenActive = useScreenActive();
   const focused = layout.focusedPaneId === leaf.id;
   const showing = readyCore().activeTab(leaf);
   // A tab mounts its document the first time it is shown and stays mounted
@@ -351,11 +353,13 @@ function PaneLeafView({
               return (
                 <div key={key} className="pane-document" hidden={!shown}>
                   {seen.current.has(key) ? (
-                    <ToolbarSlotContext.Provider value={focus ? undefined : focused && shown ? slot : null}>
-                      <PaneTabShownContext.Provider value={shown}>
-                        <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
-                      </PaneTabShownContext.Provider>
-                    </ToolbarSlotContext.Provider>
+                    <ScreenActiveContext.Provider value={screenActive && shown}>
+                      <ToolbarSlotContext.Provider value={focus ? undefined : focused && shown ? slot : null}>
+                        <PaneTabShownContext.Provider value={shown}>
+                          <PaneFocusedContext.Provider value={focused && shown}>{renderDocument(tab)}</PaneFocusedContext.Provider>
+                        </PaneTabShownContext.Provider>
+                      </ToolbarSlotContext.Provider>
+                    </ScreenActiveContext.Provider>
                   ) : null}
                 </div>
               );

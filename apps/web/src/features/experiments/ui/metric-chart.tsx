@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { EntityCard } from "@/components/entity-card";
@@ -14,9 +14,9 @@ import {
   SMOOTHING,
   writePrefs,
   type MetricSeries,
-  type Prefs,
 } from "./metric-chart-data";
 import { Chip } from "@/components/controls";
+import { useHeldWhileHidden } from "@/lib/hooks/use-released-while-hidden";
 import { readyCore } from "@/lib/rust-core";
 
 export type { MetricSeries };
@@ -49,21 +49,52 @@ interface Hover {
   rows: { label: string; color: string; value: number }[];
 }
 
+function ChartHoverTooltip({
+  metric,
+  listenerRef,
+}: {
+  metric: string;
+  listenerRef: MutableRefObject<((next: Hover | null) => void) | null>;
+}) {
+  const [hover, setHover] = useState<Hover | null>(null);
+  useEffect(() => {
+    listenerRef.current = setHover;
+    return () => {
+      if (listenerRef.current === setHover) listenerRef.current = null;
+    };
+  }, [listenerRef]);
+  if (!hover) return null;
+  return (
+    <div className="metric-chart-tip" data-flip={hover.flip || undefined} style={{ left: hover.left, top: hover.top }}>
+      <div className="metric-chart-tip-step">step {hover.step}</div>
+      {hover.rows.map((row) => (
+        <div key={row.label} className="metric-chart-tip-row">
+          <span className="metric-chart-swatch" style={{ background: row.color }} />
+          <span>{row.label}</span>
+          <b>{readyCore().formatMetricValue(metric, row.value)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Canvas line chart (uPlot) in a card. Titles and series come from whatever
  * names the user logs via the SDK — no hard-coded accuracy/loss layout.
  */
 export function MetricChart({ metric, series, height: baseHeight = 240, showLegend, note }: MetricChartProps) {
+  const keepPlot = useHeldWhileHidden();
   const containerRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
   // Run id for each uPlot series after x; raw lines are not the run's "main" line.
   const ownerRef = useRef<{ id: string; main: boolean }[]>([]);
+  const hoverListenerRef = useRef<((next: Hover | null) => void) | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(readPrefs(metric).hidden));
   const [smooth, setSmooth] = useState<number>(() => readPrefs(metric).smooth);
-  const [hover, setHover] = useState<Hover | null>(null);
   // Narrower cards step down chrome so the plot keeps most of the card.
   const [width, setWidth] = useState(0);
-  const tier = readyCore().plotTier(width);
+  const tierRef = useRef<ReturnType<ReturnType<typeof readyCore>["plotTier"]> | null>(null);
+  const [tierEpoch, setTierEpoch] = useState(0);
   // Chrome drops by measured fit: max, then min, then legend names.
   const statsRef = useRef<HTMLSpanElement>(null);
   const legendRef = useRef<HTMLDivElement>(null);
@@ -109,7 +140,8 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !prepared) return;
+    const clearHover = hoverListenerRef.current;
+    if (!keepPlot || !el || !prepared) return;
 
     let cancelled = false;
     let resizeObserver: ResizeObserver | null = null;
@@ -121,8 +153,10 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
       const line = readCssVar("--line", "#30363d");
       const surface = readCssVar("--surface", "#ffffff");
       const w0 = Math.max(el.clientWidth || 0, 1);
+      const initialTier = readyCore().plotTier(w0);
+      tierRef.current = initialTier;
       setWidth(w0);
-      const spec = readyCore().axisSpec(readyCore().plotTier(w0));
+      const spec = readyCore().axisSpec(initialTier);
       const font = `${spec.font}px system-ui, sans-serif`;
       const labelFont = `600 ${spec.font}px system-ui, sans-serif`;
 
@@ -182,7 +216,7 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
               const idx = u.cursor.idx;
               const left = u.cursor.left ?? -1;
               if (idx == null || left < 0) {
-                setHover(null);
+                hoverListenerRef.current?.(null);
                 return;
               }
               const rows: Hover["rows"] = [];
@@ -192,7 +226,7 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
                 if (o.main && s.show && v != null) rows.push({ label: String(s.label), color: String(s.stroke), value: v });
               });
               const offset = u.bbox.left / devicePixelRatio;
-              setHover(
+              hoverListenerRef.current?.(
                 rows.length
                   ? {
                       step: u.data[0][idx]!,
@@ -214,7 +248,13 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
       resizeObserver = new ResizeObserver(() => {
         const w = el.clientWidth;
         if (w <= 0) return;
-        plotRef.current?.setSize({ width: w, height: readyCore().plotHeight(w, baseHeight) });
+        const nextTier = readyCore().plotTier(w);
+        if (tierRef.current !== null && nextTier !== tierRef.current) {
+          tierRef.current = nextTier;
+          setTierEpoch((n) => n + 1);
+        } else {
+          plotRef.current?.setSize({ width: w, height: readyCore().plotHeight(w, baseHeight) });
+        }
         setWidth(w);
       });
       resizeObserver.observe(el);
@@ -223,10 +263,11 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
     return () => {
       cancelled = true;
       resizeObserver?.disconnect();
+      clearHover?.(null);
       plotRef.current?.destroy();
       plotRef.current = null;
     };
-  }, [metric, baseHeight, prepared, smooth, tier]);
+  }, [metric, baseHeight, prepared, smooth, keepPlot, tierEpoch]);
 
   useLayoutEffect(() => setFit((f) => (f.stats === 3 && f.names ? f : { stats: 3, names: true })), [width, prepared, stats]);
   useLayoutEffect(() => {
@@ -360,18 +401,7 @@ export function MetricChart({ metric, series, height: baseHeight = 240, showLege
       )}
       <div className="metric-chart-plot-wrap">
         <div className="metric-chart-plot" ref={containerRef} role="img" aria-label={`${metric} over steps`} />
-        {hover && (
-          <div className="metric-chart-tip" data-flip={hover.flip || undefined} style={{ left: hover.left, top: hover.top }}>
-            <div className="metric-chart-tip-step">step {hover.step}</div>
-            {hover.rows.map((row) => (
-              <div key={row.label} className="metric-chart-tip-row">
-                <span className="metric-chart-swatch" style={{ background: row.color }} />
-                <span>{row.label}</span>
-                <b>{readyCore().formatMetricValue(metric, row.value)}</b>
-              </div>
-            ))}
-          </div>
-        )}
+        <ChartHoverTooltip metric={metric} listenerRef={hoverListenerRef} />
       </div>
     </EntityCard>
   );

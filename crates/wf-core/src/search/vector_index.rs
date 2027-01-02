@@ -170,6 +170,26 @@ impl VectorIndex {
         self.ids.clone()
     }
 
+    /// Reserves capacity for `count` additional vectors without reallocating.
+    pub fn reserve_additional(&mut self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        self.ids.reserve(count);
+        self.slots.reserve(count);
+        self.data.reserve(count.saturating_mul(self.dimensions));
+    }
+
+    /// Reserves capacity for any ids not already present in the index, avoiding
+    /// repeated doubling allocations when inserting a batch in chunks.
+    pub fn reserve_for_ids(&mut self, ids: &[String]) {
+        let extra = ids
+            .iter()
+            .filter(|id| !self.slots.contains_key(id.as_str()))
+            .count();
+        self.reserve_additional(extra);
+    }
+
     /// Insert or replace `ids[i]` with `values[i * dimensions..]`, normalized.
     /// All or nothing: the length is checked before anything is written.
     ///
@@ -184,6 +204,7 @@ impl VectorIndex {
                 values: values.len(),
             });
         }
+        self.reserve_for_ids(ids);
         for (id, vector) in ids.iter().zip(values.chunks_exact(self.dimensions)) {
             self.upsert_normalized(id, vector);
         }

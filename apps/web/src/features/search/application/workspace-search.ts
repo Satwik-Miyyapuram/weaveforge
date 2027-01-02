@@ -144,7 +144,11 @@ export class WorkspaceSearch {
       .then((index) => {
         // Invalidated while building: this index read the old corpus, so it
         // is dropped and the next build (shared or new) answers instead.
-        if (generation !== this.generation) return this.ensure();
+        if (generation !== this.generation) {
+          index.dispose?.();
+          return this.ensure();
+        }
+        this.index?.dispose?.();
         this.index = index;
         this.builtForProject = projectId;
         this.state.adopt(this.state.documentCount);
@@ -252,6 +256,7 @@ export class WorkspaceSearch {
   markStale(resourceType: string | undefined): void {
     if (!this.state.markStale(resourceType)) return;
     // The state forgot the index; the graph goes with it, since degrees were its.
+    this.index?.dispose?.();
     this.index = null;
     this.graph = null;
     this.density = null;
@@ -619,6 +624,7 @@ export class WorkspaceSearch {
     this.generation += 1;
     this.building = null;
     this.state.forget();
+    this.index?.dispose?.();
     this.index = null;
     this.builtForProject = undefined;
     this.pdfTexts = null;

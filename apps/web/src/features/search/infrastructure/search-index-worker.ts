@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 
 import { type SearchDoc, type SearchSettings, type WorkspaceSnapshot } from "@weaveforge/core";
-import { buildSearchIndex } from "./minisearch-index";
+import { serializeSearchDocs } from "./minisearch-index";
 import { loadPdfTexts } from "./pdf-text-store";
 import { formatError } from "@/lib/format-error";
 import { loadCore } from "@/lib/rust-core";
@@ -57,14 +57,13 @@ self.addEventListener("message", (event: MessageEvent<BuildIndexRequest>) => {
       const { docs, pdfPageCounts } = await project(request.snapshot, request.projectId);
       const core = await loadCore();
       const revision = core.searchRevision(docs);
-      const index = buildSearchIndex(core, docs, revision, request.settings);
 
       post({
         id: request.id,
         type: "built",
         // Serializing is itself a second-scale stall on a large corpus, so it
         // happens here too rather than on the thread that has to stay responsive.
-        serialized: index.serialize(),
+        serialized: serializeSearchDocs(docs, revision),
         revision,
         documentCount: docs.length,
         pdfPageCounts,

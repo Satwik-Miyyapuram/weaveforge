@@ -129,6 +129,8 @@ export interface IWorkspaceSearchIndex {
   search(query: string, options?: SearchQueryOptions): readonly SearchHit[];
   /** JSON for the IndexedDB cache. */
   serialize(): string;
+  /** Release any backing native/WASM memory. Safe to call more than once. */
+  dispose?(): void;
 }
 
 export interface IWorkspaceSearchIndexFactory {

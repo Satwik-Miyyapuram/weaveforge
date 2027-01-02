@@ -81,7 +81,11 @@ async function strokesPng(strokes: readonly InkStroke[]): Promise<Blob | null> {
   canvas.width = Math.max(1, Math.ceil(box.width * scale));
   canvas.height = Math.max(1, Math.ceil(box.height * scale));
   const context = canvas.getContext("2d");
-  if (!context) return null;
+  if (!context) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
   drawInkStrokes(context, drawn, scale, readInkTuning());
   return new Promise<Blob | null>((resolve) =>
     canvas.toBlob((blob) => {

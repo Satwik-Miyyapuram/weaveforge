@@ -32,13 +32,34 @@ function invoke(b: Chain, method: string, ...args: unknown[]): Chain {
   return fn.apply(b, args) as Chain;
 }
 
-/** Method arguments as Rust reads them: bytes as number arrays, dates as ISO text. */
+/** Method arguments as Rust reads them: bytes as number arrays, dates as ISO text (copy-on-write). */
 function argForRust(value: unknown): unknown {
   if (value instanceof Uint8Array) return Array.from(value);
   if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(argForRust);
+  if (Array.isArray(value)) {
+    let copy: unknown[] | null = null;
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      const next = argForRust(item);
+      if (next !== item) {
+        if (!copy) copy = value.slice();
+        copy[i] = next;
+      }
+    }
+    return copy ?? value;
+  }
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, argForRust(v)]));
+    const src = value as Record<string, unknown>;
+    let copy: Record<string, unknown> | null = null;
+    for (const key of Object.keys(src)) {
+      const val = src[key];
+      const next = argForRust(val);
+      if (next !== val) {
+        if (!copy) copy = { ...src };
+        copy[key] = next;
+      }
+    }
+    return copy ?? value;
   }
   return value;
 }
@@ -50,9 +71,30 @@ function argForRust(value: unknown): unknown {
 function replyAsText(data: unknown): unknown {
   if (data instanceof Date) return data.toISOString();
   if (data instanceof Uint8Array) return `\\x${toHex(data)}`;
-  if (Array.isArray(data)) return data.map(replyAsText);
+  if (Array.isArray(data)) {
+    let copy: unknown[] | null = null;
+    for (let i = 0; i < data.length; i += 1) {
+      const item = data[i];
+      const next = replyAsText(item);
+      if (next !== item) {
+        if (!copy) copy = data.slice();
+        copy[i] = next;
+      }
+    }
+    return copy ?? data;
+  }
   if (data !== null && typeof data === "object") {
-    return Object.fromEntries(Object.entries(data).map(([k, v]) => [k, replyAsText(v)]));
+    const src = data as Record<string, unknown>;
+    let copy: Record<string, unknown> | null = null;
+    for (const key of Object.keys(src)) {
+      const val = src[key];
+      const next = replyAsText(val);
+      if (next !== val) {
+        if (!copy) copy = { ...src };
+        copy[key] = next;
+      }
+    }
+    return copy ?? data;
   }
   return data;
 }

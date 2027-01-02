@@ -81,7 +81,8 @@ if (isBuildCurrent({ stampFile, fingerprint, outputs })) {
 }
 
 const cacheDir = defaultArtifactCacheDir("wasm");
-if (restoreCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, destDir: pkgDir })) {
+const optionalDirs = ["snippets"];
+if (restoreCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, optionalDirs, destDir: pkgDir })) {
   writeBuildStamp({ stampFile, fingerprint });
   console.log(`build-wasm: restored from local cache (${profile}) — ${WASM_PKG_DIR}`);
   process.exit(0);
@@ -163,6 +164,6 @@ if (wantWasmOpt) {
   }
 }
 
-saveCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, srcDir: pkgDir });
+saveCachedArtifacts({ cacheDir, fingerprint, files: outputFiles, optionalDirs, srcDir: pkgDir });
 writeBuildStamp({ stampFile, fingerprint });
 console.log(`OK: built ${WASM_PKG_DIR} (${profile}, wasm-bindgen ${want})`);

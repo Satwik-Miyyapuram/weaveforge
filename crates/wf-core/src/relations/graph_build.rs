@@ -268,6 +268,19 @@ pub struct GraphData {
     pub links: Vec<GraphLink>,
 }
 
+/// A graph view and its tag lookups, omitting `neighbors` (which can be derived
+/// directly from `data.links` on the JS side without serialising it across WASM).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphBuildParts {
+    /// Nodes and links.
+    pub data: GraphData,
+    /// Tag to the papers that carry it or sit in a list of that name.
+    pub tag_to_papers: BTreeMap<String, Vec<String>>,
+    /// Tag to the notes that carry it or sit in a list of that name.
+    pub tag_to_notes: BTreeMap<String, Vec<String>>,
+}
+
 /// A graph view and its lookups.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -456,10 +469,10 @@ fn node(id: String, kind: NodeKind, label: String, val: f64, color: String) -> G
     }
 }
 
-/// Builds one graph view. Ports `buildGraphData`.
+/// Builds one graph view without computing the redundant `neighbors` adjacency map.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
+pub fn build_graph_data_parts(input: &GraphBuildInput) -> GraphBuildParts {
     let settings = &input.settings;
     let palette = graph_colour::graph_palette();
     let lt = settings.link_thickness;
@@ -951,8 +964,24 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
             .collect()
     };
 
+    apply_recolour(&mut nodes, &filtered_links, input, &note_tag_lists);
+
+    GraphBuildParts {
+        data: GraphData {
+            nodes,
+            links: filtered_links,
+        },
+        tag_to_papers,
+        tag_to_notes,
+    }
+}
+
+/// Builds the full graph for one view, including the `neighbors` adjacency map.
+#[must_use]
+pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
+    let parts = build_graph_data_parts(input);
     let mut neighbor_sets: BTreeMap<&str, indexmap::IndexSet<&str>> = BTreeMap::new();
-    for l in &filtered_links {
+    for l in &parts.data.links {
         for (from, to) in [
             (l.source.as_str(), l.target.as_str()),
             (l.target.as_str(), l.source.as_str()),
@@ -970,16 +999,11 @@ pub fn build_graph_data(input: &GraphBuildInput) -> GraphBuildResult {
         })
         .collect();
 
-    apply_recolour(&mut nodes, &filtered_links, input, &note_tag_lists);
-
     GraphBuildResult {
-        data: GraphData {
-            nodes,
-            links: filtered_links,
-        },
+        data: parts.data,
         neighbors,
-        tag_to_papers,
-        tag_to_notes,
+        tag_to_papers: parts.tag_to_papers,
+        tag_to_notes: parts.tag_to_notes,
     }
 }
 

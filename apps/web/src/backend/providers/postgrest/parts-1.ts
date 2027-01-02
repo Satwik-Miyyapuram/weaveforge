@@ -173,23 +173,20 @@ const PROBE_TIMEOUT_MS = 2500;
  * answered", never "the host accepts our origin". Probes a path the data API serves.
  */
 export async function hostAnswersWithoutOrigin(target: string): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
     const url = new URL(target);
     // `/rest/v1/` rather than the root, which PostgREST answers with a 404.
     const base = url.pathname.startsWith("/rest/")
       ? `${url.protocol}//${url.host}/rest/v1/`
       : `${url.protocol}//${url.host}/`;
-    const probe = fetch(base, { method: "HEAD", mode: "no-cors", cache: "no-store" });
-    const expired = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("probe timed out")), PROBE_TIMEOUT_MS);
-    });
-    await Promise.race([probe, expired]);
+    await fetch(base, { method: "HEAD", mode: "no-cors", cache: "no-store", signal: controller.signal });
     return true;
   } catch {
     return false;
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
   }
 }
 

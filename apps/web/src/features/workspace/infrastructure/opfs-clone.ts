@@ -31,6 +31,7 @@ import { toHex } from "@/lib/hex";
 
 export const WEB_CLONE_MANIFEST = ".weaveforge/local/web-clone.json";
 const LOCAL_DIR = ".weaveforge/local/";
+const PULL_BLOB_CONCURRENCY = 6;
 
 export interface RemoteFile {
   path: string;
@@ -238,9 +239,9 @@ export class WebClone {
   }
 
   /** The local blob id of a path: its bytes, the remote's for an unfetched file, or null when gone. */
-  private async localSha(path: string, entry: Entry | undefined): Promise<LocalState> {
+  private async localSha(path: string, entry: Entry | undefined, includeBytes = true): Promise<LocalState> {
     const bytes = await this.bytesAt(path);
-    if (bytes) return { sha: await gitBlobSha(bytes), bytes };
+    if (bytes) return { sha: await gitBlobSha(bytes), bytes: includeBytes ? bytes : null };
     if (entry && !entry.fetched) return { sha: entry.sha, bytes: null };
     return { sha: null, bytes: null };
   }
@@ -250,7 +251,7 @@ export class WebClone {
    * list, size cap), so an ignored or huge file is never read and hashed
    * (F97-P2-26). Paths the remote holds are always compared.
    */
-  private async changesIn(manifest: Manifest): Promise<FileChange[]> {
+  private async changesIn(manifest: Manifest, includeBytes = true): Promise<FileChange[]> {
     const core = await loadCore();
     const paths = new Set(Object.keys(manifest.files));
     for await (const entry of this.fs.walk("")) {
@@ -260,7 +261,7 @@ export class WebClone {
     const out: FileChange[] = [];
     for (const path of [...paths].sort()) {
       const entry = manifest.files[path];
-      const local = await this.localSha(path, entry);
+      const local = await this.localSha(path, entry, includeBytes);
       if (local.sha !== (entry?.sha ?? null)) out.push({ path, bytes: local.bytes });
     }
     return out;
@@ -277,7 +278,7 @@ export class WebClone {
 
   /** How many changes the next push would send. */
   async unpushed(): Promise<number> {
-    return (await this.changes()).filter((c) => this.pushable(c)).length;
+    return (await this.changesIn(await this.manifest(), false)).filter((c) => this.pushable(c)).length;
   }
 
   /** A conflict-copy path for `path` that is not taken yet. */
@@ -305,8 +306,9 @@ export class WebClone {
     manifest: Manifest,
     conflicts: string[],
     changed: string[],
+    prefetched?: Uint8Array,
   ): Promise<void> {
-    const incoming = await this.remote.blob(theirs);
+    const incoming = prefetched ?? (await this.remote.blob(theirs));
     const now = await this.localSha(path, manifest.files[path]);
     const taken = (candidate: string) => candidate in manifest.files || remoteShas.has(candidate);
     if (now.sha !== seen.sha) {
@@ -343,14 +345,37 @@ export class WebClone {
     const changed: string[] = [];
     if (head.commit === manifest.head) return { conflicts, changed };
     const remoteShas = new Map(head.files.map((f) => [f.path, f.sha]));
-    const paths = new Set([...Object.keys(manifest.files), ...remoteShas.keys()]);
-    for (const path of [...paths].sort()) {
+    const sortedPaths = [...new Set([...Object.keys(manifest.files), ...remoteShas.keys()])].sort();
+
+    const inspected: { path: string; entry: Entry | undefined; base: string | null; theirs: string | null; local: LocalState; lazy: boolean; needsBlob: boolean }[] = [];
+    const shasToFetch: string[] = [];
+    const seenShas = new Set<string>();
+    for (const path of sortedPaths) {
       const entry = manifest.files[path];
       const base = entry?.sha ?? null;
       const theirs = remoteShas.get(path) ?? null;
       if (theirs === base) continue;
       const local = await this.localSha(path, entry);
       const lazy = !!entry && !entry.fetched && !local.bytes;
+      const needsBlob =
+        theirs !== null &&
+        ((local.sha === base && !(lazy || (!entry && !local.bytes))) ||
+          (local.sha !== base && local.sha !== theirs));
+      if (needsBlob && !seenShas.has(theirs)) {
+        seenShas.add(theirs);
+        shasToFetch.push(theirs);
+      }
+      inspected.push({ path, entry, base, theirs, local, lazy, needsBlob });
+    }
+
+    const prefetched = new Map<string, Uint8Array>();
+    for (let i = 0; i < shasToFetch.length; i += PULL_BLOB_CONCURRENCY) {
+      const batch = shasToFetch.slice(i, i + PULL_BLOB_CONCURRENCY);
+      const blobs = await Promise.all(batch.map((sha) => this.remote.blob(sha)));
+      for (let j = 0; j < batch.length; j += 1) prefetched.set(batch[j]!, blobs[j]!);
+    }
+
+    for (const { path, entry, base, theirs, local, lazy } of inspected) {
       if (local.sha === base) {
         // Unchanged here: take theirs.
         if (theirs === null) {
@@ -362,7 +387,7 @@ export class WebClone {
         } else if (lazy || (!entry && !local.bytes)) {
           manifest.files[path] = { sha: theirs, fetched: false };
         } else {
-          await this.takeRemote(path, theirs, local, false, remoteShas, manifest, conflicts, changed);
+          await this.takeRemote(path, theirs, local, false, remoteShas, manifest, conflicts, changed, prefetched.get(theirs));
         }
       } else if (local.sha === theirs) {
         if (theirs === null) delete manifest.files[path];
@@ -371,7 +396,7 @@ export class WebClone {
         // Deleted there, edited here: keep the file; it is now a local addition.
         delete manifest.files[path];
       } else {
-        await this.takeRemote(path, theirs, local, true, remoteShas, manifest, conflicts, changed);
+        await this.takeRemote(path, theirs, local, true, remoteShas, manifest, conflicts, changed, prefetched.get(theirs));
       }
     }
     manifest.head = head.commit;

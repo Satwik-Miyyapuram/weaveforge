@@ -191,9 +191,11 @@ impl<T> Models<T> {
         !std::mem::replace(&mut shelf.watching, true)
     }
 
-    /// Drops `model` if it is loaded.
-    pub fn remove(&self, model: &str) {
-        let _ = self.lock().entries.remove(model);
+    /// Removes `model` if it is loaded, returning its value so heavy ONNX Runtime
+    /// teardown can run off the async worker thread.
+    #[must_use]
+    pub fn remove(&self, model: &str) -> Option<Arc<T>> {
+        self.lock().entries.remove(model).map(|entry| entry.value)
     }
 
     /// Drops every model idle for at least `idle` at `now`, returning evicted entries
@@ -424,7 +426,9 @@ pub async fn embed_unload(
 ) -> Result<(), ShellError> {
     let gate = slot.gates.gate(&model);
     let _gate = gate.lock().await;
-    slot.models.remove(&model);
+    if let Some(removed) = slot.models.remove(&model) {
+        let _ = tokio::task::spawn_blocking(move || drop(removed)).await;
+    }
     Ok(())
 }
 
@@ -570,8 +574,8 @@ mod tests {
         let now = Instant::now();
         let _ = models.store("a/one".to_owned(), 1_u8, 2, now);
         let _ = models.store("a/two".to_owned(), 2_u8, 2, now);
-        models.remove("a/one");
-        models.remove("a/missing");
+        assert_eq!(models.remove("a/one").as_deref(), Some(&1));
+        assert_eq!(models.remove("a/missing"), None);
         assert_eq!(models.get("a/one", now), None);
         assert_eq!(models.get("a/two", now).as_deref(), Some(&2));
     }

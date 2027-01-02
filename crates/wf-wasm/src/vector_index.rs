@@ -6,15 +6,15 @@
     reason = "wasm-bindgen takes arguments by value"
 )]
 
-use js_sys::Uint8Array;
+use js_sys::{Float32Array, Uint8Array};
 use serde::Serialize;
-use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast, JsValue};
 use wf_core::search::semantic_hits;
 use wf_core::search::vector_index::{VectorError, VectorIndex as Core};
 
-/// Chunk size for streaming float bytes across the JS/WASM boundary (64 KiB = 16,384 `f32`s).
-const STREAM_CHUNK_FLOATS: usize = 16_384;
+/// Chunk size for streaming float bytes across the JS/WASM boundary (256 KiB = 65,536 `f32`s).
+const STREAM_CHUNK_FLOATS: usize = 65_536;
 const STREAM_CHUNK_BYTES: usize = STREAM_CHUNK_FLOATS * 4;
 
 /// Errors cross the boundary as their message; the TS wrapper rethrows them.
@@ -64,18 +64,63 @@ impl VectorIndex {
 
     /// Insert or replace; `values` is `ids.length * dimensions` long and is all-or-nothing.
     ///
+    /// When `values` is a `Float32Array`, streams vectors across the JS/WASM boundary in
+    /// 64 KiB chunks after pre-reserving capacity, avoiding a full duplicate float buffer
+    /// in WASM linear memory.
+    ///
     /// # Errors
     ///
     /// Fails when `ids` is not a string array or `values` has the wrong length.
     pub fn add(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "string[]")] ids: JsValue,
-        values: Vec<f32>,
+        #[wasm_bindgen(unchecked_param_type = "Float32Array | number[]")] values: JsValue,
     ) -> Result<(), JsValue> {
         let ids = ids_from(ids)?;
-        self.inner
-            .add(&ids, &values)
-            .map_err(|error| js_error(&error))
+        let dims = self.inner.dimensions();
+        match values.dyn_into::<Float32Array>() {
+            Ok(array) => {
+                let val_len = usize::try_from(array.length())
+                    .map_err(|_| JsValue::from_str("vector values length overflow"))?;
+                if Some(val_len) != ids.len().checked_mul(dims) {
+                    return Err(js_error(&VectorError::Length {
+                        ids: ids.len(),
+                        dimensions: dims,
+                        values: val_len,
+                    }));
+                }
+                if ids.is_empty() {
+                    return Ok(());
+                }
+                self.inner.reserve_for_ids(&ids);
+                let vecs_per_chunk = (STREAM_CHUNK_FLOATS / dims).max(1);
+                let mut buf = vec![0.0_f32; vecs_per_chunk * dims];
+                let mut idx = 0_usize;
+                while idx < ids.len() {
+                    let n_vecs = (ids.len() - idx).min(vecs_per_chunk);
+                    let n_floats = n_vecs * dims;
+                    let start_u32 = u32::try_from(idx * dims)
+                        .map_err(|_| JsValue::from_str("vector values offset overflow"))?;
+                    let end_u32 = u32::try_from((idx + n_vecs) * dims)
+                        .map_err(|_| JsValue::from_str("vector values offset overflow"))?;
+                    array
+                        .subarray(start_u32, end_u32)
+                        .copy_to(&mut buf[..n_floats]);
+                    self.inner
+                        .add(&ids[idx..idx + n_vecs], &buf[..n_floats])
+                        .map_err(|error| js_error(&error))?;
+                    idx += n_vecs;
+                }
+                Ok(())
+            }
+            Err(raw) => {
+                let values: Vec<f32> = serde_wasm_bindgen::from_value(raw)
+                    .map_err(|error| JsValue::from_str(&error.to_string()))?;
+                self.inner
+                    .add(&ids, &values)
+                    .map_err(|error| js_error(&error))
+            }
+        }
     }
 
     /// Remove by id; unknown ids are ignored.

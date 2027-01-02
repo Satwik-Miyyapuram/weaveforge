@@ -40,13 +40,44 @@ export interface Unreadable {
   reason: string;
 }
 
+/** Max concurrent file reads during a folder scan. */
+const SCAN_READ_CONCURRENCY = 32;
+
+function targetKey(target: LinkTarget): string {
+  return `${"paperId" in target ? "p" : "v"}:${idOf(target)}`;
+}
+
 /** One scan of the folders; every lookup on it is free. */
 export class Links {
+  private readonly byId = new Map<string, Entry>();
+  private readonly byKeyCount = new Map<string, number>();
+  private readonly byPathKey = new Map<string, Entry[]>();
+  private readonly bySuffix = new Map<string, Entry[]>();
+
   constructor(
     private readonly entries: readonly Entry[],
     /** Files the scan could not read. Their links and memberships are missing from this snapshot. */
     readonly unreadable: readonly Unreadable[] = [],
-  ) {}
+  ) {
+    for (const entry of entries) {
+      const idKey = targetKey(entry.target);
+      if (!this.byId.has(idKey)) this.byId.set(idKey, entry);
+      this.byKeyCount.set(entry.key, (this.byKeyCount.get(entry.key) ?? 0) + 1);
+      const exact = this.byPathKey.get(entry.pathKey);
+      if (exact) exact.push(entry);
+      else this.byPathKey.set(entry.pathKey, [entry]);
+      let pos = 0;
+      for (;;) {
+        const suffix = pos === 0 ? entry.pathKey : entry.pathKey.slice(pos);
+        const list = this.bySuffix.get(suffix);
+        if (list) list.push(entry);
+        else this.bySuffix.set(suffix, [entry]);
+        const slash = entry.pathKey.indexOf("/", pos);
+        if (slash === -1) break;
+        pos = slash + 1;
+      }
+    }
+  }
 
   /** The paper or note `link` points at, or null when none or several do. */
   resolve(link: string): LinkTarget | null {
@@ -61,8 +92,22 @@ export class Links {
       return pathKey !== undefined && matches(pathKey);
     });
     if (hidden) return null;
-    const hits = this.entries.filter((e) => matches(e.pathKey));
-    return hits.length === 1 ? hits[0]!.target : null;
+    let found: Entry | undefined;
+    const suffixHits = this.bySuffix.get(key);
+    if (suffixHits) {
+      if (suffixHits.length > 1) return null;
+      found = suffixHits[0];
+    }
+    let slash = key.indexOf("/");
+    while (slash !== -1) {
+      const shorter = this.byPathKey.get(key.slice(slash + 1));
+      if (shorter) {
+        if (found || shorter.length > 1) return null;
+        found = shorter[0];
+      }
+      slash = key.indexOf("/", slash + 1);
+    }
+    return found ? found.target : null;
   }
 
   /** Every paper and note, with its workspace path (`.md` included). */
@@ -83,7 +128,7 @@ export class Links {
     // An unreadable file with the same name makes the bare link ambiguous to resolve(): write the folder link.
     const core = readyCore();
     const shared =
-      this.entries.some((e) => e !== hit && e.key === hit.key) ||
+      (this.byKeyCount.get(hit.key) ?? 0) > 1 ||
       this.unreadable.some((u) => core.listItemKey(`[[${u.path.slice(u.path.lastIndexOf("/") + 1).replace(/\.md$/, "")}]]`) === hit.key);
     const link = `[[${shared ? hit.path : hit.path.slice(hit.path.lastIndexOf("/") + 1)}]]`;
     // Never write a link that would not read back to this target (an unreadable file can hide even the folder link).
@@ -92,9 +137,7 @@ export class Links {
   }
 
   private find(target: LinkTarget): Entry | undefined {
-    const kind = "paperId" in target ? "paperId" : "vaultPageId";
-    const id = idOf(target);
-    return this.entries.find((e) => kind in e.target && idOf(e.target) === id);
+    return this.byId.get(targetKey(target));
   }
 }
 
@@ -147,8 +190,12 @@ export class LinkIndex {
     if (!(await this.fs.stat(dir))) return { entries: out, unreadable };
     const files: { path: string }[] = [];
     for await (const entry of this.fs.walk(dir)) if (entry.kind === "file" && suffixes.some((s) => entry.path.endsWith(s))) files.push(entry);
-    // Read together, not one after another: one IPC round trip each held the workspace load.
-    const reads = await Promise.allSettled(files.map((entry) => this.fs.readText(entry.path)));
+    // Read in bounded batches: avoids serial IPC stalls without flooding the host.
+    const reads: PromiseSettledResult<string>[] = [];
+    for (let i = 0; i < files.length; i += SCAN_READ_CONCURRENCY) {
+      const batch = files.slice(i, i + SCAN_READ_CONCURRENCY);
+      reads.push(...(await Promise.allSettled(batch.map((entry) => this.fs.readText(entry.path)))));
+    }
     for (const [i, entry] of files.entries()) {
       const read = reads[i]!;
       let id: string | undefined;
