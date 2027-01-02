@@ -351,6 +351,7 @@ pub struct InkRecogniser {
     ready_timeout: Duration,
     diagnostic: Diagnostic,
     slot: Arc<Mutex<Slot>>,
+    start_gate: tokio::sync::Mutex<()>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -414,6 +415,7 @@ impl InkRecogniser {
             ready_timeout: options.ready_timeout,
             diagnostic: options.on_diagnostic,
             slot: Arc::new(Mutex::new(Slot::default())),
+            start_gate: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -524,44 +526,63 @@ impl InkRecogniser {
             .filter(|session| session.shared.is_open())
     }
 
-    fn live_or_start(&self) -> Option<Arc<Session>> {
-        let mut slot = lock_or_recover(&self.slot);
-        if slot.disposed {
-            return None;
+    async fn live_or_start(&self) -> Option<Arc<Session>> {
+        if let Some(session) = self.live_session() {
+            return Some(session);
         }
-        // Drop a dead session so its child is killed; the next call starts a fresh one.
-        if slot
-            .session
-            .as_ref()
-            .is_some_and(|session| !session.shared.is_open())
-        {
-            slot.session = None;
-        }
-        if slot.session.is_none()
-            && let Some(executable) = self.executable.as_deref()
-        {
-            match (self.spawner)(executable) {
-                Ok((writer, reader)) => {
-                    slot.session = Some(Session::start(
-                        writer,
-                        reader,
-                        Arc::clone(&self.diagnostic),
-                        Arc::downgrade(&self.slot),
-                    ));
+        let _start = self.start_gate.lock().await;
+        let executable = {
+            let mut slot = lock_or_recover(&self.slot);
+            if slot.disposed {
+                return None;
+            }
+            // Drop a dead session so its child is killed; the next call starts a fresh one.
+            if slot
+                .session
+                .as_ref()
+                .is_some_and(|session| !session.shared.is_open())
+            {
+                slot.session = None;
+            }
+            if let Some(session) = slot.session.clone() {
+                return Some(session);
+            }
+            self.executable.clone()?
+        };
+        let spawner = Arc::clone(&self.spawner);
+        let spawned = {
+            let executable = executable.clone();
+            tokio::task::spawn_blocking(move || spawner(&executable))
+                .await
+                .unwrap_or_else(|err| Err(io::Error::other(err)))
+        };
+        match spawned {
+            Ok((writer, reader)) => {
+                let mut slot = lock_or_recover(&self.slot);
+                if slot.disposed {
+                    return None;
                 }
-                Err(error) => (self.diagnostic)(&format!(
+                let session = Session::start(
+                    writer,
+                    reader,
+                    Arc::clone(&self.diagnostic),
+                    Arc::downgrade(&self.slot),
+                );
+                slot.session = Some(Arc::clone(&session));
+                Some(session)
+            }
+            Err(error) => {
+                (self.diagnostic)(&format!(
                     "{INK_START_FAILED} {}: {error}",
                     executable.display()
-                )),
+                ));
+                None
             }
         }
-        slot.session
-            .clone()
-            .filter(|session| session.shared.is_open())
     }
 
     async fn ready_session(&self) -> Option<Arc<Session>> {
-        let session = self.live_or_start()?;
+        let session = self.live_or_start().await?;
         let mut ready = session.shared.ready.subscribe();
         let outcome = tokio::time::timeout(
             self.ready_timeout,

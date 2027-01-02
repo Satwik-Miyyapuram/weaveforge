@@ -93,8 +93,16 @@ export function createObsidianEnvironment(
 
   const vault = new ObsidianVault(api, "WeaveForge");
   const metadataCache = new ObsidianMetadataCache(vault);
+  track(() => metadataCache.dispose());
   const settingTabs: ObsidianSettingTabHandle[] = [];
   const routeByPath = new Map<string, string>();
+  const pruneRoutes = () => {
+    while (routeByPath.size > 100) {
+      const oldest = routeByPath.keys().next().value;
+      if (oldest === undefined) break;
+      routeByPath.delete(oldest);
+    }
+  };
   const savedRoutes = api.settings.get("obsidian:routes");
   if (savedRoutes && typeof savedRoutes === "object" && !Array.isArray(savedRoutes)) {
     for (const [p, href] of Object.entries(savedRoutes as Record<string, unknown>)) {
@@ -104,10 +112,11 @@ export function createObsidianEnvironment(
         vault.registerFile(norm);
       }
     }
+    pruneRoutes();
   }
   const persistRoutes = () => {
-    const entries = [...routeByPath.entries()].slice(-100);
-    api.settings.set("obsidian:routes", Object.fromEntries(entries));
+    pruneRoutes();
+    api.settings.set("obsidian:routes", Object.fromEntries(routeByPath.entries()));
   };
   let activeFile: TFile | null = null;
 
@@ -193,6 +202,7 @@ export function createObsidianEnvironment(
       if (!rawPath) return;
       const file = vault.registerFile(rawPath);
       if (typeof info.href === "string" && info.href) {
+        routeByPath.delete(file.path);
         routeByPath.set(file.path, info.href);
         persistRoutes();
       }
@@ -212,7 +222,8 @@ export function createObsidianEnvironment(
           : [];
       for (const p of paths) {
         const norm = normalizePath(p);
-        if (!norm || norm.startsWith(".weaveforge/")) continue;
+        const lower = norm.toLowerCase();
+        if (!norm || lower === ".weaveforge" || lower.startsWith(".weaveforge/")) continue;
         const file = vault.registerFile(norm);
         vault.trigger("modify", file);
       }
@@ -525,10 +536,15 @@ export function createObsidianEnvironment(
             host.append(content);
             view.containerEl = host;
             view.contentEl = content;
+            void view.load();
             void view.onOpen();
             return () => {
               workspace.detachLeaf(leaf);
-              void view.onClose();
+              try {
+                void Promise.resolve(view.onClose()).catch(() => {});
+              } finally {
+                view.unload();
+              }
             };
           },
         }),
@@ -762,6 +778,7 @@ export function runObsidianPluginBundle(
       }
       await Promise.all(env.vault.getMarkdownFiles().slice(0, 200).map((f) => env.metadataCache.indexFile(f)));
       instance = new PluginCtor(env.app, manifest);
+      track(() => instance?.unload?.());
       await (typeof instance.load === "function" ? instance.load() : instance.onload?.());
     },
     onunload() {

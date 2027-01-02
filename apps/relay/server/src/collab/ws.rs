@@ -606,30 +606,21 @@ async fn on_update(
     if comments_only && !may_comment(client) {
         return send_text(socket, protocol::denied_json("read-only")).await;
     }
-    let log_handle = room.log_handle.clone();
-    let log_len = match tokio::task::spawn_blocking(move || log_handle.byte_len()).await {
-        Ok(Ok(len)) => len,
-        Ok(Err(err)) => {
-            eprintln!("collab log length: {err}");
-            return send_text(socket, protocol::denied_json("log-unreadable")).await;
-        }
-        Err(err) => {
-            eprintln!("collab log length task: {err}");
-            return send_text(socket, protocol::denied_json("log-unreadable")).await;
-        }
-    };
     let outcome = {
         let mut inner = room.inner.lock().await;
         apply_locked(
             &mut inner,
             &update,
-            log_len,
             comments_only.then_some(client.user.as_str()),
         )
     };
     match outcome {
-        Ok(()) => {
-            append_log_async(room, update.clone()).await;
+        Ok(version) => {
+            if let Err(error) = append_log_async(room, version, update.clone()).await {
+                eprintln!("collab log append {}: {error}", room.item_id);
+                let _ = send_text(socket, protocol::denied_json("storage")).await;
+                return false;
+            }
             room.send(Event::Binary {
                 from: client.id,
                 bytes: protocol::update_frame(update),
@@ -646,18 +637,20 @@ async fn on_update(
 }
 
 /// Offloads the fsynced log append to the blocking pool under `room.log_io` so the room
-/// mutex and Tokio worker threads are never blocked on disk syncs.
-async fn append_log_async(room: &Room, update: Vec<u8>) {
+/// mutex and Tokio worker threads are never blocked on disk syncs. Skips appending when
+/// `finish_persist` or log compaction already covered `version` or the room was retired.
+async fn append_log_async(room: &Room, version: u64, update: Vec<u8>) -> std::io::Result<()> {
     let _log_io = room.log_io.lock().await;
-    if room.inner.lock().await.retired {
-        return;
+    {
+        let inner = room.inner.lock().await;
+        if inner.retired || version <= inner.persisted_version {
+            return Ok(());
+        }
     }
     let handle = room.log_handle.clone();
-    match tokio::task::spawn_blocking(move || handle.append(&update)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => eprintln!("collab log append: {error}"),
-        Err(error) => eprintln!("collab log append task: {error}"),
-    }
+    tokio::task::spawn_blocking(move || handle.append(&update))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 /// Whether a read-only client may still send comment updates: it has comment access and
@@ -666,14 +659,14 @@ fn may_comment(client: &Client) -> bool {
     client.permission.can_comment() && client.client_format >= client.format_version
 }
 
-/// Decodes and applies one update in memory; the reason string is what the client is told.
+/// Decodes and applies one update in memory; returns the new room version on success,
+/// or the reason string to tell the client on refusal.
 /// From a `commenter`, an update that changes anything but their own comments is refused.
 fn apply_locked(
     inner: &mut RoomInner,
     update: &[u8],
-    log_len: u64,
     commenter: Option<&str>,
-) -> Result<(), &'static str> {
+) -> Result<u64, &'static str> {
     if inner.retired {
         return Err("stale");
     }
@@ -683,10 +676,7 @@ fn apply_locked(
     if inner.status == DocStatus::Closing {
         return Err("closing");
     }
-    let unsaved = inner
-        .unsaved_bytes
-        .max(log_len.saturating_sub(inner.log_mark));
-    if doc_too_large(inner.base_len, unsaved, update.len()) {
+    if doc_too_large(inner.base_len, inner.unsaved_bytes, update.len()) {
         return Err("too-large");
     }
     if let Some(author) = commenter
@@ -703,10 +693,10 @@ fn apply_locked(
         .apply_update(decoded)
         .map_err(|_| "bad-update")?;
     inner.dirty = true;
-    inner.version = inner.version.wrapping_add(1);
+    inner.version = inner.version.saturating_add(1);
     let added = u64::try_from(update.len()).unwrap_or(u64::MAX);
     inner.unsaved_bytes = inner.unsaved_bytes.saturating_add(added);
-    Ok(())
+    Ok(inner.version)
 }
 
 /// Handles one lease or other text frame from the client.
@@ -1033,5 +1023,66 @@ mod budget_tests {
         assert!(client.take_sync_slot(10_000));
         assert!(!client.sync_slot_ready(10_000));
         assert!(client.sync_slot_ready(11_000));
+    }
+
+    #[tokio::test]
+    async fn append_log_async_skips_already_persisted_versions() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("wf-ws-skip-{}-{nanos}", std::process::id()));
+        let log = crate::collab::update_log::UpdateLog::open(&dir, "doc-1").expect("open log");
+        let log_handle = log.handle();
+        let inner = RoomInner {
+            doc: yrs::Doc::new(),
+            epoch: 1,
+            format_version: 1,
+            kind: "note".to_owned(),
+            owner: "u1".to_owned(),
+            status: DocStatus::Open,
+            dirty: false,
+            version: 2,
+            persisted_version: 2,
+            lease: crate::collab::lease::LeaseBook::new(10_000),
+            log,
+            clients: 0,
+            retired: false,
+            shutting_down: false,
+            base_len: 0,
+            log_mark: 0,
+            unsaved_bytes: 0,
+        };
+        let room = Room {
+            item_id: "doc-1".to_owned(),
+            project_id: None,
+            saving: tokio::sync::Mutex::new(()),
+            log_io: tokio::sync::Mutex::new(()),
+            writer_db: tokio::sync::Mutex::new(()),
+            log_handle,
+            inner: tokio::sync::Mutex::new(inner),
+            tx: tokio::sync::broadcast::channel(8).0,
+        };
+        append_log_async(&room, 2, b"already-saved".to_vec())
+            .await
+            .expect("skip persisted version");
+        assert!(
+            room.inner
+                .lock()
+                .await
+                .log
+                .read_all()
+                .expect("read log")
+                .is_empty(),
+            "already-persisted version must not append to truncated log"
+        );
+        append_log_async(&room, 3, b"fresh".to_vec())
+            .await
+            .expect("append newer version");
+        assert_eq!(
+            room.inner.lock().await.log.read_all().expect("read log"),
+            vec![b"fresh".to_vec()]
+        );
+        drop(room);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

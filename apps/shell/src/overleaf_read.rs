@@ -466,7 +466,10 @@ pub async fn overleaf_read_with(
     if !is_project_id(&project_id) {
         return Err(INVALID_PROJECT_ID.to_owned());
     }
-    let stored = secrets.read("overleaf-token").map_err(error_text)?;
+    let stored = secrets
+        .queued(|s| s.read("overleaf-token"))
+        .await
+        .map_err(error_text)?;
     let Some(token) = stored.filter(|t| !t.is_empty()) else {
         return Err(NO_TOKEN.to_owned());
     };

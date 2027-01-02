@@ -42,7 +42,12 @@ function readJson(file) {
 function isLoopbackUrl(value) {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    return (
+      url.protocol === "http:" &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
+      !url.username &&
+      !url.password
+    );
   } catch {
     return false;
   }
@@ -166,8 +171,23 @@ async function handleBatch(batch) {
 }
 
 function write(message) {
-  if (message) process.stdout.write(`${JSON.stringify(message)}\n`);
+  if (!message) return;
+  try {
+    process.stdout.write(`${JSON.stringify(message)}\n`);
+  } catch (error) {
+    if (error?.code === "EPIPE" || error?.code === "ERR_STREAM_DESTROYED") {
+      process.exit(0);
+    }
+    log(`stdout write failed: ${error?.message ?? error}`);
+  }
 }
+
+process.stdout.on("error", (error) => {
+  if (error?.code === "EPIPE" || error?.code === "ERR_STREAM_DESTROYED") {
+    process.exit(0);
+  }
+  log(`stdout error: ${error?.message ?? error}`);
+});
 
 const MAX_PENDING_HIGH = 64;
 const MAX_PENDING_LOW = 16;
@@ -175,18 +195,24 @@ const MAX_PENDING_LOW = 16;
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 let queue = Promise.resolve();
 let pending = 0;
+let closed = false;
 
 function enqueue(task) {
   pending += 1;
   if (pending > MAX_PENDING_HIGH) {
-    process.stdin.pause();
+    lines.pause();
   }
-  queue = queue.then(task).finally(() => {
-    pending -= 1;
-    if (pending <= MAX_PENDING_LOW) {
-      process.stdin.resume();
-    }
-  });
+  queue = queue
+    .then(task)
+    .catch((error) => {
+      log(error?.stack ?? String(error));
+    })
+    .finally(() => {
+      pending -= 1;
+      if (!closed && pending <= MAX_PENDING_LOW) {
+        lines.resume();
+      }
+    });
 }
 
 lines.on("line", (line) => {
@@ -220,5 +246,6 @@ lines.on("line", (line) => {
   }));
 });
 lines.on("close", () => {
-  void queue.then(() => process.exit(0));
+  closed = true;
+  void queue.finally(() => process.exit(0));
 });

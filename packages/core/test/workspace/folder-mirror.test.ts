@@ -600,3 +600,33 @@ test("a failed fs.remove does not report the path as removed", async () => {
 
   assert.equal(second.removed.includes(lockedPath), false);
 });
+
+test("mirrorWorkspace deduplicates mkdirp per directory and batches pre-reads", async () => {
+  const fs = new CountingFs();
+  const mkdirCounts = new Map<string, number>();
+  const origMkdirp = fs.mkdirp.bind(fs);
+  fs.mkdirp = async (dir: string) => {
+    mkdirCounts.set(dir, (mkdirCounts.get(dir) ?? 0) + 1);
+    return origMkdirp(dir);
+  };
+  let inFlightReads = 0;
+  let maxInFlightReads = 0;
+  const origReadText = fs.readText.bind(fs);
+  fs.readText = async (p: string) => {
+    inFlightReads += 1;
+    maxInFlightReads = Math.max(maxInFlightReads, inFlightReads);
+    try {
+      await Promise.resolve();
+      return await origReadText(p);
+    } finally {
+      inFlightReads -= 1;
+    }
+  };
+
+  const pages = Array.from({ length: 10 }, (_, i) => note(`n${i}`, `Note ${i}`, `Body ${i}`));
+  const result = await mirrorWorkspace(snapshot({ vaultPages: pages }), fs, { project: THESIS });
+
+  assert.equal(result.written.filter((p) => p.includes("/notes/")).length, 10);
+  assert.equal(mkdirCounts.get(at("notes")), 1, "notes directory should only be created once");
+  assert.ok(maxInFlightReads > 1, "target file reads should run in parallel batches");
+});

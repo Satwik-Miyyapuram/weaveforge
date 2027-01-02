@@ -88,7 +88,7 @@ async fn project_from_files(vault: &VaultState, search: &str) -> LocalApiRespons
 /// The project object in `workspace.json`; `None` when the file is absent or not JSON.
 pub(super) async fn workspace_project(vault: &VaultState) -> Result<Option<Value>, String> {
     let vault = vault.clone();
-    let read = tokio::task::spawn_blocking(move || vault.lock().read_text(WORKSPACE_JSON))
+    let read = tokio::task::spawn_blocking(move || vault.read().read_text(WORKSPACE_JSON))
         .await
         .unwrap_or_else(|_| Err(TASK_FAILED.to_owned()))?;
     Ok(read.and_then(|text| serde_json::from_str::<Value>(&text).ok()))

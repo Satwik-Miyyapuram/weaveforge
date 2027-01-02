@@ -63,6 +63,9 @@ pub struct RoomInner {
     pub dirty: bool,
     /// Bumped on every applied update, so a save can tell whether updates arrived while it ran.
     pub version: u64,
+    /// Highest `version` already captured by a completed save or log compaction; `append_log_async`
+    /// skips appending versions `<=` this so a late append cannot orphan bytes after a truncate.
+    pub persisted_version: u64,
     /// The write-back lease.
     pub lease: LeaseBook,
     /// The update log on disk.
@@ -360,6 +363,7 @@ pub async fn open_room(state: &CollabState, row: DocRow) -> Result<Arc<Room>, St
         status: row.status,
         dirty: opened.replayed,
         version: 0,
+        persisted_version: 0,
         lease: LeaseBook::new(state.config.lease_ms),
         log: opened.log,
         clients: 0,
@@ -457,6 +461,7 @@ async fn finish_persist(room: &Room, snap: &SaveSnapshot) -> Result<(), String> 
         inner.base_len = saved_len;
         inner.log_mark = snap.mark;
         inner.unsaved_bytes = inner.unsaved_bytes.saturating_sub(snap.unsaved_bytes);
+        inner.persisted_version = inner.persisted_version.max(snap.version);
         inner.version == snap.version
     };
     if !same_version {
@@ -487,12 +492,12 @@ async fn maybe_compact_log(room: &Room, saved_len: u64) -> Result<(), String> {
     if log_len <= saved_len.saturating_mul(2) {
         return Ok(());
     }
-    let (full, compacted_unsaved) = {
+    let (full, compacted_unsaved, compacted_version) = {
         let inner = room.inner.lock().await;
         if inner.retired {
             return Ok(());
         }
-        (encode_full(&inner.doc), inner.unsaved_bytes)
+        (encode_full(&inner.doc), inner.unsaved_bytes, inner.version)
     };
     let full_len = u64::try_from(full.len()).unwrap_or(u64::MAX);
     let handle = room.log_handle.clone();
@@ -506,6 +511,7 @@ async fn maybe_compact_log(room: &Room, saved_len: u64) -> Result<(), String> {
         inner.base_len = 0;
         inner.log_mark = 0;
         inner.unsaved_bytes = full_len.saturating_add(added_during_compact);
+        inner.persisted_version = inner.persisted_version.max(compacted_version);
     }
     Ok(())
 }

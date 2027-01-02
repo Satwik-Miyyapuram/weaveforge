@@ -360,7 +360,7 @@ async fn lead_download(leader: &Leader, ask: &Ask<'_>, range: Option<String>) ->
                 let reply = serve_disk(part.clone(), range, cap)
                     .await
                     .unwrap_or_else(|| bare(BAD_GATEWAY));
-                let _ = std::fs::remove_file(&part);
+                let _ = tokio::fs::remove_file(&part).await;
                 reply
             }
             Err(status) => bare(status),
@@ -498,8 +498,13 @@ async fn download(ask: &Ask<'_>, file: &Path) -> Result<Stored, u16> {
             let written = part.file.metadata().await.map(|m| m.len()).unwrap_or(0);
             drop(part.file.into_std().await);
             if !failed.keep || written == 0 {
-                let _ = std::fs::remove_file(&part.path);
-                prune_empty(&part.path, ask.root);
+                let path = part.path;
+                let root = ask.root.to_path_buf();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = std::fs::remove_file(&path);
+                    prune_empty(&path, &root);
+                })
+                .await;
             }
             Err(failed.status)
         }
@@ -522,7 +527,7 @@ fn prune_empty(file: &Path, root: &Path) {
 async fn finish(part: Part, file: &Path) -> Stored {
     // Closed first: Windows cannot rename a file that is still open.
     drop(part.file.into_std().await);
-    if std::fs::rename(&part.path, file).is_ok() {
+    if tokio::fs::rename(&part.path, file).await.is_ok() {
         Stored::At(file.to_path_buf())
     } else {
         Stored::Stray(part.path)

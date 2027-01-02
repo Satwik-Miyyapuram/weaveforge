@@ -223,3 +223,45 @@ test("assertSafeWorkspacePath blocks .weaveforge/local regardless of case", () =
   assert.throws(() => assertSafeWorkspacePath("sub/.WEAVEFORGE/Local/key"), /restricted/);
   assert.equal(assertSafeWorkspacePath("notes/local.md"), "notes/local.md");
 });
+
+test("api.network.fetch blocks redirect bypass to unauthorized hosts and strips auth cross-origin", async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const netManifest: ModManifest = {
+    ...manifest,
+    permissions: ["network:allowed.example", "network:cdn.example"],
+  };
+  const h = fakeHost();
+  h.host.networkFetch = async (url, init) => {
+    seen.push({ url, init });
+    if (url === "https://allowed.example/to-loopback") {
+      return new Response(null, { status: 302, headers: { location: "http://127.0.0.1:27123/mcp" } });
+    }
+    if (url === "https://allowed.example/to-cdn") {
+      return new Response(null, { status: 302, headers: { location: "https://cdn.example/data" } });
+    }
+    if (url === "https://allowed.example/loop") {
+      return new Response(null, { status: 302, headers: { location: "https://allowed.example/loop" } });
+    }
+    return new Response("ok", { status: 200 });
+  };
+  const { api } = createModApi(netManifest, h.host);
+
+  await assert.rejects(
+    () => api.network.fetch("https://allowed.example/to-loopback"),
+    /network:127\.0\.0\.1:27123/,
+  );
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.init?.redirect, "manual");
+
+  seen.length = 0;
+  const res = await api.network.fetch("https://allowed.example/to-cdn", {
+    headers: { Authorization: "Bearer secret", Accept: "application/json" },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(seen.length, 2);
+  const hop2Headers = new Headers(seen[1]!.init?.headers);
+  assert.equal(hop2Headers.get("authorization"), null);
+  assert.equal(hop2Headers.get("accept"), "application/json");
+
+  await assert.rejects(() => api.network.fetch("https://allowed.example/loop"), /Too many redirects/);
+});

@@ -15,7 +15,7 @@ pub enum Mode {
 /// `Files` when a folder is open, else `Unavailable`.
 #[must_use]
 pub fn folder_mode(vault: &VaultState) -> Mode {
-    if vault.lock().root().is_some() {
+    if vault.read().root().is_some() {
         Mode::Files
     } else {
         Mode::Unavailable

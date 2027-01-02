@@ -2,6 +2,7 @@
 //! object calls in `apps/web/src/storage/providers/s3/s3-blob-store.ts`.
 
 use std::fmt::Write as _;
+use std::time::Duration;
 
 use hmac::{Hmac, Mac};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
@@ -14,6 +15,8 @@ use crate::capped_body::read_capped;
 
 const UNREACHABLE: &str = "Object store unreachable.";
 const OCTET_STREAM: &str = "application/octet-stream";
+/// Total per-request timeout for S3/R2 object transfers.
+const S3_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// One S3-compatible bucket the relay talks to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,6 +230,7 @@ async fn send(
     });
     let mut request = client
         .request(method, url)
+        .timeout(S3_TIMEOUT)
         .header("x-amz-date", amz.as_str())
         .header("x-amz-content-sha256", payload.as_str())
         .header(AUTHORIZATION, auth)

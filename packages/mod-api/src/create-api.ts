@@ -409,19 +409,89 @@ export function createModApi(manifest: ModManifest, host: ModHost): { api: ModAp
     },
     network: {
       async fetch(url, init) {
-        let hostName: string;
-        try {
-          const parsed = new URL(url);
-          if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-            throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
+        const parseAllowedUrl = (rawUrl: string): { parsed: URL; hostName: string } => {
+          try {
+            const parsed = new URL(rawUrl);
+            if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+              throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
+            }
+            const hostName = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
+            return { parsed, hostName };
+          } catch (err) {
+            throw err instanceof Error ? err : new Error(`Invalid URL: ${rawUrl}`);
           }
-          hostName = parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;
-        } catch (err) {
-          throw err instanceof Error ? err : new Error(`Invalid URL: ${url}`);
-        }
-        requirePerm(`network:${hostName}`, `fetch ${hostName}`);
+        };
+
         const fn = host.networkFetch ?? ((u: string, i?: RequestInit) => fetch(u, i));
-        return fn(url, init);
+        const requestedRedirect = init?.redirect ?? "follow";
+        let { parsed: currentParsed, hostName } = parseAllowedUrl(url);
+        requirePerm(`network:${hostName}`, `fetch ${hostName}`);
+
+        if (requestedRedirect === "error" || requestedRedirect === "manual") {
+          return fn(url, { ...init, redirect: requestedRedirect });
+        }
+
+        const MAX_REDIRECTS = 5;
+        let currentUrl = url;
+        let currentInit: RequestInit = { ...init, redirect: "manual" };
+
+        for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
+          const res = await fn(currentUrl, currentInit);
+          const isRedirect =
+            res.status === 301 ||
+            res.status === 302 ||
+            res.status === 303 ||
+            res.status === 307 ||
+            res.status === 308;
+          const location = isRedirect ? res.headers.get("location") : null;
+          if (!isRedirect || !location) return res;
+
+          if (hops === MAX_REDIRECTS) {
+            void res.body?.cancel?.().catch(() => {});
+            throw new Error("Too many redirects");
+          }
+
+          let nextHref: string;
+          try {
+            nextHref = new URL(location, currentUrl).href;
+          } catch {
+            void res.body?.cancel?.().catch(() => {});
+            throw new Error(`Invalid redirect URL: ${location}`);
+          }
+          const next = parseAllowedUrl(nextHref);
+          requirePerm(`network:${next.hostName}`, `fetch ${next.hostName}`);
+          void res.body?.cancel?.().catch(() => {});
+
+          const method = (currentInit.method ?? "GET").toUpperCase();
+          const downgradeToGet =
+            res.status === 303 || ((res.status === 301 || res.status === 302) && method === "POST");
+          const crossOrigin = next.parsed.origin !== currentParsed.origin;
+
+          let nextHeaders = currentInit.headers;
+          if (nextHeaders && (crossOrigin || downgradeToGet)) {
+            const headers = new Headers(nextHeaders);
+            if (crossOrigin) {
+              headers.delete("authorization");
+              headers.delete("cookie");
+              headers.delete("proxy-authorization");
+            }
+            if (downgradeToGet) {
+              headers.delete("content-type");
+              headers.delete("content-length");
+            }
+            nextHeaders = headers;
+          }
+
+          currentInit = {
+            ...currentInit,
+            ...(downgradeToGet ? { method: "GET", body: undefined } : {}),
+            ...(nextHeaders !== undefined ? { headers: nextHeaders } : {}),
+            redirect: "manual",
+          };
+          currentParsed = next.parsed;
+          currentUrl = nextHref;
+        }
+        throw new Error("Too many redirects");
       },
     },
     files: {

@@ -66,7 +66,8 @@ export async function obsidianRequestUrl(
       ? undefined
       : { method: request.method, headers: request.headers, body: request.body };
   const res = await fetchFn(url, init);
-  const text = await res.text();
+  const arrayBuffer = await res.arrayBuffer();
+  const text = new TextDecoder().decode(arrayBuffer);
   let json: unknown = undefined;
   try {
     json = JSON.parse(text);
@@ -77,7 +78,7 @@ export async function obsidianRequestUrl(
   res.headers.forEach((v, k) => {
     headers[k] = v;
   });
-  return { status: res.status, headers, text, json, arrayBuffer: new TextEncoder().encode(text).buffer };
+  return { status: res.status, headers, text, json, arrayBuffer };
 }
 
 export class ObsidianScope {

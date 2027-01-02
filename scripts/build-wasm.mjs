@@ -15,7 +15,8 @@
  *     npm run build:wasm
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -51,10 +52,63 @@ const artifactRel = wasmArtifactPath(profile);
 const pkgDir = path.join(repoRoot, WASM_PKG_DIR);
 const stampFile = path.join(pkgDir, ".stamp.json");
 const outputFiles = ["wf_wasm_bg.wasm", "wf_wasm.js", "wf_wasm.d.ts"];
+function mergeEncodedRustflags(env, extraFlags) {
+  const existing = env.CARGO_ENCODED_RUSTFLAGS
+    ? env.CARGO_ENCODED_RUSTFLAGS.split("\x1f").filter(Boolean)
+    : env.RUSTFLAGS
+      ? env.RUSTFLAGS.trim().split(/\s+/).filter(Boolean)
+      : [];
+  return [...existing, ...extraFlags].join("\x1f");
+}
+
+function lockedClosureHash(lockFile, rootName) {
+  if (!existsSync(lockFile)) return "missing";
+  const lockText = readFileSync(lockFile, "utf8");
+  const blocks = lockText.split(/\r?\n(?=\[\[package\]\]\r?\n)/).filter((b) => b.startsWith("[[package]]"));
+  const byKey = new Map();
+  const byName = new Map();
+  for (const raw of blocks) {
+    const block = raw.replace(/\r\n/g, "\n").trim();
+    const name = /^name = "([^"]+)"/m.exec(block)?.[1];
+    const version = /^version = "([^"]+)"/m.exec(block)?.[1];
+    if (!name || !version) continue;
+    const depsBlock = /^dependencies = \[([\s\S]*?)\]/m.exec(block)?.[1] ?? "";
+    const deps = [...depsBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const entry = { key: `${name} ${version}`, block, deps };
+    byKey.set(entry.key, entry);
+    const list = byName.get(name) ?? [];
+    list.push(entry);
+    byName.set(name, list);
+  }
+  const roots = byName.get(rootName);
+  if (!roots?.length) return createHash("sha256").update(lockText).digest("hex");
+  const visited = new Map();
+  const stack = [...roots];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (visited.has(cur.key)) continue;
+    visited.set(cur.key, cur.block);
+    for (const dep of cur.deps) {
+      const [depName, depVer] = dep.split(" ");
+      const targets = depVer && byKey.has(`${depName} ${depVer}`)
+        ? [byKey.get(`${depName} ${depVer}`)]
+        : (byName.get(depName) ?? []);
+      for (const t of targets) {
+        if (!visited.has(t.key)) stack.push(t);
+      }
+    }
+  }
+  const hash = createHash("sha256");
+  for (const key of [...visited.keys()].sort()) {
+    hash.update(visited.get(key));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
 const fingerprint = buildFingerprint({
   root: repoRoot,
   inputs: [
-    "Cargo.lock",
     "Cargo.toml",
     // The pinned compiler changes the module too.
     "rust-toolchain.toml",
@@ -72,6 +126,9 @@ const fingerprint = buildFingerprint({
     WF_WASM_OPT: process.env.WF_WASM_OPT ?? "",
     profile,
     wasmOpt: String(hasWasmOpt),
+    lockClosure: lockedClosureHash(path.join(repoRoot, "Cargo.lock"), "wf-wasm"),
+    CARGO_ENCODED_RUSTFLAGS: process.env.CARGO_ENCODED_RUSTFLAGS ?? "",
+    RUSTFLAGS: process.env.RUSTFLAGS ?? "",
   },
 });
 const outputs = outputFiles.map((f) => path.join(pkgDir, f));
@@ -109,9 +166,10 @@ const cargo = run(
   "inherit",
   {
     ...process.env,
-    // Encoded flags win over RUSTFLAGS and keep paths with spaces intact.
-    CARGO_ENCODED_RUSTFLAGS: remapFlags(process.env.CARGO_HOME ?? path.join(homedir(), ".cargo"), repoRoot).join(
-      "\x1f",
+    // Encoded flags win over RUSTFLAGS and keep paths with spaces intact; preserve caller flags.
+    CARGO_ENCODED_RUSTFLAGS: mergeEncodedRustflags(
+      process.env,
+      remapFlags(process.env.CARGO_HOME ?? path.join(homedir(), ".cargo"), repoRoot),
     ),
   },
 );

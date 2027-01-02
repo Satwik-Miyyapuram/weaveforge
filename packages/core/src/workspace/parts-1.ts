@@ -1,5 +1,5 @@
-import { INK_NOTE_TYPE } from "../ink/parts-2.js";
 import { WorkspacePathError } from "../shared/errors.js";
+import { mapLimit } from "../shared/parts.js";
 import { rust, type VaultPageBase } from "../shared/rust.js";
 import {
   DEFAULT_SYNC_BRANCH,
@@ -96,81 +96,14 @@ export interface ParsedEntity {
   body: string;
   path: string;
   fields: Record<string, string | number | boolean | string[]>;
+  /** `"canvas"` for a `.canvas` file; absent for markdown entities. */
+  kind?: "canvas" | (string & {});
+  /** True for a canvas whose folder id map is malformed. */
+  canvasMapBroken?: boolean;
 }
 
-// Every type has a directory, so the directory table lists them all. An ink
-// note declares its type in frontmatter as well as in its `.ink.md` suffix;
-// without the declaration the directory would win and a note with strokes would
-// import as a plain note — see the precedence note below.
-const KNOWN_TYPES = new Set<string>(Object.keys(ENTITY_DIRS));
-
-/**
- * Infer the type from the directory when frontmatter omits it: the first segment naming an entity
- * type wins, so both `notes/idea.md` and `msc-thesis--8d7317/notes/idea.md` read.
- */
-const DIR_TYPES: Record<string, WorkspaceEntityType> = Object.fromEntries(
-  (Object.entries(ENTITY_DIRS) as [WorkspaceEntityType, string][])
-    // `notes/` holds ink notes too, but a file there without a declaration is a note.
-    .filter(([type]) => type !== INK_NOTE_TYPE)
-    .map(([type, dir]) => [dir, type]),
-);
-
 export function parseWorkspaceFile(path: string, content: string): ParsedEntity | null {
-  const segments = path.split("/");
-  // `.weaveforge/` at the root, or beside a project's files: bookkeeping either
-  // way, and never an entity.
-  if (segments.includes(WORKSPACE_META_DIR) || !path.endsWith(".md")) return null;
-  if (segments[segments.length - 1] === "README.md") return null;
-
-  const { frontmatter, body } = rust().readFrontmatter(content);
-  const declared = rust().frontmatterString(frontmatter, "weaveforge-type");
-  const fromDir = DIR_TYPES[segments[0] ?? ""] ?? DIR_TYPES[segments[1] ?? ""];
-  // Frontmatter, then the directory, then the filename suffix. The suffix is
-  // last because a file dragged into another directory is what its directory
-  // says it is, and it is present at all so a loose `ideas.note.md` still
-  // imports as a note.
-  const type =
-    declared && KNOWN_TYPES.has(declared)
-      ? (declared as WorkspaceEntityType)
-      : (fromDir ?? (rust().parseKindSuffix(path) as WorkspaceEntityType | undefined));
-  if (!type) return null;
-
-  const fileName = path.split("/").pop() ?? path;
-  const title =
-    rust().frontmatterString(frontmatter, "title") ??
-    // Fall back to the filename minus any id suffix, so a hand-created
-    // `notes/My idea.md` imports with a sensible title.
-    rust().stripKindSuffix(fileName).replace(/--[a-zA-Z0-9]{1,8}$/, "");
-
-  const fields: ParsedEntity["fields"] = {};
-  for (const [key, value] of Object.entries(frontmatter)) {
-    if (key === "weaveforge-id" || key === "weaveforge-type" || key === "title") continue;
-    fields[key] = value as ParsedEntity["fields"][string];
-  }
-
-  // An ink note is stored as a note whose body starts with the ink header (see
-  // `ink-note.ts`), so the folder's `ink_page` comes back as a `vault_page` with
-  // its frontmatter ink keys folded into that line. The importer then treats it
-  // as the note it is, and the strokes stay in `<name>.ink/` where they were.
-  if (type === INK_NOTE_TYPE) {
-    return {
-      id: rust().frontmatterString(frontmatter, "weaveforge-id"),
-      type: "vault_page",
-      title: title.trim() || "Untitled",
-      body: rust().writeInkNoteBody(rust().readInkNoteMeta(frontmatter), body.trimStart()),
-      path,
-      fields,
-    };
-  }
-
-  return {
-    id: rust().frontmatterString(frontmatter, "weaveforge-id"),
-    type,
-    title: title.trim() || "Untitled",
-    body: body.trimStart(),
-    path,
-    fields,
-  };
+  return (rust().parseWorkspaceFolder({ [path]: content })[0] as ParsedEntity | undefined) ?? null;
 }
 
 /**
@@ -414,14 +347,13 @@ export async function mirrorWorkspace(
   const bases: Record<string, VaultPageBase> = {};
   let unchanged = 0;
 
-  /**
-   * The file on disk, when it is a reader's edit rather than the app's content.
-   * `known` is the text already read for this path, so it is not read twice.
-   */
-  const editedSinceBase = async (path: string, content: string, known?: string): Promise<boolean> => {
+  const READ_CHUNK = 64;
+  const IO_CONCURRENCY = 16;
+
+  /** True when the file on disk is a reader's edit rather than the app's last write. */
+  const isEditedSinceBase = (path: string, content: string, onDisk: string | null): boolean => {
     const recorded = options.base?.[path];
     if (recorded === undefined) return false;
-    const onDisk = known ?? (await fs.readText(path).catch(() => null));
     if (onDisk === null || onDisk === content) return false;
     return rust().digestText(onDisk) !== recorded;
   };
@@ -435,9 +367,47 @@ export async function mirrorWorkspace(
     if (prior !== undefined) mirrored[path] = prior;
   };
 
-  for (const [path, content] of Object.entries(files)) {
+  const createdDirs = new Set<string>();
+  const dirPromises = new Map<string, Promise<void>>();
+  const ensureDir = (dir: string): Promise<void> => {
+    if (!dir || createdDirs.has(dir)) return Promise.resolve();
+    let pending = dirPromises.get(dir);
+    if (!pending) {
+      pending = fs.mkdirp(dir).then(
+        () => {
+          createdDirs.add(dir);
+          dirPromises.delete(dir);
+        },
+        (err) => {
+          dirPromises.delete(dir);
+          throw err;
+        },
+      );
+      dirPromises.set(dir, pending);
+    }
+    return pending;
+  };
+
+  const readTextsBatched = async (paths: readonly string[]): Promise<Map<string, string | null>> => {
+    const out = new Map<string, string | null>();
+    // Bounded chunks started in the same microtask coalesce in desktop.ts's batchedRead (vaultReadMany).
+    for (let i = 0; i < paths.length; i += READ_CHUNK) {
+      const chunk = paths.slice(i, i + READ_CHUNK);
+      const texts = await Promise.all(chunk.map((p) => fs.readText(p).catch(() => null)));
+      for (let j = 0; j < chunk.length; j += 1) {
+        out.set(chunk[j]!, texts[j]!);
+      }
+    }
+    return out;
+  };
+
+  const fileEntries = Object.entries(files);
+  const existingTexts = await readTextsBatched(fileEntries.map(([p]) => p));
+
+  const toWrite: { path: string; content: string; current: string | null }[] = [];
+  for (const [path, content] of fileEntries) {
     // One read answers "is it there" and "what does it say"; null is missing.
-    const current = await fs.readText(path).catch(() => null);
+    const current = existingTexts.get(path) ?? null;
     if (current !== null) {
       if (current === content || rust().unstampForCompare(path, current) === rust().unstampForCompare(path, content)) {
         mirrored[path] = rust().digestText(current);
@@ -450,63 +420,91 @@ export async function mirrorWorkspace(
       // wrote this path before and the file has moved on since, that difference
       // is the reader's edit: leave it, and say so.
       // The root README is shared by every project's mirror, so it never matches one project's base.
-      if (!rust().isAppOwnedPath(path) && (await editedSinceBase(path, content, current))) {
+      if (!rust().isAppOwnedPath(path) && isEditedSinceBase(path, content, current)) {
         hold(path);
         continue;
       }
     }
+    toWrite.push({ path, content, current });
+  }
+
+  const writeOutcomes = await mapLimit(toWrite, IO_CONCURRENCY, async ({ path, content, current }) => {
     // Root-level files (README.md) have no directory to create, and "." is not
     // a valid workspace path.
     const dir = path.split("/").slice(0, -1).join("/");
-    if (dir) await fs.mkdirp(dir);
+    await ensureDir(dir);
     // Checked against what was read above: an edit that landed since is kept and held.
     if (fs.writeTextIf) {
       if (!(await fs.writeTextIf(path, content, current))) {
-        hold(path);
-        continue;
+        return { path, content, held: true as const };
       }
     } else {
       await fs.writeFile(path, content);
     }
-    mirrored[path] = rust().digestText(content);
-    const noteBase = rust().vaultPageBase(path, content);
-    if (noteBase) bases[path] = noteBase;
-    written.push(path);
+    return { path, content, held: false as const };
+  });
+
+  for (const outcome of writeOutcomes) {
+    if (outcome.held) {
+      hold(outcome.path);
+      continue;
+    }
+    mirrored[outcome.path] = rust().digestText(outcome.content);
+    const noteBase = rust().vaultPageBase(outcome.path, outcome.content);
+    if (noteBase) bases[outcome.path] = noteBase;
+    written.push(outcome.path);
   }
 
-  if (options.fetchAsset) {
-    for (const asset of assets) {
+  if (options.fetchAsset && assets.length > 0) {
+    const fetchAsset = options.fetchAsset;
+    const assetOutcomes = await mapLimit(assets, IO_CONCURRENCY, async (asset) => {
       // Assets are immutable once written: the storage path contains a uuid, so
       // a differing path means a different file. Re-fetching an existing one
       // would be a download for no reason.
       if (await fs.stat(asset.folderPath).catch(() => null)) {
-        unchanged += 1;
-        continue;
+        return "unchanged" as const;
       }
-      const bytes = await options.fetchAsset(asset.storagePath);
-      if (!bytes) continue;
+      const bytes = await fetchAsset(asset.storagePath);
+      if (!bytes) return "skipped" as const;
       const assetDir = asset.folderPath.split("/").slice(0, -1).join("/");
-      if (assetDir) await fs.mkdirp(assetDir);
+      await ensureDir(assetDir);
       await fs.writeFile(asset.folderPath, bytes);
-      written.push(asset.folderPath);
+      return "written" as const;
+    });
+    for (let i = 0; i < assets.length; i += 1) {
+      const outcome = assetOutcomes[i];
+      if (outcome === "unchanged") unchanged += 1;
+      else if (outcome === "written") written.push(assets[i]!.folderPath);
     }
   }
 
-  const current = new Set([...Object.keys(files), ...assets.map((a) => a.folderPath)]);
-  for (const path of options.previousPaths ?? []) {
-    if (current.has(path)) continue;
-    // An entity the workspace no longer has, but whose file the reader has since
-    // edited: the file is theirs now, and deleting it would be the mirror doing
-    // to a deletion what it must not do to a write.
-    if (await editedSinceBase(path, "")) {
-      hold(path);
-      continue;
+  const currentPaths = new Set([...Object.keys(files), ...assets.map((a) => a.folderPath)]);
+  const departed = (options.previousPaths ?? []).filter((path) => !currentPaths.has(path));
+  if (departed.length > 0) {
+    const departedWithBase = departed.filter((path) => options.base?.[path] !== undefined);
+    const departedTexts = departedWithBase.length > 0
+      ? await readTextsBatched(departedWithBase)
+      : new Map<string, string | null>();
+    const toRemove: string[] = [];
+    for (const path of departed) {
+      // An entity the workspace no longer has, but whose file the reader has since
+      // edited: the file is theirs now, and deleting it would be the mirror doing
+      // to a deletion what it must not do to a write.
+      if (isEditedSinceBase(path, "", departedTexts.get(path) ?? null)) {
+        hold(path);
+        continue;
+      }
+      toRemove.push(path);
     }
-    const ok = await fs.remove(path).then(
-      () => true,
-      () => false,
+    const removeOutcomes = await mapLimit(toRemove, IO_CONCURRENCY, (path) =>
+      fs.remove(path).then(
+        () => true,
+        () => false,
+      ),
     );
-    if (ok) removed.push(path);
+    for (let i = 0; i < toRemove.length; i += 1) {
+      if (removeOutcomes[i]) removed.push(toRemove[i]!);
+    }
   }
 
   return { written, removed, unchanged, heldBack, mirrored, bases };

@@ -619,3 +619,31 @@ async fn public_network_shape() {
         Ok(vec!["::1".to_owned()])
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hung_dns_resolution_respects_timeout() {
+    struct HangingDns;
+    impl Network for HangingDns {
+        async fn resolve(&self, _host: &str) -> Result<Vec<String>, String> {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            Ok(vec!["127.0.0.1".to_owned()])
+        }
+
+        fn is_allowed(&self, address: &str) -> bool {
+            address == "127.0.0.1"
+        }
+
+        fn shape(&self, _url: &Url) -> Result<(), UrlRejection> {
+            Ok(())
+        }
+    }
+
+    let started = std::time::Instant::now();
+    let f = safe_fetch_via(&HangingDns, "http://slow.test/", &options(2, 1000, 150))
+        .await
+        .unwrap_err();
+    assert_eq!(f.kind, FailKind::Unreachable);
+    assert_eq!(f.status, 504);
+    assert_eq!(f.message, TOO_SLOW);
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

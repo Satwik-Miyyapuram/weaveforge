@@ -587,7 +587,9 @@ pub async fn vault_write(
     blocking(state.inner(), move |session| {
         check_text_write(&path, &contents)?;
         watch.note_self_write(&path, contents.as_bytes());
-        session.write_text(&path, &contents)
+        session
+            .write_text(&path, &contents)
+            .inspect_err(|_| watch.forget_self(&path))
     })
     .await
     .map_err(ShellError::from)
@@ -611,7 +613,11 @@ pub async fn vault_write_if(
     blocking(state.inner(), move |session| {
         check_text_write(&path, &contents)?;
         watch.note_self_write(&path, contents.as_bytes());
-        session.write_text_if(&path, &contents, expected.as_deref())
+        let written = session.write_text_if(&path, &contents, expected.as_deref());
+        if !matches!(written, Ok(true)) {
+            watch.forget_self(&path);
+        }
+        written
     })
     .await
     .map_err(ShellError::from)
@@ -716,7 +722,9 @@ pub async fn vault_remove(
     let watch = watch.inner().clone();
     blocking(state.inner(), move |session| {
         watch.note_self_remove(&path);
-        session.remove(&path)
+        session
+            .remove(&path)
+            .inspect_err(|_| watch.forget_self(&path))
     })
     .await
     .map_err(ShellError::from)

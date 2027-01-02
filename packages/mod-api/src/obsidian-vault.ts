@@ -192,7 +192,7 @@ export class ObsidianVault extends Events {
     this.name = vaultName;
     this.adapter = {
       getName: () => this.name,
-      exists: async (p) => (await this.api.workspace.readText(normalizePath(p))) !== null,
+      exists: async (p) => (await this.api.workspace.stat(normalizePath(p))) !== null,
       read: async (p) => {
         const text = await this.api.workspace.readText(normalizePath(p));
         if (text === null) throw new Error(`File not found: ${p}`);
@@ -238,14 +238,47 @@ export class ObsidianVault extends Events {
 
   /** Preload file index from WeaveForge's workspace so sync getters work immediately. */
   async refreshIndex(): Promise<void> {
+    const MAX_INDEXED_FILES = 10_000;
+    const INDEX_CONCURRENCY = 8;
+    const SKIP_DIRS = new Set([".weaveforge", ".git"]);
     try {
-      const entries = await this.api.workspace.list();
-      this.fileCache.clear();
-      for (const entry of entries) {
-        if (entry.isDir) continue;
-        const norm = normalizePath(entry.path);
-        this.fileCache.set(norm, new TFile(this, norm));
+      const rootEntries = await this.api.workspace.list();
+      const nextCache = new Map<string, TFile>();
+      const pendingDirs: string[] = [];
+      const visitedDirs = new Set<string>();
+
+      const collect = (entries: readonly { name: string; path: string; isDir: boolean }[]) => {
+        for (const entry of entries) {
+          const norm = normalizePath(entry.path);
+          if (!norm || norm === "/") continue;
+          const segName = (entry.name || norm.split("/").pop() || "").toLowerCase();
+          if (entry.isDir) {
+            if (SKIP_DIRS.has(segName) || visitedDirs.has(norm)) continue;
+            visitedDirs.add(norm);
+            pendingDirs.push(norm);
+          } else {
+            if (nextCache.size >= MAX_INDEXED_FILES) continue;
+            if (norm.toLowerCase().split("/").some((s) => SKIP_DIRS.has(s))) continue;
+            nextCache.set(norm, new TFile(this, norm));
+          }
+        }
+      };
+
+      collect(rootEntries);
+
+      while (pendingDirs.length > 0 && nextCache.size < MAX_INDEXED_FILES) {
+        const batch = pendingDirs.splice(0, INDEX_CONCURRENCY);
+        const results = await Promise.all(
+          batch.map((dir) => this.api.workspace.list(dir).catch(() => [])),
+        );
+        for (const entries of results) {
+          collect(entries);
+          if (nextCache.size >= MAX_INDEXED_FILES) break;
+        }
       }
+
+      this.fileCache.clear();
+      for (const [k, v] of nextCache) this.fileCache.set(k, v);
     } catch {
       // Workspace may not be open yet or read permission omitted.
     }
@@ -408,8 +441,15 @@ export function parseYaml(yaml: string): Record<string, unknown> {
 }
 
 function parseScalar(raw: string): unknown {
-  if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
-    return raw.slice(1, -1);
+  if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw.slice(1, -1);
+    }
+  }
+  if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
+    return raw.slice(1, -1).replace(/''/g, "'");
   }
   if (raw === "true") return true;
   if (raw === "false") return false;
@@ -418,13 +458,33 @@ function parseScalar(raw: string): unknown {
   return raw;
 }
 
+function formatYamlScalar(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean" || typeof v === "number") return String(v);
+  if (typeof v === "string") {
+    if (
+      v.length > 0 &&
+      (/^\s|\s$/.test(v) ||
+        /[\r\n\t#"'\\[\]{}]/.test(v) ||
+        /:(?:\s|$)/.test(v) ||
+        /^[&*!|>%@`?,-]/.test(v) ||
+        /^(?:true|false|null|~|yes|no|on|off)$/i.test(v) ||
+        /^-?\d+(?:\.\d+)?$/.test(v))
+    ) {
+      return JSON.stringify(v);
+    }
+    return v;
+  }
+  return JSON.stringify(v);
+}
+
 export function stringifyYaml(obj: Record<string, unknown>): string {
   return Object.entries(obj)
     .map(([k, v]) => {
       if (Array.isArray(v)) {
-        return `${k}:\n${v.map((item) => `  - ${String(item)}`).join("\n")}`;
+        return `${k}:\n${v.map((item) => `  - ${formatYamlScalar(item)}`).join("\n")}`;
       }
-      return `${k}: ${String(v ?? "")}`;
+      return `${k}: ${formatYamlScalar(v)}`;
     })
     .join("\n");
 }
@@ -454,9 +514,38 @@ function parseMarkdownMetadata(markdown: string): CachedMetadata {
 /** Obsidian-compatible `MetadataCache` populated lazily from vault markdown files. */
 export class ObsidianMetadataCache extends Events {
   private readonly cache = new Map<string, CachedMetadata>();
+  private readonly vaultRefs: EventRef[] = [];
 
   constructor(private readonly vault: ObsidianVault) {
     super();
+    this.vaultRefs.push(
+      vault.on("delete", (file) => {
+        if (file && typeof (file as TAbstractFile).path === "string") {
+          this.cache.delete(normalizePath((file as TAbstractFile).path));
+        }
+      }),
+      vault.on("rename", (file, oldPath) => {
+        if (typeof oldPath !== "string") return;
+        const oldNorm = normalizePath(oldPath);
+        const prev = this.cache.get(oldNorm);
+        this.cache.delete(oldNorm);
+        if (prev && file && typeof (file as TAbstractFile).path === "string") {
+          this.cache.set(normalizePath((file as TAbstractFile).path), prev);
+        }
+      }),
+      vault.on("modify", (file) => {
+        if (file && typeof (file as TAbstractFile).path === "string") {
+          this.cache.delete(normalizePath((file as TAbstractFile).path));
+        }
+      }),
+    );
+  }
+
+  dispose(): void {
+    for (const ref of this.vaultRefs.splice(0)) {
+      this.vault.offref(ref);
+    }
+    this.cache.clear();
   }
 
   async indexFile(file: TFile): Promise<CachedMetadata | null> {

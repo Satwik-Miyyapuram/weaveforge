@@ -13,7 +13,6 @@ use super::mcp_draft::canonical_ai_tool_name;
 use super::mcp_projects::resolve_projects;
 use super::mcp_read::PROTOCOL_VERSION;
 use super::mcp_tools::{TrackingSetup, tools, tracking_setup, tracking_tool};
-use super::verified::{Mode, folder_mode};
 use super::{BoxFuture, McpHome, McpRouter, SemanticRanker};
 use crate::vault::VaultState;
 
@@ -43,14 +42,20 @@ impl LocalMcp {
     }
 
     /// The app's project names: the open folder's top-level folders, none when no folder is open.
-    fn project_names(&self) -> Vec<String> {
-        if folder_mode(&self.vault) != Mode::Files {
-            return Vec::new();
-        }
-        resolve_projects(&self.vault.lock())
-            .into_iter()
-            .map(|project| project.name)
-            .collect()
+    async fn project_names(&self) -> Vec<String> {
+        let vault = self.vault.clone();
+        tokio::task::spawn_blocking(move || {
+            let session = vault.read();
+            if session.root().is_none() {
+                return Vec::new();
+            }
+            resolve_projects(&session)
+                .into_iter()
+                .map(|project| project.name)
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Tracking help when the token may log runs and Connect has run (TS `trackingFor`).
@@ -59,7 +64,7 @@ impl LocalMcp {
         if !allowed {
             return None;
         }
-        let projects = self.project_names();
+        let projects = self.project_names().await;
         Some(TrackingSetup {
             api_url: home.api_url.clone(),
             token_file: home.token_file.clone(),

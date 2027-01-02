@@ -161,8 +161,14 @@ pub async fn app_storage_clear(
             "That is not a folder this app can clear.".to_owned(),
         ));
     };
+    let log = log.inner().clone();
     let done = match area {
-        "log" => log.clear(),
+        "log" => {
+            let log = log.clone();
+            tokio::task::spawn_blocking(move || log.clear())
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)))
+        }
         id => match folder(&app, id) {
             Some(dir) => tokio::task::spawn_blocking(move || clear_dir(&dir))
                 .await
@@ -170,15 +176,23 @@ pub async fn app_storage_clear(
             None => Ok(()),
         },
     };
-    done.map_err(|e| {
-        log.record(
-            crate::app_log::LogLevel::Warn,
-            "storage",
-            &format!("Could not clear {id}"),
-            Some(&e.to_string()),
-        );
-        ShellError::from("Some files could not be deleted. They may be in use; close what uses them and try again.".to_owned())
-    })
+    if let Err(e) = done {
+        let detail = e.to_string();
+        let _ = tokio::task::spawn_blocking(move || {
+            log.record(
+                crate::app_log::LogLevel::Warn,
+                "storage",
+                &format!("Could not clear {id}"),
+                Some(&detail),
+            );
+        })
+        .await;
+        return Err(ShellError::from(
+            "Some files could not be deleted. They may be in use; close what uses them and try again."
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Removes the files an experiment saved on this computer, once the experiment is deleted.

@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, COOKIE, SET_COOKIE};
+use reqwest::header::{CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, SET_COOKIE};
 use serde_json::{Value, json};
 use wf_core::overleaf_workshop::{cdn_pdf_url, parse_overleaf_meta, pdf_domain_allowed};
 
@@ -360,7 +360,9 @@ impl OverleafApi {
                 if left.is_zero() {
                     return Err(incomplete("ran out of time"));
                 }
-                request = request.timeout(left.min(self.request_total));
+                request = request
+                    .header(RANGE, format!("bytes={}-", out.len()))
+                    .timeout(left.min(self.request_total));
             }
             // Before any reply was taken, a failure is Overleaf out of reach; after, a cut-off PDF.
             let response = request.send().await.map_err(|err| {

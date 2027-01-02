@@ -4,7 +4,7 @@ use std::collections::{HashSet, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
 use crate::util::lock_or_recover;
@@ -59,7 +59,12 @@ pub struct AppLogEntry {
 /// Deviations from the TS module: appends are synchronous under a `Mutex`, not a
 /// queued promise chain; there is no console capture, so callers use `record`;
 /// the directory, home folder and clock are injected so tests are deterministic.
+#[derive(Clone)]
 pub struct AppLog {
+    inner: Arc<AppLogInner>,
+}
+
+struct AppLogInner {
     state: Mutex<State>,
     path: PathBuf,
     home: Option<Regex>,
@@ -148,13 +153,15 @@ impl AppLog {
     #[must_use]
     pub fn new(dir: &Path, home: &str) -> Self {
         Self {
-            state: Mutex::new(State {
-                entries: VecDeque::new(),
-                bytes: 0,
-                degraded: false,
+            inner: Arc::new(AppLogInner {
+                state: Mutex::new(State {
+                    entries: VecDeque::new(),
+                    bytes: 0,
+                    degraded: false,
+                }),
+                path: dir.join(LOG_FILE),
+                home: home_redactor(home),
             }),
-            path: dir.join(LOG_FILE),
-            home: home_redactor(home),
         }
     }
 
@@ -177,11 +184,14 @@ impl AppLog {
             at,
             level,
             source: source.to_owned(),
-            message: clip(&redact(self.home.as_ref(), message), MAX_MESSAGE_CHARS),
+            message: clip(
+                &redact(self.inner.home.as_ref(), message),
+                MAX_MESSAGE_CHARS,
+            ),
             // An empty detail is omitted, as in the TS module.
             detail: detail
                 .filter(|text| !text.is_empty())
-                .map(|text| clip(&redact(self.home.as_ref(), text), MAX_DETAIL_CHARS)),
+                .map(|text| clip(&redact(self.inner.home.as_ref(), text), MAX_DETAIL_CHARS)),
         };
         let Ok(json) = serde_json::to_string(&entry) else {
             return;
@@ -190,7 +200,7 @@ impl AppLog {
         let mut guard = self.lock();
         let state = &mut *guard;
         hold(state, entry);
-        append(&self.path, state, &line);
+        append(&self.inner.path, state, &line);
     }
 
     /// The entries held in memory, oldest first.
@@ -204,7 +214,7 @@ impl AppLog {
     pub fn restore_from_disk(&self) {
         // Read under the lock, so a record in between cannot leave `bytes` stale.
         let mut guard = self.lock();
-        let Ok(text) = fs::read_to_string(&self.path) else {
+        let Ok(text) = fs::read_to_string(&self.inner.path) else {
             return;
         };
         let state = &mut *guard;
@@ -235,7 +245,7 @@ impl AppLog {
         match OpenOptions::new()
             .write(true)
             .truncate(true)
-            .open(&self.path)
+            .open(&self.inner.path)
         {
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -249,11 +259,11 @@ impl AppLog {
     /// Where the file is.
     #[must_use]
     pub fn path(&self) -> &Path {
-        &self.path
+        &self.inner.path
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        lock_or_recover(&self.state)
+        lock_or_recover(&self.inner.state)
     }
 }
 

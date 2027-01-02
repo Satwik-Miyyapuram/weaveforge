@@ -72,14 +72,44 @@ impl<N: Network + 'static> Resolve for PublicResolver<N> {
     }
 }
 
+/// Failure inside [`PublicResolver`], preserved in reqwest's error source chain so
+/// [`reach_failure`] keeps the exact refusal/resolution status and message.
+#[derive(Debug)]
+enum ResolveError {
+    Private(String),
+    Empty(String),
+    Failed { host: String, error: String },
+}
+
+impl std::fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Private(host) => write!(f, "{host} does not resolve to public addresses only"),
+            Self::Empty(host) => write!(f, "{host} resolved to no addresses"),
+            Self::Failed { host, error } => write!(f, "{host}: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
 /// Every address `host` resolves to, or an error unless `net` allows them all.
 async fn allowed_addresses<N: Network>(
     net: &N,
     host: &str,
 ) -> Result<Addrs, Box<dyn std::error::Error + Send + Sync>> {
-    let addresses = net.resolve(host).await?;
-    if addresses.is_empty() || !addresses.iter().all(|a| net.is_allowed(a)) {
-        return Err(format!("{host} does not resolve to public addresses only").into());
+    let addresses = net
+        .resolve(host)
+        .await
+        .map_err(|error| ResolveError::Failed {
+            host: host.to_owned(),
+            error,
+        })?;
+    if addresses.is_empty() {
+        return Err(Box::new(ResolveError::Empty(host.to_owned())));
+    }
+    if !addresses.iter().all(|a| net.is_allowed(a)) {
+        return Err(Box::new(ResolveError::Private(host.to_owned())));
     }
     let ips = addresses
         .iter()
@@ -198,6 +228,20 @@ pub async fn check_reachable<N: Network>(net: &N, url: &Url) -> Result<IpAddr, F
         .ok_or_else(unresolved)
 }
 
+/// Pre-flight check for the shared `PublicResolver`-backed client: validates URL shape and
+/// checks explicit IP literals (which reqwest dials without calling `Resolve`), avoiding a
+/// second DNS lookup for hostnames.
+fn check_public_preflight<N: Network>(net: &N, url: &Url) -> Result<(), FetchFailure> {
+    net.shape(url).map_err(refused)?;
+    let host = strip_brackets(url.host_str().unwrap_or(""));
+    if let Ok(ip) = host.parse::<IpAddr>()
+        && !net.is_allowed(&ip.to_string())
+    {
+        return Err(refused(UrlRejection::PrivateAddress));
+    }
+    Ok(())
+}
+
 /// Fetches `input` through `net`, following redirects one hop at a time and re-checking each.
 pub async fn safe_fetch_via<N: Network>(
     net: &N,
@@ -211,10 +255,19 @@ pub async fn safe_fetch_via<N: Network>(
         if remaining.is_zero() {
             return Err(too_slow());
         }
-        let address = check_reachable(net, &url).await?;
         let response = if net.use_shared_public_client() {
-            send_hop_shared(&url, remaining, &options.accept).await?
+            check_public_preflight(net, &url)?;
+            tokio::time::timeout(remaining, send_hop_shared(&url, remaining, &options.accept))
+                .await
+                .map_err(|_| too_slow())??
         } else {
+            let address = tokio::time::timeout(remaining, check_reachable(net, &url))
+                .await
+                .map_err(|_| too_slow())??;
+            let remaining = options.limits.timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() {
+                return Err(too_slow());
+            }
             send_hop(&url, address, remaining, &options.accept).await?
         };
         if response.status().is_redirection() {
@@ -368,6 +421,17 @@ fn host_with_port(url: &Url) -> String {
 /// A network error on one hop, shown in the "could not be reached" form.
 /// A timeout says so; any other error goes to the log, not to the user.
 fn reach_failure(url: &Url, error: &reqwest::Error) -> FetchFailure {
+    let mut source = std::error::Error::source(error);
+    while let Some(err) = source {
+        if let Some(resolve_err) = err.downcast_ref::<ResolveError>() {
+            return match resolve_err {
+                ResolveError::Private(_) => refused(UrlRejection::PrivateAddress),
+                ResolveError::Empty(_) => unresolved(),
+                ResolveError::Failed { host, error } => could_not_resolve(host, error),
+            };
+        }
+        source = err.source();
+    }
     let host = host_with_port(url);
     if error.is_timeout() {
         return could_not_reach(format!(

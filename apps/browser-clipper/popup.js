@@ -24,6 +24,7 @@ async function callMcp(apiUrl, apiToken, method, params = {}) {
     method: "POST",
     headers,
     redirect: "error",
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params }),
   });
   if (!res.ok) {

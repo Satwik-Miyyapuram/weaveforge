@@ -352,9 +352,18 @@ async fn partial_without_end_hits_round_cap_and_is_err() {
         .iter()
         .map(|range| response(206, &[("Content-Range", range.as_str())], b"ab"))
         .collect();
-    let (got, sent) = download(replies).await;
+    let up = serve(vec![("/build/output.pdf", replies)]).await;
+    let got = api(&up)
+        .get_file_from_clsi(&identity("a=1"), "/build/output.pdf", "g", None, None)
+        .await;
     assert_eq!(got.expect_err("error"), INCOMPLETE);
-    assert_eq!(sent, 100);
+    let sent = up.seen();
+    assert_eq!(sent.len(), 100);
+    assert_eq!(sent[0].header("range"), None);
+    for (round, req) in sent.iter().enumerate().skip(1) {
+        let expected = format!("bytes={}-", 2 * round);
+        assert_eq!(req.header("range"), Some(expected.as_str()));
+    }
 }
 
 /// A 206 must say which bytes it holds; without that the parts cannot be put in order.
@@ -440,13 +449,24 @@ async fn partial_past_content_range_total_is_err() {
 
 #[tokio::test]
 async fn partials_reaching_content_range_total_are_ok() {
-    let (got, sent) = download(vec![
-        response(206, &[("Content-Range", "bytes 0-1/4")], b"ab"),
-        response(206, &[("Content-Range", "bytes 2-3/4")], b"cd"),
-    ])
+    let up = serve(vec![(
+        "/build/output.pdf",
+        vec![
+            response(206, &[("Content-Range", "bytes 0-1/6")], b"ab"),
+            response(206, &[("Content-Range", "bytes 2-3/6")], b"cd"),
+            response(206, &[("Content-Range", "bytes 4-5/6")], b"ef"),
+        ],
+    )])
     .await;
-    assert_eq!(got.expect("file"), b"abcd".to_vec());
-    assert_eq!(sent, 2);
+    let got = api(&up)
+        .get_file_from_clsi(&identity("a=1"), "/build/output.pdf", "g", None, None)
+        .await;
+    assert_eq!(got.expect("file"), b"abcdef".to_vec());
+    let sent = up.seen();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0].header("range"), None);
+    assert_eq!(sent[1].header("range"), Some("bytes=2-"));
+    assert_eq!(sent[2].header("range"), Some("bytes=4-"));
 }
 
 #[tokio::test]

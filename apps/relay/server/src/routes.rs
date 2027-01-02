@@ -392,9 +392,12 @@ async fn arxiv(
 
 /// Whether to trust the `cf-connecting-ip` header (only when deployed behind Cloudflare).
 fn trust_cf_connecting_ip() -> bool {
-    std::env::var("TRUST_CF_CONNECTING_IP")
-        .ok()
-        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+    static TRUST_CF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TRUST_CF.get_or_init(|| {
+        std::env::var("TRUST_CF_CONNECTING_IP")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true"))
+    })
 }
 
 /// Client IP for unauthenticated per-IP rate limiting (Cloudflare edge when

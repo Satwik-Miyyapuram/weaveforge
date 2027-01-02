@@ -259,20 +259,27 @@ test("onMenuChange fires when the window is resized, as maximise and restore do"
 test("onMenuChange stops listening when unsubscribed, even before the listen settles", async () => {
   let unlistened = 0;
   let release: (() => void) | undefined;
+  let handler: ((payload: unknown) => void) | undefined;
   const events: DesktopEvents = {
-    listen: (event) =>
+    listen: (event, cb) =>
       event === MENU_CHANGE_EVENT
         ? new Promise((resolve) => {
+            handler = cb;
             release = () => resolve(() => unlistened++);
           })
         : Promise.resolve(() => {}),
   };
   const bridge = desktopBridge(fakeCommands().cmds, events, info);
-  const stop = bridge.onMenuChange!(() => {});
+  let fired = 0;
+  const stop = bridge.onMenuChange!(() => fired++);
   stop();
+  // Calling stop twice is idempotent and any event arriving after stop is ignored.
+  stop();
+  handler?.({ width: 800, height: 600 });
   release!();
   await tick();
   assert.equal(unlistened, 1);
+  assert.equal(fired, 0);
 });
 
 test("tauriCore invoke forwards the command and args and answers the reply", async () => {

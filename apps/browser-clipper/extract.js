@@ -37,6 +37,23 @@ function isScholarlyHost(url) {
   }
 }
 
+function parseArxivYear(arxivId) {
+  const modern = /^(\d{2})(\d{2})\.\d{4,5}(?:v\d+)?$/i.exec(arxivId);
+  if (modern) {
+    const yy = Number(modern[1]);
+    const mm = Number(modern[2]);
+    if (mm >= 1 && mm <= 12) return 2000 + yy;
+    return null;
+  }
+  const legacy = /^[a-z-]+\/(\d{2})(\d{2})\d{3}$/i.exec(arxivId);
+  if (legacy) {
+    const yy = Number(legacy[1]);
+    const mm = Number(legacy[2]);
+    if (mm >= 1 && mm <= 12) return yy >= 91 ? 1900 + yy : 2000 + yy;
+  }
+  return null;
+}
+
 /** Parses structured paper & note metadata from a page snapshot. */
 export function extractClipMetadata(snapshot) {
   const url = String(snapshot?.url || "").trim();
@@ -45,9 +62,9 @@ export function extractClipMetadata(snapshot) {
     ? snapshot.citationAuthors.map((a) => String(a).trim()).filter(Boolean)
     : [];
 
+  const arxivMatch = ARXIV_RE.exec(url);
   let doi = extractValidDoi(snapshot?.citationDoi);
   if (!doi) {
-    const arxivMatch = ARXIV_RE.exec(url);
     if (arxivMatch) {
       doi = `10.48550/arXiv.${arxivMatch[1].replace(/v\d+$/i, "")}`;
     } else {
@@ -58,14 +75,22 @@ export function extractClipMetadata(snapshot) {
 
   let year = null;
   const rawDate = String(snapshot?.citationDate || "").trim();
-  const yearMatch = /\b(19|20)\d{2}\b/.exec(rawDate) || /\b(19|20)\d{2}\b/.exec(url);
-  if (yearMatch) {
-    const parsed = Number(yearMatch[0]);
+  const dateYearMatch = /\b(19|20)\d{2}\b/.exec(rawDate);
+  if (dateYearMatch) {
+    const parsed = Number(dateYearMatch[0]);
     if (parsed >= 1900 && parsed <= 2100) year = parsed;
+  } else if (arxivMatch) {
+    year = parseArxivYear(arxivMatch[1]);
+  } else {
+    const urlYearMatch = /\b(19|20)\d{2}\b/.exec(url);
+    if (urlYearMatch) {
+      const parsed = Number(urlYearMatch[0]);
+      if (parsed >= 1900 && parsed <= 2100) year = parsed;
+    }
   }
 
   const isScholarly = Boolean(
-    doi || ARXIV_RE.test(url) || authors.length > 0 || isScholarlyHost(url),
+    doi || arxivMatch || authors.length > 0 || isScholarlyHost(url),
   );
 
   const selection = String(snapshot?.selection || "").trim();
