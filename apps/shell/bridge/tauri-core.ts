@@ -16,6 +16,8 @@ export interface TauriInternals {
   invoke(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<unknown>;
   /** Registers a callback Tauri can call by the returned id. */
   transformCallback(cb: (event: { payload: unknown }) => void, once?: boolean): number;
+  /** Releases a previously registered callback id from `__TAURI_INTERNALS__`. */
+  unregisterCallback?(id: number): void;
 }
 
 /** `invoke` and `listen` bound to the given internals; the internals are a parameter so tests can fake them. */
@@ -38,13 +40,23 @@ export function tauriCore(internals: TauriInternals | undefined) {
   ): Promise<() => void> {
     if (!internals) throw new Error("Tauri internals are missing");
     const handlerId = internals.transformCallback((e) => handler(e.payload));
-    const eventId = await invokeCmd<number>("plugin:event|listen", {
-      event,
-      target: { kind: "Any" },
-      handler: handlerId,
-    });
+    let eventId: number;
+    try {
+      eventId = await invokeCmd<number>("plugin:event|listen", {
+        event,
+        target: { kind: "Any" },
+        handler: handlerId,
+      });
+    } catch (error) {
+      internals.unregisterCallback?.(handlerId);
+      throw error;
+    }
+    let unlistened = false;
     return () => {
-      void invokeCmd("plugin:event|unlisten", { event, eventId });
+      if (unlistened) return;
+      unlistened = true;
+      internals.unregisterCallback?.(handlerId);
+      void invokeCmd("plugin:event|unlisten", { event, eventId }).catch(() => {});
     };
   }
   return { invoke: invokeCmd, listen: listenEvent };
