@@ -180,6 +180,8 @@ export function CrtGlass() {
     return () => {
       detachActive();
       themeObserver.disconnect();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, []);
   return <canvas ref={ref} className="crt-glass" aria-hidden="true" />;

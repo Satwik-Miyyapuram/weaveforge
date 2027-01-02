@@ -78,8 +78,9 @@ export class WorkspaceSearch {
   private graph: WikiGraph | null = null;
   /** Link density of `graph`, for `graphStats`. */
   private density: GraphDensity | null = null;
-  /** Freshly extracted PDF texts indexed via `indexPdf` since the last build/detach. */
+  /** Freshly extracted PDF texts indexed via `indexPdf` while semantic projection is active. */
   private livePdfTexts = new Map<string, PdfIndexSource>();
+  private semanticProjected = false;
   private building: Promise<IWorkspaceSearchIndex> | null = null;
   /** The last refresh in line; the next one waits for it. */
   private refreshing: Promise<void> = Promise.resolve();
@@ -352,7 +353,10 @@ export class WorkspaceSearch {
    */
   setSemanticIndex(semantic: SemanticIndex | null): void {
     this.semantic = semantic;
-    if (!semantic) this.livePdfTexts.clear();
+    if (!semantic) {
+      this.livePdfTexts.clear();
+      this.semanticProjected = false;
+    }
   }
 
   get semanticReady(): boolean {
@@ -364,6 +368,7 @@ export class WorkspaceSearch {
    * stale after `refreshStale`/`indexPdf`, so vectors matched older text, and it doubled memory.
    */
   async projectionForSemantic(): Promise<readonly SearchDoc[]> {
+    this.semanticProjected = true;
     const snapshot = await this.deps.snapshot();
     const { texts } = await pruneMissingPaperTexts(this.deps.projectId(), snapshot);
     if (this.livePdfTexts.size === 0) return this.projectDocuments(snapshot, texts);
@@ -560,7 +565,7 @@ export class WorkspaceSearch {
   /** Record a PDF just added to the index, and pass it to the semantic arm. */
   private commitPdf(source: PdfIndexSource, previous: number, docs: SearchDoc[]): void {
     this.state.setPdfPageCount(source.paperId, source.pages.length);
-    this.livePdfTexts.set(source.paperId, source);
+    if (this.semanticProjected) this.livePdfTexts.set(source.paperId, source);
     this.state.documentCount = this.state.documentCount - previous + docs.length;
     // The `#` keeps paper `p1` from claiming the passages of paper `p10`.
     const prefix = `${readyCore().pdfIdPrefix(source.paperId)}#`;
@@ -630,6 +635,7 @@ export class WorkspaceSearch {
     this.index = null;
     this.builtForProject = undefined;
     this.livePdfTexts.clear();
+    this.semanticProjected = false;
     this.graph = null;
     this.density = null;
     this.prints = new Map();
