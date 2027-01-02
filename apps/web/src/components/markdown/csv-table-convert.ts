@@ -56,15 +56,30 @@ export function looksLikeTabularPaste(raw: string): boolean {
   return rows.every((r) => r.length === cols);
 }
 
-/** Converts pasted CSV/TSV into a GitHub-Flavored Markdown table. */
+/** Matches a numeric cell (optional sign, currency, thousands separators, decimals, sci notation, percent). */
+const NUMERIC_CELL =
+  /^(?:[-+]?[$£€]?\d{1,3}(?:[ ,]\d{3})*(?:\.\d+)?%?|[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?%?)$/;
+
+function isNumericColumn(bodyRows: string[][], col: number): boolean {
+  const sample = bodyRows.map((r) => (r[col] ?? "").trim()).filter(Boolean);
+  return sample.length > 0 && sample.every((v) => NUMERIC_CELL.test(v));
+}
+
+function escapeMdCell(cell: string): string {
+  const escaped = cell.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
+  return escaped.length === 0 ? " " : escaped;
+}
+
+/** Converts pasted CSV/TSV into a GitHub-Flavored Markdown table (right-aligning numeric columns). */
 export function delimitedToMarkdownTable(raw: string): string {
   const rows = parseDelimitedTable(raw);
   if (rows.length === 0) return "";
   const colCount = Math.max(...rows.map((r) => r.length));
-  const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => (r[i] ?? "").replace(/\|/g, "\\|"));
+  const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => escapeMdCell(r[i] ?? ""));
+  const bodyRows = rows.slice(1);
   const header = pad(rows[0]!);
-  const sep = Array.from({ length: colCount }, () => "---");
-  const body = rows.slice(1).map((r) => `| ${pad(r).join(" | ")} |`);
+  const sep = Array.from({ length: colCount }, (_, c) => (isNumericColumn(bodyRows, c) ? "---:" : "---"));
+  const body = bodyRows.map((r) => `| ${pad(r).join(" | ")} |`);
   return [`| ${header.join(" | ")} |`, `| ${sep.join(" | ")} |`, ...body].join("\n");
 }
 
@@ -75,11 +90,7 @@ export function delimitedToLatexTable(raw: string, caption?: string): string {
   const colCount = Math.max(...rows.map((r) => r.length));
   const pad = (r: string[]) => Array.from({ length: colCount }, (_, i) => escapeLatexCell(r[i] ?? ""));
   const bodyRows = rows.slice(1);
-  const colSpec = Array.from({ length: colCount }, (_, c) => {
-    const sample = bodyRows.map((r) => (r[c] ?? "").trim()).filter(Boolean);
-    const allNum = sample.length > 0 && sample.every((v) => /^-?\d+(\.\d+)?%?$/.test(v));
-    return allNum ? "r" : "l";
-  }).join("");
+  const colSpec = Array.from({ length: colCount }, (_, c) => (isNumericColumn(bodyRows, c) ? "r" : "l")).join("");
   const header = `${pad(rows[0]!).join(" & ")} \\\\`;
   const body = bodyRows.map((r) => `${pad(r).join(" & ")} \\\\`);
   const cap = caption?.trim() ? `\n\\caption{${escapeLatexCell(caption.trim())}}` : "";

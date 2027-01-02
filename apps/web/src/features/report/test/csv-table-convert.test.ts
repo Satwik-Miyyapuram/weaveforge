@@ -18,6 +18,7 @@ describe("inline CSV/TSV to Markdown and LaTeX table paste converter", () => {
     const csv = "Model,Val_Loss,Acc\nBaseline,0.42,87.1%\nOurs,0.34,91.2%";
     const md = delimitedToMarkdownTable(csv);
     assert.match(md, /\| Model \| Val_Loss \| Acc \|/);
+    assert.match(md, /\| --- \| ---: \| ---: \|/);
     assert.match(md, /\| Ours \| 0\.34 \| 91\.2% \|/);
 
     const tex = delimitedToLatexTable(csv, "Main results");
