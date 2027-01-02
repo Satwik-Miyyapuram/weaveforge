@@ -68,11 +68,18 @@ pub struct CitationPage {
     pub items: Vec<AnalysisPdfItem>,
 }
 
+/// Shared single-pass `(UPPER_CLASS, LETTER_CLASS)` regex bodies for `regex-lite`.
+static UNICODE_CLASSES: LazyLock<(String, String)> = LazyLock::new(build_unicode_classes);
+
 /// Upper-case letters (`\p{Lu}`) as the body of a regex class.
-pub(crate) static UPPER_CLASS: LazyLock<String> = LazyLock::new(|| class_body(is_upper));
+pub(crate) fn upper_class() -> &'static str {
+    &UNICODE_CLASSES.0
+}
 
 /// Letters (`\p{L}`) as the body of a regex class.
-pub(crate) static LETTER_CLASS: LazyLock<String> = LazyLock::new(|| class_body(is_letter));
+pub(crate) fn letter_class() -> &'static str {
+    &UNICODE_CLASSES.1
+}
 
 /// A name (`NAME`): optional particles, then a capitalised word or an initial.
 static NAME_RE: LazyLock<Option<Regex>> = LazyLock::new(|| compile(&name_pattern()).ok());
@@ -99,26 +106,41 @@ struct AuthorYearHit {
     year: String,
 }
 
-/// `\p{Lu}` for `regex-lite`, which has no Unicode classes: every matching code point as ranges.
-fn class_body(pred: fn(char) -> bool) -> String {
-    let mut out = String::new();
-    let mut run: Option<(char, char)> = None;
+/// Builds `\p{Lu}` and `\p{L}` regex class bodies in a single pass over Unicode scalars.
+fn build_unicode_classes() -> (String, String) {
+    let mut upper = String::new();
+    let mut letter = String::new();
+    let mut upper_run: Option<(char, char)> = None;
+    let mut letter_run: Option<(char, char)> = None;
     for c in '\0'..='\u{10FFFF}' {
-        if pred(c) {
-            run = Some(run.map_or((c, c), |(lo, _)| (lo, c)));
-        } else if let Some((lo, hi)) = run.take() {
-            out.push_str(&range_text(lo, hi));
+        if is_upper(c) {
+            upper_run = Some(upper_run.map_or((c, c), |(lo, _)| (lo, c)));
+        } else if let Some((lo, hi)) = upper_run.take() {
+            push_range(&mut upper, lo, hi);
+        }
+        if is_letter(c) {
+            letter_run = Some(letter_run.map_or((c, c), |(lo, _)| (lo, c)));
+        } else if let Some((lo, hi)) = letter_run.take() {
+            push_range(&mut letter, lo, hi);
         }
     }
-    if let Some((lo, hi)) = run {
-        out.push_str(&range_text(lo, hi));
+    if let Some((lo, hi)) = upper_run {
+        push_range(&mut upper, lo, hi);
     }
-    out
+    if let Some((lo, hi)) = letter_run {
+        push_range(&mut letter, lo, hi);
+    }
+    (upper, letter)
 }
 
-/// One `\x{lo}-\x{hi}` entry of a regex class.
-fn range_text(lo: char, hi: char) -> String {
-    format!("\\x{{{:X}}}-\\x{{{:X}}}", u32::from(lo), u32::from(hi))
+/// Appends one compact `\x{lo}` or `\x{lo}-\x{hi}` entry to a regex class body.
+fn push_range(out: &mut String, lo: char, hi: char) {
+    use std::fmt::Write;
+    if lo == hi {
+        let _ = write!(out, "\\x{{{:X}}}", u32::from(lo));
+    } else {
+        let _ = write!(out, "\\x{{{:X}}}-\\x{{{:X}}}", u32::from(lo), u32::from(hi));
+    }
 }
 
 /// True for `\p{Lu}`.
@@ -138,8 +160,8 @@ fn is_word_char(c: char) -> bool {
 
 /// The TS `NAME` pattern, with `\p{Lu}` and `\p{L}` spelled out as classes.
 fn name_pattern() -> String {
-    let upper = UPPER_CLASS.as_str();
-    let letter = LETTER_CLASS.as_str();
+    let upper = upper_class();
+    let letter = letter_class();
     format!(
         r"(?:(?:van|von|de|der|den|del|da|di|la|le|du|dos|das)\s+)*(?:[{upper}][{letter}'\x{{2019}}\x{{2d}}]+|[{upper}]\.)"
     )

@@ -8,7 +8,7 @@ use regex_lite::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::papers::js_regex::{compile, space_class};
-use crate::reader_analysis::citations::{LETTER_CLASS, UPPER_CLASS};
+use crate::reader_analysis::citations::{letter_class, upper_class};
 
 /// Which citation convention the body uses (`CitationStyle`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,8 +41,8 @@ fn js_space() -> String {
 /// `SURNAME`: capitalised, possibly with a particle, an apostrophe or a hyphen.
 fn surname() -> String {
     let s = js_space();
-    let upper = UPPER_CLASS.as_str();
-    let letter = LETTER_CLASS.as_str();
+    let upper = upper_class();
+    let letter = letter_class();
     format!(
         r"(?:(?:van|von|de|der|den|del|da|di|la|le|du|dos|das|te|ter|al|el|bin|ibn){s}+)*[{upper}][{letter}'\x{{2019}}\x{{2d}}]+"
     )
