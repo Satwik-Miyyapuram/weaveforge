@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createModApi, type ModHost } from "../src/create-api.js";
+import { assertSafeWorkspacePath, createModApi, type ModHost } from "../src/create-api.js";
 import type { ModManifest } from "../src/manifest.js";
 
 const manifest: ModManifest = {
@@ -215,4 +215,11 @@ test("an async command rejection is reported via host.reportError", async () => 
   command.run();
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(h.errors, ["mod-a: async command fail"]);
+});
+
+test("assertSafeWorkspacePath blocks .weaveforge/local regardless of case", () => {
+  assert.throws(() => assertSafeWorkspacePath(".weaveforge/local/tokens.json"), /restricted/);
+  assert.throws(() => assertSafeWorkspacePath(".WeaveForge/LOCAL/tokens.json"), /restricted/);
+  assert.throws(() => assertSafeWorkspacePath("sub/.WEAVEFORGE/Local/key"), /restricted/);
+  assert.equal(assertSafeWorkspacePath("notes/local.md"), "notes/local.md");
 });

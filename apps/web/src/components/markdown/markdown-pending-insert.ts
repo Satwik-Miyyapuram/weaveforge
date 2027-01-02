@@ -1,7 +1,7 @@
 "use client";
 
 import { StateEffect, StateField, EditorSelection, type Text } from "@codemirror/state";
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 
 /**
@@ -135,6 +135,16 @@ export function trackPending(view: EditorView, from: number, to: number, { dim =
   return id;
 }
 
+const destroyedViews = new WeakSet<EditorView>();
+const pendingLifecycle = ViewPlugin.fromClass(
+  class {
+    constructor(readonly view: EditorView) {}
+    destroy() {
+      destroyedViews.add(this.view);
+    }
+  },
+);
+
 /**
  * Swaps a tracked region for what finally arrived, wherever it has drifted to.
  *
@@ -149,6 +159,7 @@ export function resolvePending(view: EditorView, id: number, replacement: string
   const untouched = untouchedByView.get(view);
   const fresh = untouched?.get(id);
   untouched?.delete(id);
+  if (destroyedViews.has(view)) return;
   const region = view.state.field(pendingInserts, false)?.find((entry) => entry.id === id);
   if (!region) return;
   if (region.to <= region.from) {
@@ -195,4 +206,4 @@ export function resolvePending(view: EditorView, id: number, replacement: string
 }
 
 /** The extensions the machinery needs. */
-export const pendingInsertSupport = [pendingInserts, pendingTheme];
+export const pendingInsertSupport = [pendingInserts, pendingTheme, pendingLifecycle];

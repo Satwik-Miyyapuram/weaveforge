@@ -58,13 +58,14 @@ export function createObsidianPlatform() {
 
 export async function obsidianRequestUrl(
   request: string | { url: string; method?: string; headers?: Record<string, string>; body?: string },
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
 ) {
   const url = typeof request === "string" ? request : request.url;
   const init =
     typeof request === "string"
       ? undefined
       : { method: request.method, headers: request.headers, body: request.body };
-  const res = await fetch(url, init);
+  const res = await fetchFn(url, init);
   const text = await res.text();
   let json: unknown = undefined;
   try {

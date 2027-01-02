@@ -4,6 +4,7 @@ export interface EventRef {
   name: string;
   callback: (...args: unknown[]) => unknown;
   ctx?: unknown;
+  _source?: Events;
 }
 
 /** Obsidian-compatible event emitter. */
@@ -11,7 +12,7 @@ export class Events {
   private readonly handlers = new Map<string, Set<EventRef>>();
 
   on(name: string, callback: (...args: unknown[]) => unknown, ctx?: unknown): EventRef {
-    const ref: EventRef = { name, callback, ctx };
+    const ref: EventRef = { name, callback, ctx, _source: this };
     let bucket = this.handlers.get(name);
     if (!bucket) {
       bucket = new Set();
@@ -56,13 +57,13 @@ export class Component {
   private readonly _children = new Set<Component>();
   private readonly _cleanups: (() => void)[] = [];
 
-  load(): void {
+  load(): void | Promise<void> {
     if (this._loaded) return;
     this._loaded = true;
-    this.onload();
+    return this.onload();
   }
 
-  onload(): void {}
+  onload(): void | Promise<void> {}
 
   unload(): void {
     if (!this._loaded) return;
@@ -387,6 +388,7 @@ export function parseYaml(yaml: string): Record<string, unknown> {
     const colon = trimmed.indexOf(":");
     if (colon <= 0) continue;
     const key = trimmed.slice(0, colon).trim();
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const rest = trimmed.slice(colon + 1).trim();
     if (rest === "") {
       out[key] = [];

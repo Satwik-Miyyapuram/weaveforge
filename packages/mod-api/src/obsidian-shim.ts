@@ -637,7 +637,9 @@ export function createObsidianEnvironment(
     stringifyYaml,
     prepareSimpleSearch,
     prepareFuzzySearch,
-    requestUrl: obsidianRequestUrl,
+    requestUrl: (
+      request: Parameters<typeof obsidianRequestUrl>[0],
+    ) => obsidianRequestUrl(request, (url, init) => api.network.fetch(url, init)),
     getLinkpath: (linktext: string) => linktext.split("#")[0]!.split("|")[0]!.trim(),
     parseLinktext: (linktext: string) => {
       const [path = "", subpath = ""] = linktext.split("#");
@@ -696,6 +698,14 @@ export function looksLikeObsidianBundle(code: string): boolean {
   return /\brequire\s*\(\s*["']obsidian["']\s*\)/.test(code);
 }
 
+interface ObsidianPluginInstance {
+  load(): void | Promise<void>;
+  unload(): void;
+  onload?(): void | Promise<void>;
+}
+
+type ObsidianPluginCtor = new (app: unknown, manifest: ModManifest) => ObsidianPluginInstance;
+
 /**
  * Evaluates a CommonJS Obsidian plugin bundle (`main.js`), injects the
  * `obsidian` compatibility module backed by `api`, and returns a standard
@@ -718,51 +728,21 @@ export function runObsidianPluginBundle(
 
   const domGlobals = createObsidianDomGlobals();
   const factory = new Function(
-    "require",
-    "module",
-    "exports",
-    "app",
-    "moment",
-    "activeDocument",
-    "activeWindow",
-    "createFragment",
-    "createDiv",
-    "createSpan",
-    "createEl",
-    code,
-  ) as (
-    req: (id: string) => unknown,
-    mod: { exports: unknown },
-    exp: unknown,
-    app: unknown,
-    moment: unknown,
-    activeDocument: Document | undefined,
-    activeWindow: Window | undefined,
-    createFragment: typeof createObsidianFragment,
-    createDiv: typeof domGlobals.createDiv,
-    createSpan: typeof domGlobals.createSpan,
-    createEl: typeof domGlobals.createEl,
-  ) => void;
+    "require", "module", "exports", "app", "moment", "activeDocument", "activeWindow",
+    "createFragment", "createDiv", "createSpan", "createEl", code,
+  ) as (...args: unknown[]) => void;
   factory(
-    customRequire,
-    cjsModule,
-    cjsModule.exports,
-    env.app,
-    env.obsidian["moment"],
-    domGlobals.activeDocument,
-    domGlobals.activeWindow,
-    domGlobals.createFragment,
-    domGlobals.createDiv,
-    domGlobals.createSpan,
-    domGlobals.createEl,
+    customRequire, cjsModule, cjsModule.exports, env.app, env.obsidian["moment"],
+    domGlobals.activeDocument, domGlobals.activeWindow, domGlobals.createFragment,
+    domGlobals.createDiv, domGlobals.createSpan, domGlobals.createEl,
   );
 
-  const exported = cjsModule.exports as { default?: unknown } | (new (app: unknown, manifest: ModManifest) => { load(): void; unload(): void; onload?(): void | Promise<void> });
+  const exported = cjsModule.exports as { default?: unknown } | ObsidianPluginCtor;
   const PluginCtor =
     typeof exported === "function"
       ? exported
-      : typeof (exported as { default?: unknown })?.default === "function"
-        ? ((exported as { default: new (app: unknown, manifest: ModManifest) => { load(): void; unload(): void; onload?(): void | Promise<void> } }).default)
+      : typeof exported?.default === "function"
+        ? (exported.default as ObsidianPluginCtor)
         : null;
 
   if (!PluginCtor) {
@@ -770,21 +750,19 @@ export function runObsidianPluginBundle(
     throw new Error(`Obsidian plugin "${manifest.id}" exported no Plugin class`);
   }
 
-  let instance: { load(): void; unload(): void; onload?(): void | Promise<void> } | null = null;
+  let instance: ObsidianPluginInstance | null = null;
   return {
     async onload(_api, track) {
       track(() => env.dispose());
       if (typeof document !== "undefined" && document.body) enhanceEl(document.body);
       await env.vault.refreshIndex();
-      // Re-register any persisted virtual/opened routes so Recent Files & links resolve immediately after reload.
       const saved = api.settings.get("obsidian:routes");
       if (saved && typeof saved === "object" && !Array.isArray(saved)) {
         for (const p of Object.keys(saved as Record<string, unknown>)) env.vault.registerFile(p);
       }
-      // Pre-index markdown metadata for fast `metadataCache.getFileCache` access.
       await Promise.all(env.vault.getMarkdownFiles().slice(0, 200).map((f) => env.metadataCache.indexFile(f)));
       instance = new PluginCtor(env.app, manifest);
-      await instance.onload?.();
+      await (typeof instance.load === "function" ? instance.load() : instance.onload?.());
     },
     onunload() {
       try {

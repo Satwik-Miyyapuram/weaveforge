@@ -135,11 +135,11 @@ export interface VisualBlock { from: number; to: number }
  * Pure: the tables and display formulas to render as blocks, skipping any the
  * selection touches (so the cursor reveals the source) and any in code. Exported for tests.
  */
-export function visualBlocks(state: EditorState): VisualBlock[] {
+export function visualBlocks(state: EditorState, fullParse = true): VisualBlock[] {
   const doc = state.doc;
   const active = activeLines(state);
   const skipTo = frontmatterEnd(state);
-  const tree = ensureSyntaxTree(state, doc.length, 200) ?? syntaxTree(state);
+  const tree = fullParse ? (ensureSyntaxTree(state, doc.length, 200) ?? syntaxTree(state)) : syntaxTree(state);
   const touched = (from: number, to: number) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) if (active.has(n)) return true;
     return false;
@@ -215,22 +215,32 @@ class RenderedWidget extends WidgetType {
   }
 }
 
-function blockDecorations(state: EditorState): DecorationSet {
-  return Decoration.set(
-    visualBlocks(state).map((b) =>
+interface VisualBlockState {
+  blocks: VisualBlock[];
+  decorations: DecorationSet;
+}
+
+function computeVisualBlockState(state: EditorState): VisualBlockState {
+  const blocks = visualBlocks(state, false);
+  const decorations = Decoration.set(
+    blocks.map((b) =>
       Decoration.replace({ widget: new RenderedWidget(state.doc.sliceString(b.from, b.to), true), block: true }).range(
         b.from,
         b.to,
       ),
     ),
   );
+  return { blocks, decorations };
 }
 
 /** Block widgets span lines, which only a state field may decorate. */
-const visualBlockField = StateField.define<DecorationSet>({
-  create: blockDecorations,
-  update: (value, tr) => (tr.docChanged || tr.selection ? blockDecorations(tr.state) : value),
-  provide: (field) => EditorView.decorations.from(field),
+const visualBlockField = StateField.define<VisualBlockState>({
+  create: computeVisualBlockState,
+  update: (value, tr) =>
+    tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)
+      ? computeVisualBlockState(tr.state)
+      : value,
+  provide: (field) => EditorView.decorations.from(field, (v) => v.decorations),
 });
 
 /**
@@ -292,8 +302,11 @@ export function visualRanges(state: EditorState, ranges?: readonly { from: numbe
   });
 
   // Inline HTML and formulas on lines off the cursor, outside code and outside rendered blocks;
-  // a formula inside rendered HTML is already part of it.
-  const blocks = visualBlocks(state);
+  // a formula inside rendered HTML is already part of it. Reuse `visualBlockField` when present
+  // (live editor) instead of re-scanning the entire document on every keystroke/selection move.
+  const blocks = ranges
+    ? (state.field(visualBlockField, false)?.blocks ?? visualBlocks(state, false))
+    : visualBlocks(state, false);
   for (const { from, to } of ranges ?? [{ from: 0, to: doc.length }]) {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) {
       const line = doc.line(n);

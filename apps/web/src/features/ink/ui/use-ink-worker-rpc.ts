@@ -69,7 +69,9 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
   /** The live page's finished ink as the worker last listed it (§ink-page-ink). */
   const [sheetInk, setSheetInk] = useState<InkSheetInk | null>(null);
   const requestSeq = useRef(0);
-  const pendingModel = useRef(new Map<number, (page: InkPage) => void>());
+  const pendingModel = useRef(
+    new Map<number, { resolve: (page: InkPage) => void; reject: (err: Error) => void }>(),
+  );
   const pendingSave = useRef(
     new Map<number, { resolve: (save: InkSave) => void; reject: (err: Error) => void }>(),
   );
@@ -91,7 +93,7 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
         );
         break;
       case "page-model":
-        pendingModel.current.get(event.requestId)?.(event.page);
+        pendingModel.current.get(event.requestId)?.resolve(event.page);
         pendingModel.current.delete(event.requestId);
         break;
       case "page-saved":
@@ -109,11 +111,13 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
       case "disposed":
         // The worker is gone and will answer nothing more (21-14). A save
         // settles as "nothing to write" for no page, so persist neither writes
-        // nor removes a chunk; an export settles as no image. A model ask is
-        // dropped: its callers only act on an answer.
+        // nor removes a chunk; an export settles as no image; pending model
+        // asks reject so callers (recognition, export) never hang forever.
         for (const { resolve } of pendingSave.current.values())
           resolve({ bytes: null, pageIndex: -1, cleared: false });
         for (const resolve of pendingExport.current.values()) resolve(null);
+        for (const { reject } of pendingModel.current.values())
+          reject(new Error("Ink worker disposed"));
         pendingSave.current.clear();
         pendingExport.current.clear();
         pendingModel.current.clear();
@@ -127,11 +131,16 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
         // says "none" for the backend, and this says why, where a developer
         // tools console will show it. Nothing else in the app hears it.
         console.error(`ink: the renderer failed — ${event.message}`);
-        // A failed ask must not leave its caller waiting: the save is rejected
-        // so the note reports it as unsaved (21-18).
+        // A failed ask must not leave its caller waiting: settle whichever
+        // pending RPC owns this requestId (21-18).
         if (event.requestId !== undefined) {
-          pendingSave.current.get(event.requestId)?.reject(new Error(event.message));
+          const err = new Error(event.message);
+          pendingSave.current.get(event.requestId)?.reject(err);
           pendingSave.current.delete(event.requestId);
+          pendingModel.current.get(event.requestId)?.reject(err);
+          pendingModel.current.delete(event.requestId);
+          pendingExport.current.get(event.requestId)?.(null);
+          pendingExport.current.delete(event.requestId);
         }
         break;
       default:
@@ -141,21 +150,25 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
 
   /** A request the worker answers by id: the page's model. */
   const requestModel = useCallback(() => {
-    return new Promise<InkPage>((resolve) => {
+    if (!sendRef.current) return Promise.reject(new Error("Ink worker unavailable"));
+    return new Promise<InkPage>((resolve, reject) => {
       const requestId = ++requestSeq.current;
-      pendingModel.current.set(requestId, resolve);
+      pendingModel.current.set(requestId, { resolve, reject });
       send({ type: "page-model", requestId });
     });
-  }, [send]);
+  }, [send, sendRef]);
 
   /** A request the worker answers by id: the page's chunk bytes. */
   const requestSave = useCallback(() => {
+    if (!sendRef.current) {
+      return Promise.resolve<InkSave>({ bytes: null, pageIndex: -1, cleared: false });
+    }
     return new Promise<InkSave>((resolve, reject) => {
       const requestId = ++requestSeq.current;
       pendingSave.current.set(requestId, { resolve, reject });
       send({ type: "save-page", requestId });
     });
-  }, [send]);
+  }, [send, sendRef]);
 
   /**
    * A request the worker answers by id: the page's raster. The `transparent`
@@ -164,13 +177,14 @@ export function useInkWorkerRpc(deps: InkWorkerRpcDeps) {
    */
   const requestExport = useCallback(
     (scale: number = PNG_EXPORT_SCALE, transparent = false) => {
+      if (!sendRef.current) return Promise.resolve<Blob | null>(null);
       return new Promise<Blob | null>((resolve) => {
         const requestId = ++requestSeq.current;
         pendingExport.current.set(requestId, resolve);
         send({ type: "export-page", requestId, scale, transparent });
       });
     },
-    [send],
+    [send, sendRef],
   );
 
   return {

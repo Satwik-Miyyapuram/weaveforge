@@ -93,7 +93,7 @@ export function assertSafeWorkspacePath(raw: string): string {
     throw new Error(`Workspace path cannot climb outside the workspace: ${raw}`);
   }
   for (let i = 0; i < parts.length; i++) {
-    if (parts[i] === ".weaveforge" && parts[i + 1] === "local") {
+    if (parts[i]?.toLowerCase() === ".weaveforge" && parts[i + 1]?.toLowerCase() === "local") {
       throw new Error("Access to .weaveforge/local/ is restricted");
     }
   }
