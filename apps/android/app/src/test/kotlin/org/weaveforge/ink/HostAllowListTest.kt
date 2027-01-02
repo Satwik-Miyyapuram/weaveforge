@@ -36,6 +36,15 @@ class HostAllowListTest {
     }
 
     @Test
+    fun `pinned supabase auth host is allowed without wildcarding other projects`() {
+        val pinned = HostAllowList.parse("app.weaveforge.org, accounts.google.com, htrwmhtcvatvmijhjdid.supabase.co")
+        assertTrue(HostAllowList.allowsUrl("https", "htrwmhtcvatvmijhjdid.supabase.co", pinned))
+        assertFalse(HostAllowList.allowsUrl("https", "evil.supabase.co", pinned))
+        assertFalse(HostAllowList.allowsUrl("https", "supabase.co", pinned))
+        assertFalse(HostAllowList.allowsUrl("http", "htrwmhtcvatvmijhjdid.supabase.co", pinned))
+    }
+
+    @Test
     fun `no host is refused`() {
         assertFalse(HostAllowList.allows(null, hosts))
         assertFalse(HostAllowList.allows("", hosts))

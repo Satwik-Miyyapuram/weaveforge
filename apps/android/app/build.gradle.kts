@@ -36,13 +36,13 @@ require(safeHostPattern.matches(rawAppHost)) {
 val appHost: String = rawAppHost
 val appIsCleartext: Boolean = (appUri?.scheme ?: "https").lowercase() == "http"
 
-val rawAuthHost: String? = System.getenv("WEAVEFORGE_AUTH_HOST")?.trim()?.takeIf { it.isNotEmpty() }
-if (rawAuthHost != null) {
-    require(safeHostPattern.matches(rawAuthHost)) {
-        "Invalid WEAVEFORGE_AUTH_HOST host: $rawAuthHost"
-    }
+val defaultAuthHost = "htrwmhtcvatvmijhjdid.supabase.co"
+val rawAuthHost: String = System.getenv("WEAVEFORGE_AUTH_HOST")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: defaultAuthHost
+require(safeHostPattern.matches(rawAuthHost)) {
+    "Invalid WEAVEFORGE_AUTH_HOST host: $rawAuthHost"
 }
-val authHost: String? = rawAuthHost
+val authHost: String = rawAuthHost
 
 fun javaStringLiteral(value: String): String {
     val escaped = buildString(value.length + 4) {
@@ -74,9 +74,9 @@ val appAllowedHosts: String = buildList {
     add("api.weaveforge.org")
     add("weaveforge.org")
     add("accounts.google.com")
-    // Self-hosters using a custom auth host (e.g. a pinned Supabase project host)
-    // can opt in at build time without wildcarding all of *.supabase.co.
-    if (authHost != null && !contains(authHost)) add(authHost)
+    // Exact pinned auth host (defaults to WeaveForge's Supabase Auth project;
+    // self-hosters can override via WEAVEFORGE_AUTH_HOST without wildcarding *.supabase.co).
+    if (!contains(authHost)) add(authHost)
     // A development URL names its own host, and it is the only other one the
     // shell may ever load.
     if (appHost.isNotBlank() && !contains(appHost)) add(appHost)
@@ -103,8 +103,31 @@ val appAllowedResourceHosts: String = buildList {
     add("fonts.googleapis.com")
     add("fonts.gstatic.com")
     add("ssl.gstatic.com")
+    add("gstatic.com")
     add("apis.google.com")
     add("googleusercontent.com")
+    // Literature discovery, enrichment, watchlist, OA PDFs, and integrations.
+    add("api.openalex.org")
+    add("api.semanticscholar.org")
+    add("api.crossref.org")
+    add("export.arxiv.org")
+    add("arxiv.org")
+    add("api.unpaywall.org")
+    add("api.biorxiv.org")
+    add("www.ebi.ac.uk")
+    add("doaj.org")
+    add("zenodo.org")
+    add("api.archives-ouvertes.fr")
+    add("doi.org")
+    add("openreview.net")
+    add("api.zotero.org")
+    add("api.github.com")
+    add("raw.githubusercontent.com")
+    add("gitlab.com")
+    add("huggingface.co")
+    add("cdn-lfs.huggingface.co")
+    add("cdn-lfs-us-1.huggingface.co")
+    add("cdn-lfs-eu-1.huggingface.co")
 }.distinct().joinToString(",")
 
 /**
@@ -177,8 +200,8 @@ android {
         applicationId = "org.weaveforge.ink"
         minSdk = 29
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.1.0"
+        versionCode = 25
+        versionName = "1.1.1"
         buildConfigField("String", "APP_URL", javaStringLiteral(appUrl))
         // Comma-separated. The navigation policy reads this; nothing in the page
         // can add to it.

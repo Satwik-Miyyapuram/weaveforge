@@ -19,7 +19,9 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.credentials.CredentialOption
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 
 /**
@@ -70,15 +72,33 @@ class GoogleAccountPicker(private val activity: Activity) {
 
     private fun pick(reply: JavaScriptReplyProxy) {
         pending?.abandon()
-        val signal = CancellationSignal()
-        val pick = PendingPick(post = reply::postMessage, cancel = signal::cancel)
+        handler.removeCallbacksAndMessages(null)
+        var activeSignal = CancellationSignal()
+        val pick = PendingPick(post = reply::postMessage, cancel = { activeSignal.cancel() })
         pending = pick
         val nonce = GoogleSignInMessages.newNonce()
-        val option = GetGoogleIdOption.Builder()
+        val hashedNonce = GoogleSignInMessages.sha256Hex(nonce)
+        val signInOption = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            .setNonce(hashedNonce)
+            .build()
+        val oneTapOption = GetGoogleIdOption.Builder()
             .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
             .setFilterByAuthorizedAccounts(false)
-            .setNonce(GoogleSignInMessages.sha256Hex(nonce))
+            .setNonce(hashedNonce)
             .build()
+        requestCredential(pick, nonce, signInOption, oneTapOption, activeSignal) { nextSignal ->
+            activeSignal = nextSignal
+        }
+    }
+
+    private fun requestCredential(
+        pick: PendingPick,
+        nonce: String,
+        option: CredentialOption,
+        fallbackOption: CredentialOption?,
+        signal: CancellationSignal,
+        onNextSignal: (CancellationSignal) -> Unit,
+    ) {
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         credentials.getCredentialAsync(
             activity,
@@ -100,13 +120,21 @@ class GoogleAccountPicker(private val activity: Activity) {
                 }
 
                 override fun onError(e: GetCredentialException) {
+                    if (e is GetCredentialCancellationException) {
+                        finish(pick, GoogleSignInMessages.cancelled())
+                        return
+                    }
+                    Log.w(TAG, "Google account picker failed (${option.javaClass.simpleName}): ${e.type} - ${e.errorMessage}")
+                    if (fallbackOption != null && !pick.isSettled) {
+                        handler.removeCallbacksAndMessages(null)
+                        val nextSignal = CancellationSignal()
+                        onNextSignal(nextSignal)
+                        requestCredential(pick, nonce, fallbackOption, null, nextSignal, onNextSignal)
+                        return
+                    }
                     val message = when (e) {
-                        is GetCredentialCancellationException -> GoogleSignInMessages.cancelled()
                         is NoCredentialException -> GoogleSignInMessages.failed("no_credential")
-                        else -> {
-                            Log.w(TAG, "Google account picker failed: ${e.type}")
-                            GoogleSignInMessages.failed("error")
-                        }
+                        else -> GoogleSignInMessages.failed("error")
                     }
                     finish(pick, message)
                 }
