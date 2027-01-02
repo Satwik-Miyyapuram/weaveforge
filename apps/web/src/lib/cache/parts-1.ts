@@ -301,11 +301,26 @@ export function cacheProjectId(): string | null {
   return activeProjectId();
 }
 
+let repoCacheVisibilityBound = false;
+
+function bindRepoCacheVisibilityEviction(): void {
+  if (repoCacheVisibilityBound || typeof document === "undefined") return;
+  repoCacheVisibilityBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    for (const { settled } of allRepoCaches) {
+      settled.clear();
+      settledTimes.get(settled)?.clear();
+    }
+  });
+}
+
 /**
  * Register a repository cache, and hand back the way to unregister it (via the register hook, already
  * invoked once per registration).
  */
 export function registerRepoCacheEntry(entry: RepoCacheEntry): RepoCacheDisposer {
+  bindRepoCacheVisibilityEviction();
   allRepoCaches.push(entry);
   const dispose: RepoCacheDisposer = () => {
     const index = allRepoCaches.indexOf(entry);

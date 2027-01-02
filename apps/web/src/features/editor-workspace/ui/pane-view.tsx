@@ -210,9 +210,9 @@ function PaneLeafView({
   const screenActive = useScreenActive();
   const focused = layout.focusedPaneId === leaf.id;
   const showing = readyCore().activeTab(leaf);
-  // Keep at most the 3 most recently shown tabs mounted per pane (LRU) so switching
-  // across many tabs never holds unbounded CodeMirror/Yjs/PDF subtrees in RAM.
-  const MAX_MOUNTED_TABS = 3;
+  // Keep at most the 3 most recently shown tabs mounted per pane (LRU) while active,
+  // and trim background tabs to just the active tab whenever the workspace is hidden.
+  const maxMountedTabs = screenActive ? 3 : 1;
   const seen = useRef(new Set<string>());
   const keys = new Set(leaf.tabs.map((tab) => readyCore().tabKey(tab)));
   for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
@@ -222,7 +222,7 @@ function PaneLeafView({
     seen.current.delete(activeKey);
     seen.current.add(activeKey);
     for (const key of seen.current) {
-      if (seen.current.size <= MAX_MOUNTED_TABS) break;
+      if (seen.current.size <= maxMountedTabs) break;
       if (key !== activeKey) seen.current.delete(key);
     }
   }

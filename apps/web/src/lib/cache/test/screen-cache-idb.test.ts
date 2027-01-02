@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { __test, expireAllScreenCaches, getScreenCache, isScreenCacheFresh, setScreenCache } from "../parts-2";
+import { __test, expireAllScreenCaches, getScreenCache, isScreenCacheFresh, MAX_SCREEN_CACHE_ENTRIES, setScreenCache } from "../parts-2";
 
 const { unwrap, ENVELOPE_VERSION, MAX_AGE_MS } = __test;
 const NOW = 1_700_000_000_000;
@@ -48,15 +48,15 @@ describe("persisted screen cache staleness", () => {
 
   it("evicts least-recently-used entries past the bounded cap", () => {
     const now = Date.now();
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < MAX_SCREEN_CACHE_ENTRIES; i++) {
       setScreenCache(`lru:${i}`, i, now);
     }
     // Touch lru:0 so lru:1 becomes the oldest.
     assert.equal(getScreenCache("lru:0"), 0);
-    setScreenCache("lru:40", 40, now);
+    setScreenCache(`lru:${MAX_SCREEN_CACHE_ENTRIES}`, MAX_SCREEN_CACHE_ENTRIES, now);
     assert.equal(getScreenCache("lru:0"), 0);
     assert.equal(getScreenCache("lru:1"), undefined);
-    assert.equal(getScreenCache("lru:40"), 40);
+    assert.equal(getScreenCache(`lru:${MAX_SCREEN_CACHE_ENTRIES}`), MAX_SCREEN_CACHE_ENTRIES);
   });
 
   it("evicts other-project entries past the cross-project threshold", () => {

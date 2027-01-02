@@ -50,7 +50,7 @@ type Kept = { projectId: string; entries: ReadonlyMap<string, Entry> };
 /** How many screens stay mounted: the last two shown. */
 const KEPT_LIMIT = 2;
 /** Drop hidden kept routes after this long away so they do not hold DOM/RAM indefinitely. */
-const HIDDEN_KEEP_ALIVE_MS = 45_000;
+const HIDDEN_KEEP_ALIVE_MS = 15_000;
 
 export function KeepAliveProvider({
   pathname,

@@ -170,7 +170,7 @@ interface Entry<T> {
   fetchedAt: number;
 }
 
-const MAX_SCREEN_CACHE_ENTRIES = 8;
+export const MAX_SCREEN_CACHE_ENTRIES = 8;
 const CROSS_PROJECT_EVICT_THRESHOLD = 4;
 
 const store = new Map<string, Entry<unknown>>();
