@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useWhileShown } from "@/app/keep-alive";
 import { type VaultPage, type VaultPageSummary } from "@weaveforge/core";
@@ -17,7 +18,6 @@ import {
   type LinkTargets,
   scopeNotes,
 } from "../../application/parts";
-import { importOneNoteSection, oneNoteImportDeps } from "../../application/onenote-import";
 import { logToApp } from "@/lib/error-report/app-log";
 import { useScreenData } from "@/lib/hooks/use-screen-data";
 import { useDetailBack, useDetailPushFlag } from "@/lib/hooks/use-detail-back";
@@ -32,7 +32,10 @@ import { useScreenSearch } from "@/lib/hooks/use-screen-search";
 import { noteBodyText, isHydratedPage } from "./note-card";
 import { NoteCardGrid } from "./note-card-grid";
 import { noteToShow, openNoteBody } from "./open-note-body";
-import { PageEditor } from "./page-editor";
+const PageEditor = dynamic(
+  () => import("./page-editor").then((m) => m.PageEditor),
+  { ssr: false },
+);
 import type { VaultViewData } from "./types";
 import { FilterRow } from "@/components/filter-row";
 import { Select } from "@/components/select";
@@ -294,6 +297,7 @@ export function VaultScreen() {
     setImportMsg(null);
     setError(null);
     try {
+      const { importOneNoteSection, oneNoteImportDeps } = await import("../../application/onenote-import");
       const res = await importOneNoteSection(file, oneNoteImportDeps());
       const parts = [`Imported ${res.created} page${res.created === 1 ? "" : "s"}`];
       if (res.images) parts.push(`${res.images} image${res.images === 1 ? "" : "s"}`);

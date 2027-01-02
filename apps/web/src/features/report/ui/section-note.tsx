@@ -26,8 +26,12 @@ import { Button } from "@/components/button";
 import { Modal, ModalActions } from "@/components/modal";
 import { ViewSwitch } from "@/components/view-switch";
 import { useMdVisualMode } from "@/features/settings/application/md-visual-mode";
+import dynamic from "next/dynamic";
 import { Markdown } from "@/components/markdown/markdown";
-import { LatexSectionEditor } from "./latex-section-editor";
+const LatexSectionEditor = dynamic(
+  () => import("./latex-section-editor").then((m) => m.LatexSectionEditor),
+  { ssr: false },
+);
 import {
   latexToMarkdownPreview,
   loadSectionFormat,

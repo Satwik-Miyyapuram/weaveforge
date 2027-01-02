@@ -40,7 +40,7 @@ export function SubmissionReadinessModal({
 
   function downloadVenueTex() {
     const tex = buildVenueLatexTemplate(venue, title, sections);
-    downloadTextFile(tex, `main-${venue}.tex`, "application/x-tex;charset=utf-8");
+    downloadTextFile(`main-${venue}.tex`, tex, "application/x-tex;charset=utf-8");
     showToast(`Downloaded main-${venue}.tex`);
   }
 

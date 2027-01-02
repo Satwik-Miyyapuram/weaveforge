@@ -40,10 +40,20 @@ import { showToast, useHiddenKeys } from "@/lib/toast/index";
 import { paperKey } from "./remove-paper";
 import { PAPER_SORTS, sanitizePaperSort, sortPapers } from "./card-sort";
 import { Select } from "@/components/select";
+import dynamic from "next/dynamic";
 import { PaperDropZone } from "./pdf-drop-zone";
-import { PaperWatchlistModal } from "./paper-watchlist-modal";
-import { BulkEnrichModal } from "./bulk-enrich-modal";
-import { HighlightsHubModal } from "./highlights-hub-modal";
+const PaperWatchlistModal = dynamic(
+  () => import("./paper-watchlist-modal").then((m) => m.PaperWatchlistModal),
+  { ssr: false },
+);
+const BulkEnrichModal = dynamic(
+  () => import("./bulk-enrich-modal").then((m) => m.BulkEnrichModal),
+  { ssr: false },
+);
+const HighlightsHubModal = dynamic(
+  () => import("./highlights-hub-modal").then((m) => m.HighlightsHubModal),
+  { ssr: false },
+);
 import { useWhileShown } from "@/app/keep-alive";
 import { papersCountLine } from "./papers-count-line";
 import { useScreenActive } from "@/lib/hooks/use-screen-active";

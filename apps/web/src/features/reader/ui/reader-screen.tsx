@@ -17,10 +17,25 @@ import {
   appendActivityLog,
   type ActivityLogEntry,
 } from "../application/parts";
-import { ActivityCenter, ReaderPaperNoteSplit, ReaderSplitPanel } from "./reader-loop-panels";
 import { Button } from "@/components/button";
+import dynamic from "next/dynamic";
 import { DocumentToolbar } from "@/components/document-toolbar";
-import { FigureSnipOverlay } from "./figure-snip-overlay";
+const ActivityCenter = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ActivityCenter),
+  { ssr: false },
+);
+const ReaderPaperNoteSplit = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ReaderPaperNoteSplit),
+  { ssr: false },
+);
+const ReaderSplitPanel = dynamic(
+  () => import("./reader-loop-panels").then((m) => m.ReaderSplitPanel),
+  { ssr: false },
+);
+const FigureSnipOverlay = dynamic(
+  () => import("./figure-snip-overlay").then((m) => m.FigureSnipOverlay),
+  { ssr: false },
+);
 
 /** Reader route: renders a PDF via the source ladder and jumps to an optional locus. */
 export function ReaderScreen() {
@@ -241,12 +256,14 @@ export function ReaderScreen() {
         </PaneErrorBoundary>
         </DocumentToolbar>
       )}
-      <FigureSnipOverlay
-        active={snipMode}
-        paperId={paperId}
-        title={title}
-        onClose={() => setSnipMode(false)}
-      />
+      {snipMode && (
+        <FigureSnipOverlay
+          active={snipMode}
+          paperId={paperId}
+          title={title}
+          onClose={() => setSnipMode(false)}
+        />
+      )}
     </section>
   );
 }

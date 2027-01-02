@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   type Paper,
@@ -19,7 +20,10 @@ import { useDetailBack, useDetailPushFlag } from "@/lib/hooks/use-detail-back";
 import { downloadTextFile, emptyArray, emptyMap } from "@/lib/parts";
 import { usePinnedSharing } from "@/lib/hooks/use-pinned-sharing";
 import type { ReportScreenData } from "@/features/report/application/parts";
-import { SectionNote } from "./section-note";
+const SectionNote = dynamic(
+  () => import("./section-note").then((m) => m.SectionNote),
+  { ssr: false },
+);
 import { rememberRecentTarget } from "@/lib/parts-2";
 import { ScreenHead } from "@/components/screen-head";
 import { FormError } from "@/components/form-error";
@@ -32,8 +36,10 @@ import { deferDelete, showToast, useHiddenKeys } from "@/lib/toast/index";
 import { sectionKey } from "./remove-section";
 import { readyCore } from "@/lib/rust-core";
 import { extractCitedPapers, formatReferenceList, normalizeBibtexCiteKeys, type ReferenceStyle } from "../application/report-bibliography";
-import { buildShareableResearchBundleHtml } from "../application/research-bundle-html";
-import { SubmissionReadinessModal } from "./submission-readiness-modal";
+const SubmissionReadinessModal = dynamic(
+  () => import("./submission-readiness-modal").then((m) => m.SubmissionReadinessModal),
+  { ssr: false },
+);
 
 type ReportViewData = ReportScreenData & {
   ownerNames: Map<string, string>;
@@ -250,7 +256,7 @@ export function ReportScreen() {
       if (mode === "bib-copy" || mode === "bib-download") {
         const bib = normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited));
         if (mode === "bib-download") {
-          downloadTextFile(bib, "references.bib", "application/x-bibtex;charset=utf-8");
+          downloadTextFile("references.bib", bib, "application/x-bibtex;charset=utf-8");
           showToast(`Downloaded references.bib (${cited.length} cited paper${cited.length === 1 ? "" : "s"})`);
         } else {
           await navigator.clipboard.writeText(bib);
@@ -276,6 +282,7 @@ export function ReportScreen() {
       ]);
       const cited = extractCitedPapers(hydrated, papers);
       const bib = cited.length > 0 ? normalizeBibtexCiteKeys(readyCore().libraryBibtex(cited)) : "";
+      const { buildShareableResearchBundleHtml } = await import("../application/research-bundle-html");
       const html = buildShareableResearchBundleHtml({
         projectTitle: "WeaveForge Research Bundle",
         sections: hydrated,
@@ -283,7 +290,7 @@ export function ReportScreen() {
         experiments: expData.experiments,
         bibtexText: bib,
       });
-      downloadTextFile(html, "weaveforge-research-bundle.html", "text/html;charset=utf-8");
+      downloadTextFile("weaveforge-research-bundle.html", html, "text/html;charset=utf-8");
       showToast(`Exported shareable HTML bundle (${hydrated.length} sections, ${cited.length} refs)`);
     } catch {
       showToast("Could not export research bundle");
