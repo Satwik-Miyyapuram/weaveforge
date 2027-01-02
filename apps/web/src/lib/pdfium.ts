@@ -481,6 +481,9 @@ export function openPdfiumDocument(m: WrappedPdfiumModule, bytes: Uint8Array): P
     close() {
       if (!open) return;
       open = false;
+      cachedBuf = null;
+      cachedView = null;
+      names = undefined;
       m.FPDF_CloseDocument(doc);
       m.pdfium.wasmExports.free(ptr);
       openDocuments = Math.max(0, openDocuments - 1);
