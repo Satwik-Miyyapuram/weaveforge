@@ -129,6 +129,7 @@ struct BoxStroke {
     x_mid: f64,
     y_mid: f64,
     height: f64,
+    is_single_point: bool,
 }
 
 struct Draft {
@@ -213,12 +214,15 @@ impl Draft {
         let mut mids: Vec<f64> = picked.iter().map(|b| b.y_mid).collect();
         mids.sort_by(f64::total_cmp);
         let y_mid = median_of_sorted(&mids);
-        let mut y_min = f64::INFINITY;
-        let mut y_max = f64::NEG_INFINITY;
-        for b in &picked {
-            y_min = js_math::min(y_min, b.y_min);
-            y_max = js_math::max(y_max, b.y_max);
-        }
+        // Use median y_min / y_max rather than raw min/max union so a single
+        // tall ascender or deep descender (g/y/p/q) cannot inflate the line's
+        // core vertical band and swallow an adjacent narrow-ruled line.
+        let mut mins: Vec<f64> = picked.iter().map(|b| b.y_min).collect();
+        mins.sort_by(f64::total_cmp);
+        let y_min = median_of_sorted(&mins);
+        let mut maxs: Vec<f64> = picked.iter().map(|b| b.y_max).collect();
+        maxs.sort_by(f64::total_cmp);
+        let y_max = median_of_sorted(&maxs);
         (y_mid, y_min, y_max)
     }
 
@@ -260,7 +264,7 @@ impl Draft {
                 continue;
             }
             let mut best_idx = 0;
-            let mut best_dx = f64::INFINITY;
+            let mut best_key = (f64::INFINITY, f64::INFINITY);
             for (bi, b) in bodies.iter().enumerate() {
                 let dx = if m.x_mid < b.x_min {
                     b.x_min - m.x_mid
@@ -269,8 +273,12 @@ impl Draft {
                 } else {
                     0.0
                 };
-                if dx < best_dx {
-                    best_dx = dx;
+                // When multiple body strokes horizontally cover `m.x_mid` (e.g. a wide
+                // enclosing box/circle and the letter inside it), attach to the body
+                // stroke whose center is closest rather than the wider container.
+                let key = (dx, (m.x_mid - b.x_mid).abs());
+                if key.0 < best_key.0 || (key.0 == best_key.0 && key.1 < best_key.1) {
+                    best_key = key;
                     best_idx = bi;
                 }
             }
@@ -312,6 +320,11 @@ fn typical_letter_height(items: &[BoxStroke]) -> f64 {
     js_math::max(median_of_sorted(&body_heights), 1.0)
 }
 
+/// Maximum horizontal gap (in multiples of `typical_h`) across which two strokes
+/// or segments still belong to the same line; wider gaps denote separate columns
+/// or margin notes.
+const MAX_LINE_X_GAP_RATIO: f64 = 8.0;
+
 /// Best matching line draft for body stroke `s`, if any sits in the same vertical band.
 fn match_body_draft(
     drafts: &[Draft],
@@ -319,18 +332,39 @@ fn match_body_draft(
     typical_h: f64,
     band_ratio: f64,
 ) -> Option<usize> {
+    let max_x_gap = js_math::max(MAX_LINE_X_GAP_RATIO * typical_h, 1.0);
     let mut best: Option<(usize, f64)> = None;
     for (i, draft) in drafts.iter().enumerate() {
+        let x_gap = if s.x_max < draft.x_min {
+            draft.x_min - s.x_max
+        } else if s.x_min > draft.x_max {
+            s.x_min - draft.x_max
+        } else {
+            0.0
+        };
+        if x_gap > max_x_gap {
+            continue;
+        }
         let (local_mid, local_min, local_max) = draft.local_band(s.x_mid, typical_h);
         let line_h = js_math::max(median_of_sorted(&draft.heights), typical_h * 0.6);
-        let tol = js_math::max(js_math::max(band_ratio * line_h, 0.75 * typical_h), 1.0);
         let dy = (s.y_mid - local_mid).abs();
         let overlap = js_math::max(
             0.0,
             js_math::min(s.y_max, local_max) - js_math::max(s.y_min, local_min),
         );
         let min_h = js_math::max(js_math::min(s.height, line_h), 1.0);
-        let matches = dy <= tol || (overlap >= 0.45 * min_h && dy <= 1.25 * typical_h);
+        // Strokes landing horizontally inside an already-written span (e.g. starting
+        // the next narrow-ruled line below) need tighter vertical agreement so
+        // descenders (g/y/p/q) cannot pull the next line's ascenders (h/t/l/d) up.
+        let inside_x = s.x_mid >= draft.x_min && s.x_mid <= draft.x_max;
+        let matches = if inside_x {
+            let strict_tol =
+                js_math::max(js_math::min(band_ratio, 0.58) * line_h, 0.55 * typical_h);
+            dy <= strict_tol || (overlap >= 0.50 * min_h && dy <= 0.85 * typical_h)
+        } else {
+            let tol = js_math::max(js_math::max(band_ratio * line_h, 0.75 * typical_h), 1.0);
+            dy <= tol || (overlap >= 0.45 * min_h && dy <= 1.25 * typical_h)
+        };
         if matches && best.is_none_or(|(_, prev_dy)| dy < prev_dy) {
             best = Some((i, dy));
         }
@@ -342,6 +376,7 @@ fn match_body_draft(
 /// (e.g., left and right halves written separately).
 fn merge_same_line_drafts(drafts: &mut Vec<Draft>, typical_h: f64) {
     let tol = js_math::max(0.65 * typical_h, 1.0);
+    let max_x_gap = js_math::max(MAX_LINE_X_GAP_RATIO * typical_h, 1.0);
     let mut i = 0;
     while i < drafts.len() {
         let mut merged = false;
@@ -352,6 +387,7 @@ fn merge_same_line_drafts(drafts: &mut Vec<Draft>, typical_h: f64) {
             } else {
                 (j, i)
             };
+            let x_gap = js_math::max(0.0, drafts[right_i].x_min - drafts[left_i].x_max);
             let x_overlap = js_math::max(
                 0.0,
                 js_math::min(drafts[left_i].x_max, drafts[right_i].x_max)
@@ -364,7 +400,7 @@ fn merge_same_line_drafts(drafts: &mut Vec<Draft>, typical_h: f64) {
                 ),
                 1.0,
             );
-            if x_overlap <= 0.35 * min_w {
+            if x_gap <= max_x_gap && x_overlap <= 0.35 * min_w {
                 let mid_x = (drafts[left_i].x_max + drafts[right_i].x_min) / 2.0;
                 let (y_a, _, _) = drafts[left_i].local_band(mid_x, typical_h);
                 let (y_b, _, _) = drafts[right_i].local_band(mid_x, typical_h);
@@ -420,7 +456,7 @@ fn match_mark_draft(drafts: &[Draft], s: BoxStroke, typical_h: f64) -> Option<us
 
 fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
     let order: Vec<usize> = (0..strokes.len())
-        .filter(|&i| strokes[i].tool == "pen" && strokes[i].points.len() >= 4)
+        .filter(|&i| strokes[i].tool == "pen" && strokes[i].points.len() >= 2)
         .collect();
     let order = stable_sort_by_key(order, |&i| start_time(&strokes[i], i));
     order
@@ -438,9 +474,37 @@ fn collect_pen_boxes(strokes: &[SegmentStroke]) -> Vec<BoxStroke> {
                 x_mid: (x_min + x_max) / 2.0,
                 y_mid: (y_min + y_max) / 2.0,
                 height: y_max - y_min,
+                is_single_point: strokes[index].points.len() < 4,
             })
         })
         .collect()
+}
+
+/// Whether a stroke is a standalone horizontal section divider rule (very wide,
+/// nearly flat, never a hyphen or short dash).
+fn is_horizontal_divider(s: BoxStroke, typical_h: f64) -> bool {
+    let span_x = s.x_max - s.x_min;
+    span_x >= 4.5 * typical_h && s.height < 0.18 * typical_h && span_x > 12.0 * s.height.max(0.5)
+}
+
+/// Sorts line drafts top-to-bottom, breaking ties on the same visual row
+/// (separate columns / margin notes within half a typical letter height) left-to-right.
+fn sort_reading_order(drafts: Vec<Draft>, typical_h: f64) -> Vec<Draft> {
+    let mut sorted = stable_sort_by_key(drafts, Draft::sort_y);
+    let same_row = js_math::max(0.5 * typical_h, 1.0);
+    let mut i = 1;
+    while i < sorted.len() {
+        let mut j = i;
+        while j > 0
+            && (sorted[j].sort_y() - sorted[j - 1].sort_y()).abs() <= same_row
+            && sorted[j].x_min < sorted[j - 1].x_min
+        {
+            sorted.swap(j - 1, j);
+            j -= 1;
+        }
+        i += 1;
+    }
+    sorted
 }
 
 /// Groups a page's strokes into lines in reading order (top to bottom).
@@ -466,11 +530,15 @@ pub fn segment_ink_lines(
 
     let typical_h = typical_letter_height(&items);
     let mark_cutoff = SMALL_STROKE_RATIO * typical_h;
-    let has_body = items.iter().any(|s| s.height >= mark_cutoff);
+    let has_body = items
+        .iter()
+        .any(|s| !s.is_single_point && s.height >= mark_cutoff);
     let mut drafts: Vec<Draft> = Vec::new();
     let mut marks: Vec<BoxStroke> = Vec::new();
     for item in items {
-        if !has_body || item.height >= mark_cutoff {
+        if item.is_single_point {
+            marks.push(item);
+        } else if !has_body || item.height >= mark_cutoff {
             if let Some(target) = match_body_draft(&drafts, item, typical_h, band_ratio) {
                 drafts[target].push_body(item);
             } else {
@@ -484,6 +552,10 @@ pub fn segment_ink_lines(
     for m in marks {
         if let Some(target) = match_mark_draft(&drafts, m, typical_h) {
             drafts[target].push_mark(m);
+        } else if m.is_single_point || (has_body && is_horizontal_divider(m, typical_h)) {
+            // Standalone 1-point stray taps and page-wide horizontal divider rules
+            // between paragraphs stay unsegmented so they never emit `-` or `(unreadable)`.
+            continue;
         } else if let Some(target) = match_body_draft(&drafts, m, typical_h, band_ratio) {
             drafts[target].push_body(m);
         } else {
@@ -491,7 +563,7 @@ pub fn segment_ink_lines(
         }
     }
 
-    let drafts = stable_sort_by_key(drafts, Draft::sort_y);
+    let drafts = sort_reading_order(drafts, typical_h);
     let lines = drafts
         .into_iter()
         .enumerate()
@@ -685,6 +757,46 @@ mod tests {
         let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
         assert!(s.lines.is_empty());
         assert_eq!(s.line_of_stroke, vec![-1, -1, -1]);
+    }
+
+    #[test]
+    fn single_point_taps_attach_to_written_line_and_dividers_stay_unsegmented() {
+        let strokes = [
+            // Line 0 body + 1-point period tap
+            pen(&[100.0, 200.0, 110.0, 250.0], 0.0),
+            pen(&[150.0, 200.0, 160.0, 250.0], 100.0),
+            pen(&[180.0, 248.0], 200.0),
+            // Standalone horizontal divider rule between paragraphs
+            pen(&[100.0, 310.0, 800.0, 310.0], 400.0),
+            // Line 1 body below divider
+            pen(&[100.0, 380.0, 110.0, 430.0], 600.0),
+        ];
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 2);
+        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2]);
+        assert_eq!(s.lines[1].stroke_indices, vec![4]);
+        assert_eq!(s.line_of_stroke[3], -1);
+    }
+
+    #[test]
+    fn narrow_ruled_descenders_and_ascenders_and_far_margin_notes_stay_separate() {
+        let strokes = [
+            // Line 0: x-height 214..249 plus deep descender 'g' down to 275
+            pen(&[120.0, 214.0, 130.0, 249.0], 0.0),
+            pen(&[174.0, 214.0, 174.0, 275.0], 100.0),
+            pen(&[220.0, 214.0, 230.0, 249.0], 200.0),
+            // Line 1 (7mm below): ascender 't' reaching 252.5..319 plus 'h', 'e'
+            pen(&[174.0, 252.5, 174.0, 319.0], 500.0),
+            pen(&[210.0, 252.5, 210.0, 319.0], 600.0),
+            pen(&[250.0, 284.0, 260.0, 319.0], 700.0),
+            // Far right margin note on Line 0 (> 8x letter height away)
+            pen(&[1400.0, 214.0, 1420.0, 249.0], 900.0),
+        ];
+        let s = segment_ink_lines(&strokes, INK_GROUP_WINDOW_MS, INK_LINE_BAND_RATIO);
+        assert_eq!(s.lines.len(), 3);
+        assert_eq!(s.lines[0].stroke_indices, vec![0, 1, 2]);
+        assert_eq!(s.lines[1].stroke_indices, vec![6]);
+        assert_eq!(s.lines[2].stroke_indices, vec![3, 4, 5]);
     }
 
     #[test]

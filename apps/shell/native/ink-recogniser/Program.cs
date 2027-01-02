@@ -303,7 +303,8 @@ internal static class Program
         var (scale, originX, originY, medianBodyDip) = ComputeScaleAndOrigin(requested);
         var builder = new InkStrokeBuilder();
         var strokes = new List<InkStroke>();
-        var underlineIds = new HashSet<uint>();
+        var drawingIds = new HashSet<uint>();
+        var strokeBoxes = new List<(uint Id, double MinX, double MaxX, double MinY, double MaxY, Point Start, Point End)>();
         // The id the builder assigned, mapped to the line the caller sent it in.
         // `InkStroke.Id` is read-only and the builder numbers strokes from 1, but
         // reading it back rather than assuming the sequence means the mapping
@@ -343,33 +344,69 @@ internal static class Program
                 var stroke = builder.CreateStrokeFromInkPoints(points, Matrix3x2.Identity);
                 strokes.Add(stroke);
                 ownerOfStroke[stroke.Id] = index;
+                strokeBoxes.Add((stroke.Id, minX, maxX, minY, maxY, points[0].Position, points[^1].Position));
                 // Long flat horizontal strokes (underlines, section dividers) confuse InkAnalyzer
                 // if forced to Writing; mark them Drawing so underlined headings recognise cleanly.
                 var spanX = maxX - minX;
                 var spanY = maxY - minY;
-                if (medianBodyDip > 1.0
+                var isUnderline = medianBodyDip > 1.0
                     && spanX > 3.5 * medianBodyDip
                     && spanY < 0.30 * medianBodyDip
-                    && spanX > 8.0 * Math.Max(spanY, 0.5))
+                    && spanX > 8.0 * Math.Max(spanY, 0.5);
+                var isStandaloneRule = spanX >= 85.0 && spanY < 0.15 * spanX;
+                if (isUnderline || isStandaloneRule)
                 {
-                    underlineIds.Add(stroke.Id);
+                    drawingIds.Add(stroke.Id);
                 }
             }
         }
 
+        // Closed boxes/ovals drawn around a word (enclosing >= 2 other strokes) destroy
+        // InkAnalyzer's reading if forced to Writing; mark the enclosing stroke Drawing.
+        if (strokeBoxes.Count >= 3 && medianBodyDip > 1.0)
+        {
+            foreach (var box in strokeBoxes)
+            {
+                var spanX = box.MaxX - box.MinX;
+                var spanY = box.MaxY - box.MinY;
+                if (spanX < 2.0 * medianBodyDip || spanY < 1.0 * medianBodyDip) continue;
+                var dxEnd = box.Start.X - box.End.X;
+                var dyEnd = box.Start.Y - box.End.Y;
+                var closeDist = Math.Sqrt(dxEnd * dxEnd + dyEnd * dyEnd);
+                if (closeDist > 0.35 * Math.Max(spanX, spanY)) continue;
+                var enclosed = 0;
+                foreach (var inner in strokeBoxes)
+                {
+                    if (inner.Id == box.Id) continue;
+                    var cx = (inner.MinX + inner.MaxX) * 0.5;
+                    var cy = (inner.MinY + inner.MaxY) * 0.5;
+                    if (cx > box.MinX && cx < box.MaxX && cy > box.MinY && cy < box.MaxY
+                        && (inner.MaxX - inner.MinX) < 0.85 * spanX)
+                    {
+                        enclosed++;
+                        if (enclosed >= 2) break;
+                    }
+                }
+                if (enclosed >= 2) drawingIds.Add(box.Id);
+            }
+        }
+
+        var writingStrokes = drawingIds.Count == 0
+            ? strokes
+            : strokes.Where(s => !drawingIds.Contains(s.Id)).ToList();
+
         var lines = EmptyLines(requested.Count);
-        if (strokes.Count > 0)
+        if (writingStrokes.Count > 0)
         {
             var analyzer = new InkAnalyzer();
-            analyzer.AddDataForStrokes(strokes);
-            // Everything except long horizontal underlines/dividers is writing: left to its
-            // own classifier the analyser files a two-point stroke — a "1" simplified to its
-            // ends, a dash, a "t" bar — as a drawing, and drops the whole line.
-            foreach (var stroke in strokes)
+            analyzer.AddDataForStrokes(writingStrokes);
+            // Every remaining stroke (after excluding underlines, dividers, and enclosing
+            // boxes/circles) is writing: left to its own classifier the analyser files a
+            // two-point stroke — a "1" simplified to its ends, a dash, a "t" bar — as a
+            // drawing, and drops the whole line.
+            foreach (var stroke in writingStrokes)
             {
-                analyzer.SetStrokeDataKind(
-                    stroke.Id,
-                    underlineIds.Contains(stroke.Id) ? InkAnalysisStrokeKind.Drawing : InkAnalysisStrokeKind.Writing);
+                analyzer.SetStrokeDataKind(stroke.Id, InkAnalysisStrokeKind.Writing);
             }
             // Blocking rather than awaiting: this thread is the apartment, and
             // `AsTask()` runs the operation's completion on the thread pool, so
