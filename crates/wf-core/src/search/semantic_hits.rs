@@ -6,7 +6,6 @@
 //! document id (not byte order). Documents with equal collation keep first-seen order, as a
 //! JavaScript `Map` does.
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::js_collate::locale_compare;
@@ -63,8 +62,7 @@ pub fn collapse(hits: &[VectorHit], exclude: Option<&str>, limit: usize) -> Vec<
     }
     out.sort_by(|a, b| {
         b.score
-            .partial_cmp(&a.score)
-            .unwrap_or(Ordering::Equal)
+            .total_cmp(&a.score)
             .then_with(|| locale_compare(&a.id, &b.id))
     });
     out.truncate(limit);

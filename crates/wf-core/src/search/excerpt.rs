@@ -71,12 +71,26 @@ pub fn build_excerpt(body: &str, terms: &[String], options: ExcerptOptions) -> E
     if text.is_empty() {
         return Excerpt::default();
     }
-    let fold = fold_index(&text);
-    let ranges = merge_ranges(find_ranges(terms, &fold));
-    let units: Vec<u16> = text.encode_utf16().collect();
+    let has_usable = terms
+        .iter()
+        .any(|t| utf16_len(t.trim_matches(is_js_whitespace)) >= 2);
+    if !has_usable {
+        let units: Vec<u16> = text.encode_utf16().take(max.saturating_add(1)).collect();
+        let excerpt = head_excerpt(&units, max);
+        debug_assert!(excerpt.text.len() <= max.saturating_add(2));
+        return excerpt;
+    }
+    let ranges = if text.is_ascii() {
+        merge_ranges(find_ranges_ascii(terms, &text))
+    } else {
+        let fold = fold_index(&text);
+        merge_ranges(find_ranges(terms, &fold))
+    };
     let excerpt = if ranges.is_empty() {
+        let units: Vec<u16> = text.encode_utf16().take(max.saturating_add(1)).collect();
         head_excerpt(&units, max)
     } else {
+        let units: Vec<u16> = text.encode_utf16().collect();
         window_excerpt(&units, &ranges, max)
     };
     debug_assert!(excerpt.text.len() <= max.saturating_add(2));
@@ -85,27 +99,50 @@ pub fn build_excerpt(body: &str, terms: &[String], options: ExcerptOptions) -> E
 
 /// Collapse whitespace runs (if `single_line`) and trim the ends.
 fn clean_text(body: &str, single_line: bool) -> String {
-    let mut out = String::with_capacity(body.len());
-    if single_line {
-        let mut in_space = false;
-        for ch in body.chars() {
-            if is_js_whitespace(ch) {
-                if !in_space {
-                    out.push(' ');
-                }
-                in_space = true;
-            } else {
-                out.push(ch);
-                in_space = false;
-            }
-        }
-    } else {
-        out.push_str(body);
+    let trimmed = body.trim_matches(is_js_whitespace);
+    if !single_line {
+        return trimmed.to_owned();
     }
-    let trimmed = out.trim_matches(is_js_whitespace).to_owned();
-    debug_assert!(!trimmed.chars().next().is_some_and(is_js_whitespace));
-    debug_assert!(!trimmed.chars().last().is_some_and(is_js_whitespace));
-    trimmed
+    let mut out = String::with_capacity(trimmed.len());
+    let mut in_space = false;
+    for ch in trimmed.chars() {
+        if is_js_whitespace(ch) {
+            if !in_space {
+                out.push(' ');
+            }
+            in_space = true;
+        } else {
+            out.push(ch);
+            in_space = false;
+        }
+    }
+    debug_assert!(!out.chars().next().is_some_and(is_js_whitespace));
+    debug_assert!(!out.chars().last().is_some_and(is_js_whitespace));
+    out
+}
+
+/// Fast-path range finder for pure-ASCII `text` (byte offset == UTF-16 offset).
+fn find_ranges_ascii(terms: &[String], text: &str) -> Vec<ExcerptRange> {
+    let hay = text.to_ascii_lowercase();
+    let mut raw = Vec::new();
+    for term in terms {
+        let trimmed = term.trim_matches(is_js_whitespace);
+        if utf16_len(trimmed) < 2 {
+            continue;
+        }
+        let needle = trimmed.to_lowercase();
+        if needle.is_empty() || !needle.is_ascii() {
+            continue;
+        }
+        let mut from = 0;
+        while let Some(found) = hay.get(from..).and_then(|rest| rest.find(needle.as_str())) {
+            let start = from.saturating_add(found);
+            let end = start.saturating_add(needle.len());
+            raw.push(ExcerptRange { start, end });
+            from = end;
+        }
+    }
+    raw
 }
 
 /// Lowercase `text` char by char, recording where each folded char came from.

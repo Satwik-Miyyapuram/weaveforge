@@ -24,12 +24,11 @@ use crate::papers::js_regex::{compile, space_class};
 use crate::reader_analysis::citations::{
     CitationCandidate, find_citation_candidates, in_reference_list,
 };
-use crate::reader_analysis::lines::{AnalysisTextRun, page_text_from_items};
 use crate::reader_analysis::text::{
-    AnalysisPdfItem, mention_rects, rectangles_overlap, strip_invisible,
+    AnalysisPdfItem, MentionRectIndex, rectangles_overlap, strip_invisible,
 };
 use crate::reader_analysis::types::{
-    AnalysisCitationMention, AnalysisPageTextRange, AnalysisPdfPage,
+    AnalysisCitationMention, AnalysisPageTextRange, AnalysisPdfLink, AnalysisPdfPage,
 };
 use crate::search::js_text::utf16_len;
 
@@ -51,14 +50,18 @@ static YEAR_RE: LazyLock<Option<Regex>> = LazyLock::new(|| compile(r"\b(?:19|20)
 /// The page text: items concatenated, `\n` after each `hasEOL` item. Twin of `pageTextFromItems`.
 #[must_use]
 pub(crate) fn page_text(items: &[AnalysisPdfItem]) -> String {
-    let runs: Vec<AnalysisTextRun> = items
+    let cap: usize = items
         .iter()
-        .map(|item| AnalysisTextRun {
-            str: item.str.clone(),
-            has_eol: Some(item.has_eol),
-        })
-        .collect();
-    page_text_from_items(&runs)
+        .map(|item| item.str.len() + usize::from(item.has_eol))
+        .sum();
+    let mut text = String::with_capacity(cap);
+    for item in items {
+        text.push_str(&item.str);
+        if item.has_eol {
+            text.push('\n');
+        }
+    }
+    text
 }
 
 fn matches_re(re: &LazyLock<Option<Regex>>, text: &str) -> bool {
@@ -141,11 +144,11 @@ fn merge_into(
     previous: &mut AnalysisCitationMention,
     mention: &AnalysisCitationMention,
     units: &[u16],
-    items: &[AnalysisPdfItem],
+    rect_index: &MentionRectIndex<'_>,
 ) {
     previous.end = previous.end.max(mention.end);
     previous.text = utf16_slice(units, previous.start, previous.end);
-    let rects = mention_rects(items, previous.start, previous.end);
+    let rects = rect_index.rects(previous.start, previous.end);
     previous.rects = if rects.is_empty() {
         let mut joined = previous.rects.clone();
         joined.extend(mention.rects.iter().cloned());
@@ -170,15 +173,11 @@ fn merge_into(
     }
 }
 
-/// Merges adjacent mentions that name the same entry and either overlap or split one
-/// author-year citation. Twin of `coalesceMentions`.
-#[must_use]
-pub fn coalesce_mentions(
+fn coalesce_mentions_with_units(
     mentions: &[AnalysisCitationMention],
-    text: &str,
-    items: &[AnalysisPdfItem],
+    units: &[u16],
+    rect_index: &MentionRectIndex<'_>,
 ) -> Vec<AnalysisCitationMention> {
-    let units: Vec<u16> = text.encode_utf16().collect();
     let mut sorted = mentions.to_vec();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start).then(b.end.total_cmp(&a.end)));
     let mut out: Vec<AnalysisCitationMention> = Vec::new();
@@ -188,7 +187,7 @@ pub fn coalesce_mentions(
         }
         if let Some(previous) = out
             .last_mut()
-            .filter(|previous| combines(previous, &mention, &units))
+            .filter(|previous| combines(previous, &mention, units))
         {
             // A verified text span owns its boundaries; annotation estimates cannot expand it.
             if previous.span_source.as_deref() == Some("text") {
@@ -198,12 +197,25 @@ pub fn coalesce_mentions(
                 *previous = mention;
                 continue;
             }
-            merge_into(previous, &mention, &units, items);
+            merge_into(previous, &mention, units, rect_index);
             continue;
         }
         out.push(mention);
     }
     out
+}
+
+/// Merges adjacent mentions that name the same entry and either overlap or split one
+/// author-year citation. Twin of `coalesceMentions`.
+#[must_use]
+pub fn coalesce_mentions(
+    mentions: &[AnalysisCitationMention],
+    text: &str,
+    items: &[AnalysisPdfItem],
+) -> Vec<AnalysisCitationMention> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let rect_index = MentionRectIndex::new(items);
+    coalesce_mentions_with_units(mentions, &units, &rect_index)
 }
 
 /// How many distinct link targets the supporting links name. Twin of the `distinctTargets` set.
@@ -301,6 +313,60 @@ fn claim_candidate(
     })
 }
 
+/// Borrowed counterpart to [`assemble_page_citations`] reusing pre-encoded UTF-16 units and
+/// precomputed item rect spans.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assemble_page_citations_borrowed(
+    page_number: f64,
+    links: &[AnalysisPdfLink],
+    units: &[u16],
+    rect_index: &MentionRectIndex<'_>,
+    native: &[AnalysisCitationMention],
+    patterns: &[AnalysisCitationMention],
+    excluded: &[AnalysisPageTextRange],
+    candidates: &[CitationCandidate],
+) -> Vec<AnalysisCitationMention> {
+    let urls: Vec<[f64; 4]> = links
+        .iter()
+        .filter(|link| link.url.as_deref().is_some_and(|url| !url.is_empty()))
+        .map(|link| link.rect)
+        .collect();
+    let mut used: HashSet<String> = HashSet::new();
+    let mut result: Vec<AnalysisCitationMention> = Vec::new();
+    for candidate in candidates {
+        if in_reference_list(page_number, candidate.start, candidate.end, excluded) {
+            continue;
+        }
+        let rects = rect_index.rects(candidate.start, candidate.end);
+        if rects
+            .iter()
+            .any(|rect| urls.iter().any(|url| rectangles_overlap(rect, url)))
+        {
+            continue;
+        }
+        if let Some(mention) =
+            claim_candidate(page_number, candidate, rects, native, patterns, &mut used)
+        {
+            result.push(mention);
+        }
+    }
+    let remaining: Vec<AnalysisCitationMention> = native
+        .iter()
+        .filter(|hit| {
+            !used.contains(&hit.id)
+                && hit.end > hit.start
+                && !result
+                    .iter()
+                    .any(|matched| spans_overlap(hit.start, hit.end, matched))
+        })
+        .cloned()
+        .collect();
+    let mut combined = result;
+    combined.extend(remaining);
+    coalesce_mentions_with_units(&combined, units, rect_index)
+}
+
 /// One page's citations: each text candidate that a native link or a pattern mention supports,
 /// then the native links no candidate claims, coalesced. Twin of `assemblePageCitations`.
 /// `candidates` of `None` are computed from the page items.
@@ -320,52 +386,18 @@ pub fn assemble_page_citations(
             &computed[..]
         }
     };
-    let text = page_text(&page.items);
-    let urls: Vec<[f64; 4]> = page
-        .links
-        .iter()
-        .flatten()
-        .filter(|link| link.url.as_deref().is_some_and(|url| !url.is_empty()))
-        .map(|link| link.rect)
-        .collect();
-    let mut used: HashSet<String> = HashSet::new();
-    let mut result: Vec<AnalysisCitationMention> = Vec::new();
-    for candidate in candidates {
-        if in_reference_list(page.page_number, candidate.start, candidate.end, excluded) {
-            continue;
-        }
-        let rects = mention_rects(&page.items, candidate.start, candidate.end);
-        if rects
-            .iter()
-            .any(|rect| urls.iter().any(|url| rectangles_overlap(rect, url)))
-        {
-            continue;
-        }
-        if let Some(mention) = claim_candidate(
-            page.page_number,
-            candidate,
-            rects,
-            native,
-            patterns,
-            &mut used,
-        ) {
-            result.push(mention);
-        }
-    }
-    let remaining: Vec<AnalysisCitationMention> = native
-        .iter()
-        .filter(|hit| {
-            !used.contains(&hit.id)
-                && hit.end > hit.start
-                && !result
-                    .iter()
-                    .any(|matched| spans_overlap(hit.start, hit.end, matched))
-        })
-        .cloned()
-        .collect();
-    let mut combined = result;
-    combined.extend(remaining);
-    coalesce_mentions(&combined, &text, &page.items)
+    let units: Vec<u16> = page_text(&page.items).encode_utf16().collect();
+    let rect_index = MentionRectIndex::new(&page.items);
+    assemble_page_citations_borrowed(
+        page.page_number,
+        page.links.as_deref().unwrap_or(&[]),
+        &units,
+        &rect_index,
+        native,
+        patterns,
+        excluded,
+        candidates,
+    )
 }
 
 #[cfg(test)]

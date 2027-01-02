@@ -173,12 +173,10 @@ fn join_lines(page: &[OutlineTextItem], tolerance: f64) -> Vec<Joined> {
         });
         if joins {
             if let Some(open) = lines.last_mut() {
-                let text = format!(
-                    "{} {}",
-                    js_trim_end(&open.line.str),
-                    js_trim_start(&item.str)
-                );
-                open.line.str = text;
+                let trimmed_len = js_trim_end(&open.line.str).len();
+                open.line.str.truncate(trimmed_len);
+                open.line.str.push(' ');
+                open.line.str.push_str(js_trim_start(&item.str));
                 open.line.font_size = js_math::max(open.line.font_size, item.font_size);
                 if is_bold_font(item.font_name.as_deref()) {
                     open.line.font_name = item.font_name.clone();
@@ -202,22 +200,31 @@ fn join_lines(page: &[OutlineTextItem], tolerance: f64) -> Vec<Joined> {
     lines
 }
 
+/// Single-page borrowed counterpart to [`outline_text_lines`].
+#[must_use]
+pub(crate) fn outline_text_lines_page(page: &[OutlineTextItem]) -> Vec<OutlineTextItem> {
+    let loose = join_lines(page, 0.75);
+    // The loose pass fused what should be two lines when a line spans more than half its font size.
+    if loose
+        .iter()
+        .any(|joined| joined.spread > joined.line.font_size * 0.5)
+    {
+        join_lines(page, 0.5)
+            .into_iter()
+            .map(|joined| joined.line)
+            .collect()
+    } else {
+        loose.into_iter().map(|joined| joined.line).collect()
+    }
+}
+
 /// `outlineTextLines`: consecutive runs on a baseline, per page. A loose pass joins runs within
 /// three quarters of a line; a tight half-line pass replaces it when the loose pass fused lines.
 #[must_use]
 pub fn outline_text_lines(pages: &[Vec<OutlineTextItem>]) -> Vec<OutlineTextItem> {
     let mut lines = Vec::new();
     for page in pages {
-        let loose = join_lines(page, 0.75);
-        // The loose pass fused what should be two lines when a line spans more than half its font size.
-        if loose
-            .iter()
-            .any(|joined| joined.spread > joined.line.font_size * 0.5)
-        {
-            lines.extend(join_lines(page, 0.5).into_iter().map(|joined| joined.line));
-        } else {
-            lines.extend(loose.into_iter().map(|joined| joined.line));
-        }
+        lines.extend(outline_text_lines_page(page));
     }
     lines
 }
@@ -247,27 +254,35 @@ pub fn levenshtein(a: &str, b: &str, limit: f64) -> f64 {
     }
     let a: Vec<u16> = a.encode_utf16().collect();
     let b: Vec<u16> = b.encode_utf16().collect();
+    levenshtein_units(&a, &b, limit)
+}
+
+/// Single-buffer edit distance over pre-encoded UTF-16 code unit slices.
+fn levenshtein_units(a: &[u16], b: &[u16], limit: f64) -> f64 {
+    if a == b {
+        return 0.0;
+    }
     if (a.len() as f64 - b.len() as f64).abs() > limit {
         return limit + 1.0;
     }
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    for i in 1..=a.len() {
-        let mut current = vec![i];
-        let mut row_min = i;
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            let value = (previous[j] + 1)
-                .min(current[j - 1] + 1)
-                .min(previous[j - 1] + cost);
-            current.push(value);
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, &ac) in a.iter().enumerate() {
+        let mut prev_diag = row[0];
+        row[0] = i + 1;
+        let mut row_min = row[0];
+        for (j, &bc) in b.iter().enumerate() {
+            let saved = row[j + 1];
+            let cost = usize::from(ac != bc);
+            let value = (saved + 1).min(row[j] + 1).min(prev_diag + cost);
+            row[j + 1] = value;
+            prev_diag = saved;
             row_min = row_min.min(value);
         }
         if row_min as f64 > limit {
             return limit + 1.0;
         }
-        previous = current;
     }
-    previous[b.len()] as f64
+    row[b.len()] as f64
 }
 
 /// `groupRecurringLines`: groups by furniture key. Exact keys come from a map; the edit-distance
@@ -279,6 +294,7 @@ pub fn group_recurring_lines<'a, T>(
     page_of: impl Fn(&T) -> f64,
 ) -> Vec<OutlineRecurringGroup<&'a T>> {
     let mut groups: Vec<OutlineRecurringGroup<&'a T>> = Vec::new();
+    let mut group_units: Vec<Vec<u16>> = Vec::new();
     let mut exact: HashMap<String, usize> = HashMap::new();
     let mut buckets: HashMap<(u16, u16), Vec<usize>> = HashMap::new();
     for line in lines {
@@ -293,9 +309,9 @@ pub fn group_recurring_lines<'a, T>(
         if found.is_none() {
             found = buckets.get(&bucket_key).and_then(|bucket| {
                 bucket.iter().copied().find(|&g| {
-                    let other = &groups[g].key;
-                    (utf16_len(other) as f64 - units.len() as f64).abs() <= limit
-                        && levenshtein(other, &key, limit) <= limit
+                    let other_units = &group_units[g];
+                    (other_units.len() as f64 - units.len() as f64).abs() <= limit
+                        && levenshtein_units(other_units, &units, limit) <= limit
                 })
             });
         }
@@ -307,6 +323,7 @@ pub fn group_recurring_lines<'a, T>(
                     pages: Vec::new(),
                     members: Vec::new(),
                 });
+                group_units.push(units);
                 let index = groups.len() - 1;
                 let _: Option<usize> = exact.insert(key.clone(), index);
                 buckets.entry(bucket_key).or_default().push(index);

@@ -13,6 +13,7 @@
     clippy::float_cmp
 )]
 
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
@@ -23,7 +24,7 @@ use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCa
 use crate::papers::js_regex::compile;
 use crate::reader_analysis::lines::{is_js_space, js_trim};
 use crate::reader_analysis::text::{
-    AnalysisPdfItem, compose_spacing_accents, mention_rects, original_range,
+    AnalysisPdfItem, MentionRectIndex, compose_spacing_accents, original_range,
     search_text_from_items, strip_invisible, surname_key,
 };
 use crate::reader_analysis::types::{
@@ -184,14 +185,8 @@ fn author_year_hits(text: &str) -> Vec<AuthorYearHit> {
     hits
 }
 
-/// The UTF-16 offset of the UTF-8 byte index `byte` in `text`.
-fn utf16_at(text: &str, byte: usize) -> f64 {
-    utf16_len(&text[..byte]) as f64
-}
-
-/// The UTF-16 slice `text.slice(start, end)`. A split surrogate pair becomes U+FFFD.
-fn utf16_slice(text: &str, start: f64, end: f64) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
+/// The UTF-16 slice `units[start..end]`. A split surrogate pair becomes U+FFFD.
+fn utf16_slice_units(units: &[u16], start: f64, end: f64) -> String {
     let len = units.len() as f64;
     let from = start.clamp(0.0, len) as usize;
     let to = end.clamp(0.0, len) as usize;
@@ -199,6 +194,173 @@ fn utf16_slice(text: &str, start: f64, end: f64) -> String {
         return String::new();
     }
     String::from_utf16_lossy(&units[from..to])
+}
+
+/// Rolling `(utf8_byte, utf16_offset)` cursor for monotonically non-decreasing byte queries.
+struct Utf16Cursor<'a> {
+    text: &'a str,
+    byte: usize,
+    utf16: usize,
+}
+
+impl<'a> Utf16Cursor<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            byte: 0,
+            utf16: 0,
+        }
+    }
+
+    fn offset_at(&mut self, byte: usize) -> f64 {
+        if byte < self.byte {
+            self.byte = 0;
+            self.utf16 = 0;
+        }
+        if byte > self.byte {
+            self.utf16 += utf16_len(&self.text[self.byte..byte]);
+            self.byte = byte;
+        }
+        self.utf16 as f64
+    }
+}
+
+/// Precomputed bibliography lookup tables shared across all citations in a page or document.
+pub(crate) struct ReferenceIndex<'a> {
+    refs: &'a [AnalysisParsedReference],
+    valid_numeric: HashSet<u64>,
+    by_year_lead: HashMap<u64, HashMap<String, Vec<usize>>>,
+    author_keys: Vec<Vec<String>>,
+}
+
+impl<'a> ReferenceIndex<'a> {
+    #[must_use]
+    pub(crate) fn new(refs: &'a [AnalysisParsedReference]) -> Self {
+        let mut valid_numeric = HashSet::new();
+        let mut by_year_lead: HashMap<u64, HashMap<String, Vec<usize>>> = HashMap::new();
+        let mut author_keys = Vec::with_capacity(refs.len());
+        for (idx, r) in refs.iter().enumerate() {
+            if r.label.as_deref().is_some_and(|l| !l.is_empty()) && r.index.is_finite() {
+                let _ = valid_numeric.insert((r.index + 0.0).to_bits());
+            }
+            let keys: Vec<String> = r.authors.iter().map(|a| surname_key(a)).collect();
+            if let Some(year) = r.year.filter(|y| y.is_finite()) {
+                let lead = keys.first().cloned().unwrap_or_default();
+                by_year_lead
+                    .entry((year + 0.0).to_bits())
+                    .or_default()
+                    .entry(lead)
+                    .or_default()
+                    .push(idx);
+            }
+            author_keys.push(keys);
+        }
+        Self {
+            refs,
+            valid_numeric,
+            by_year_lead,
+            author_keys,
+        }
+    }
+
+    fn reference_indexes(&self, authors: &str, year: &str) -> Vec<f64> {
+        let (Some(et_al), Some(name_re)) = (ET_AL_RE.as_ref(), NAME_RE.as_ref()) else {
+            return Vec::new();
+        };
+        let is_et_al = et_al.is_match(authors);
+        let stripped = et_al.replace_all(authors, "");
+        let names: Vec<String> = name_re
+            .find_iter(&stripped)
+            .map(|m| surname_key(m.as_str()))
+            .collect();
+        let Some(first_name) = names.first() else {
+            return Vec::new();
+        };
+        let Some(year_num) = year
+            .get(..4)
+            .and_then(|y| y.parse::<f64>().ok())
+            .filter(|y| y.is_finite())
+        else {
+            return Vec::new();
+        };
+        let suffix = year.get(4..).unwrap_or("");
+        let Some(candidates) = self
+            .by_year_lead
+            .get(&(year_num + 0.0).to_bits())
+            .and_then(|by_lead| by_lead.get(first_name.as_str()))
+        else {
+            return Vec::new();
+        };
+        candidates
+            .iter()
+            .filter(|&&idx| {
+                let r = &self.refs[idx];
+                if !suffix.is_empty()
+                    && r.year_suffix
+                        .as_deref()
+                        .is_some_and(|s| !s.is_empty() && s != suffix)
+                {
+                    return false;
+                }
+                if !is_et_al && names.len() > 1 {
+                    let keys = &self.author_keys[idx];
+                    return names
+                        .iter()
+                        .enumerate()
+                        .all(|(i, name)| keys.get(i).map_or("", String::as_str) == name.as_str());
+                }
+                true
+            })
+            .map(|&idx| self.refs[idx].index)
+            .collect()
+    }
+
+    fn numeric_indexes(&self, value: &str) -> Vec<f64> {
+        let valid_len = self.valid_numeric.len() as f64;
+        let mut result: Vec<f64> = Vec::new();
+        let stripped: String = value.chars().filter(|c| !matches!(c, '[' | ']')).collect();
+        for part in stripped.split([',', ';']) {
+            let ends: Vec<f64> = part
+                .split(['-', '\u{2013}', '\u{2014}'])
+                .map(js_number)
+                .collect();
+            let (Some(&first), Some(&last)) = (ends.first(), ends.last()) else {
+                return Vec::new();
+            };
+            if first == 0.0 || first.is_nan() || last == 0.0 || last.is_nan() {
+                return Vec::new();
+            }
+            if last < first || last - first > valid_len {
+                return Vec::new();
+            }
+            let mut n = first;
+            while n <= last {
+                if !n.is_finite() || !self.valid_numeric.contains(&(n + 0.0).to_bits()) {
+                    return Vec::new();
+                }
+                if !result.contains(&n) {
+                    result.push(n);
+                }
+                n += 1.0;
+            }
+        }
+        result
+    }
+
+    #[must_use]
+    pub(crate) fn match_author_year_text(&self, text: &str) -> Vec<f64> {
+        let composed = compose_spacing_accents(text).nfkc().collect::<String>();
+        let normalized = collapse_js_space(&strip_invisible(&composed));
+        let mut out: Vec<f64> = Vec::new();
+        for hit in author_year_hits(&normalized) {
+            for index in self.reference_indexes(&hit.authors, &hit.year) {
+                if !out.contains(&index) {
+                    out.push(index);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// True when the unit before byte `index` is `[\p{L}\d]`. An astral character is two units in
@@ -241,101 +403,11 @@ fn collapse_js_space(text: &str) -> String {
     out
 }
 
-/// Entry indexes that an author-year citation names. Twin of `referenceIndexes`.
-fn reference_indexes(authors: &str, year: &str, refs: &[AnalysisParsedReference]) -> Vec<f64> {
-    let (Some(et_al), Some(name_re)) = (ET_AL_RE.as_ref(), NAME_RE.as_ref()) else {
-        return Vec::new();
-    };
-    let is_et_al = et_al.is_match(authors);
-    let stripped = et_al.replace_all(authors, "");
-    let names: Vec<String> = name_re
-        .find_iter(&stripped)
-        .map(|m| surname_key(m.as_str()))
-        .collect();
-    let Some(year_num) = year.get(..4).and_then(|y| y.parse::<f64>().ok()) else {
-        return Vec::new();
-    };
-    let suffix = year.get(4..).unwrap_or("");
-    refs.iter()
-        .filter(|r| {
-            let lead = surname_key(r.authors.first().map_or("", String::as_str));
-            if r.year != Some(year_num) || names.first() != Some(&lead) {
-                return false;
-            }
-            if !suffix.is_empty()
-                && r.year_suffix
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty() && s != suffix)
-            {
-                return false;
-            }
-            if !is_et_al && names.len() > 1 {
-                return names.iter().enumerate().all(|(i, name)| {
-                    surname_key(r.authors.get(i).map_or("", String::as_str)) == *name
-                });
-            }
-            true
-        })
-        .map(|r| r.index)
-        .collect()
-}
-
-/// Entry indexes that a numeric citation names. Twin of `numericIndexes`.
-fn numeric_indexes(value: &str, refs: &[AnalysisParsedReference]) -> Vec<f64> {
-    let mut valid: Vec<f64> = Vec::new();
-    for r in refs
-        .iter()
-        .filter(|r| r.label.as_deref().is_some_and(|l| !l.is_empty()))
-    {
-        if !valid.contains(&r.index) {
-            valid.push(r.index);
-        }
-    }
-    let mut result: Vec<f64> = Vec::new();
-    let stripped: String = value.chars().filter(|c| !matches!(c, '[' | ']')).collect();
-    for part in stripped.split([',', ';']) {
-        let ends: Vec<f64> = part
-            .split(['-', '\u{2013}', '\u{2014}'])
-            .map(js_number)
-            .collect();
-        let (Some(&first), Some(&last)) = (ends.first(), ends.last()) else {
-            return Vec::new();
-        };
-        if first == 0.0 || first.is_nan() || last == 0.0 || last.is_nan() {
-            return Vec::new();
-        }
-        if last < first || last - first > valid.len() as f64 {
-            return Vec::new();
-        }
-        let mut n = first;
-        while n <= last {
-            if !valid.contains(&n) {
-                return Vec::new();
-            }
-            if !result.contains(&n) {
-                result.push(n);
-            }
-            n += 1.0;
-        }
-    }
-    result
-}
-
 /// Entry indexes named by the author-year and numeric citations in `text`, deduplicated in
 /// first-seen order. Twin of `matchAuthorYearText`.
 #[must_use]
 pub fn match_author_year_text(text: &str, refs: &[AnalysisParsedReference]) -> Vec<f64> {
-    let composed = compose_spacing_accents(text).nfkc().collect::<String>();
-    let normalized = collapse_js_space(&strip_invisible(&composed));
-    let mut out: Vec<f64> = Vec::new();
-    for hit in author_year_hits(&normalized) {
-        for index in reference_indexes(&hit.authors, &hit.year, refs) {
-            if !out.contains(&index) {
-                out.push(index);
-            }
-        }
-    }
-    out
+    ReferenceIndex::new(refs).match_author_year_text(text)
 }
 
 /// True when `start..end` on `page` overlaps one of `ranges`. Twin of `inReferenceList`.
@@ -351,52 +423,42 @@ pub fn in_reference_list(
         .any(|range| range.page == page && start < range.end && end > range.start)
 }
 
-/// Numeric and author-year candidates in the page items, sorted by start. Twin of
-/// `findCitationCandidates`.
+/// Numeric and author-year candidates in the page items using pre-encoded raw page UTF-16 units.
 #[must_use]
-pub fn find_citation_candidates(items: &[AnalysisPdfItem]) -> Vec<CitationCandidate> {
+pub(crate) fn find_citation_candidates_with_units(
+    items: &[AnalysisPdfItem],
+    raw_units: &[u16],
+) -> Vec<CitationCandidate> {
     let search = search_text_from_items(items);
-    let raw: String = items
-        .iter()
-        .map(|item| {
-            if item.has_eol {
-                format!("{}\n", item.str)
-            } else {
-                item.str.clone()
-            }
-        })
-        .collect();
     let mut candidates = Vec::new();
     if let Some(number_list) = NUMBER_LIST_RE.as_ref() {
+        let mut cursor = Utf16Cursor::new(&search.text);
         for m in number_list.find_iter(&search.text) {
-            let [start, end] = original_range(
-                &search,
-                utf16_at(&search.text, m.start()),
-                utf16_at(&search.text, m.end()),
-            );
+            let u_start = cursor.offset_at(m.start());
+            let u_end = cursor.offset_at(m.end());
+            let [start, end] = original_range(&search, u_start, u_end);
             candidates.push(CitationCandidate {
                 start,
                 end,
-                text: utf16_slice(&raw, start, end),
+                text: utf16_slice_units(raw_units, start, end),
                 source: "numeric".to_string(),
                 authors: None,
                 year: None,
             });
         }
     }
+    let mut cursor = Utf16Cursor::new(&search.text);
     for hit in author_year_hits(&search.text) {
         if hit.start > 0 && preceded_by_word_char(&search.text, hit.start) {
             continue;
         }
-        let [start, end] = original_range(
-            &search,
-            utf16_at(&search.text, hit.start),
-            utf16_at(&search.text, hit.end),
-        );
+        let u_start = cursor.offset_at(hit.start);
+        let u_end = cursor.offset_at(hit.end);
+        let [start, end] = original_range(&search, u_start, u_end);
         candidates.push(CitationCandidate {
             start,
             end,
-            text: utf16_slice(&raw, start, end),
+            text: utf16_slice_units(raw_units, start, end),
             source: "author-year".to_string(),
             authors: Some(hit.authors),
             year: Some(hit.year),
@@ -404,6 +466,83 @@ pub fn find_citation_candidates(items: &[AnalysisPdfItem]) -> Vec<CitationCandid
     }
     candidates.sort_by(|a, b| a.start.total_cmp(&b.start));
     candidates
+}
+
+/// Numeric and author-year candidates in the page items, sorted by start. Twin of
+/// `findCitationCandidates`.
+#[must_use]
+pub fn find_citation_candidates(items: &[AnalysisPdfItem]) -> Vec<CitationCandidate> {
+    let raw_cap: usize = items
+        .iter()
+        .map(|item| item.str.len() + usize::from(item.has_eol))
+        .sum();
+    let mut raw = String::with_capacity(raw_cap);
+    for item in items {
+        raw.push_str(&item.str);
+        if item.has_eol {
+            raw.push('\n');
+        }
+    }
+    let raw_units: Vec<u16> = raw.encode_utf16().collect();
+    find_citation_candidates_with_units(items, &raw_units)
+}
+
+/// Borrowed counterpart to [`find_pattern_citation_mentions`] reusing pre-encoded UTF-16 units,
+/// precomputed item rect spans, and a pre-indexed bibliography.
+#[must_use]
+pub(crate) fn find_pattern_citation_mentions_borrowed(
+    page_number: f64,
+    page_units: &[u16],
+    rect_index: &MentionRectIndex<'_>,
+    ref_index: &ReferenceIndex<'_>,
+    excluded: &[AnalysisPageTextRange],
+    candidates: &[CitationCandidate],
+) -> Vec<AnalysisCitationMention> {
+    let mut out: Vec<AnalysisCitationMention> = Vec::new();
+    for candidate in candidates {
+        let indexes = if ref_index.refs.is_empty() {
+            Vec::new()
+        } else if candidate.source == "numeric" {
+            ref_index.numeric_indexes(&candidate.text)
+        } else {
+            ref_index.reference_indexes(
+                candidate.authors.as_deref().unwrap_or(""),
+                candidate.year.as_deref().unwrap_or(""),
+            )
+        };
+        let (start, end) = (candidate.start, candidate.end);
+        if indexes.is_empty() && !ref_index.refs.is_empty() {
+            continue;
+        }
+        if in_reference_list(page_number, start, end, excluded) || end <= start {
+            continue;
+        }
+        if out.iter().any(|hit| start < hit.end && end > hit.start) {
+            continue;
+        }
+        let confidence = match indexes.len() {
+            0 => 0.6,
+            1 => 0.9,
+            _ => 0.72,
+        };
+        out.push(AnalysisCitationMention {
+            id: format!("pattern:{}:{}:{}", page_number, start, end),
+            page: page_number,
+            start,
+            end,
+            text: utf16_slice_units(page_units, start, end),
+            rects: rect_index.rects(start, end),
+            reference_indexes: indexes,
+            source: candidate.source.clone(),
+            confidence,
+            target: None,
+            destination_name: None,
+            native_rects: None,
+            span_source: Some("text".to_string()),
+        });
+    }
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
+    out
 }
 
 /// Pattern citation mentions on one page that name bibliography entries, sorted by start.
@@ -416,6 +555,7 @@ pub fn find_pattern_citation_mentions(
     excluded: &[AnalysisPageTextRange],
     candidates: Option<&[CitationCandidate]>,
 ) -> Vec<AnalysisCitationMention> {
+    let page_units: Vec<u16> = page.text.encode_utf16().collect();
     let computed;
     let candidates = match candidates {
         Some(given) => given,
@@ -424,52 +564,16 @@ pub fn find_pattern_citation_mentions(
             &computed[..]
         }
     };
-    let mut out: Vec<AnalysisCitationMention> = Vec::new();
-    for candidate in candidates {
-        let indexes = if refs.is_empty() {
-            Vec::new()
-        } else if candidate.source == "numeric" {
-            numeric_indexes(&candidate.text, refs)
-        } else {
-            reference_indexes(
-                candidate.authors.as_deref().unwrap_or(""),
-                candidate.year.as_deref().unwrap_or(""),
-                refs,
-            )
-        };
-        let (start, end) = (candidate.start, candidate.end);
-        if indexes.is_empty() && !refs.is_empty() {
-            continue;
-        }
-        if in_reference_list(page.number, start, end, excluded) || end <= start {
-            continue;
-        }
-        if out.iter().any(|hit| start < hit.end && end > hit.start) {
-            continue;
-        }
-        let confidence = match indexes.len() {
-            0 => 0.6,
-            1 => 0.9,
-            _ => 0.72,
-        };
-        out.push(AnalysisCitationMention {
-            id: format!("pattern:{}:{}:{}", page.number, start, end),
-            page: page.number,
-            start,
-            end,
-            text: utf16_slice(&page.text, start, end),
-            rects: mention_rects(&page.items, start, end),
-            reference_indexes: indexes,
-            source: candidate.source.clone(),
-            confidence,
-            target: None,
-            destination_name: None,
-            native_rects: None,
-            span_source: Some("text".to_string()),
-        });
-    }
-    out.sort_by(|a, b| a.start.total_cmp(&b.start));
-    out
+    let rect_index = MentionRectIndex::new(&page.items);
+    let ref_index = ReferenceIndex::new(refs);
+    find_pattern_citation_mentions_borrowed(
+        page.number,
+        &page_units,
+        &rect_index,
+        &ref_index,
+        excluded,
+        candidates,
+    )
 }
 
 #[cfg(test)]

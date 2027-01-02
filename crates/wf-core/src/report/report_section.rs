@@ -175,9 +175,9 @@ pub fn create_report_section(
     })
 }
 
-/// JS `a - b || 0`-style number order: NaN compares equal, as a NaN difference is falsy.
+/// Total float order so NaN inputs cannot break sort transitivity.
 fn number_order(a: f64, b: f64) -> std::cmp::Ordering {
-    a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal)
+    a.total_cmp(&b)
 }
 
 /// Build the outline tree from a flat list. Siblings are ordered by

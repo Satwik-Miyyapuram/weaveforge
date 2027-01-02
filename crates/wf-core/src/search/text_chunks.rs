@@ -59,7 +59,10 @@ pub struct TextChunk {
 /// Text short enough to fit is returned as one chunk. Offsets index the trimmed text.
 #[must_use]
 pub fn chunk_for_embedding(text: &str, options: &ChunkOptions) -> Vec<TextChunk> {
-    let max_chars = options.max_chars.unwrap_or(DEFAULT_MAX_CHARS);
+    let mut max_chars = options.max_chars.unwrap_or(DEFAULT_MAX_CHARS);
+    if !max_chars.is_finite() || max_chars <= 0.0 {
+        max_chars = DEFAULT_MAX_CHARS;
+    }
     let overlap_chars = units(options.overlap_chars.unwrap_or(DEFAULT_OVERLAP_CHARS));
     let min_chars = options.min_chars.unwrap_or(DEFAULT_MIN_CHARS);
 
@@ -76,7 +79,7 @@ pub fn chunk_for_embedding(text: &str, options: &ChunkOptions) -> Vec<TextChunk>
         }];
     }
 
-    let mut chunks = split_passages(&source, units(max_chars), overlap_chars, min_chars);
+    let mut chunks = split_passages(&source, units(max_chars).max(1), overlap_chars, min_chars);
     fold_trailing(&mut chunks, min_chars);
     chunks
 }
@@ -87,7 +90,7 @@ fn split_passages(source: &[u16], max: usize, overlap: usize, min_chars: f64) ->
     let mut chunks = Vec::new();
     let mut start = 0;
     while start < n {
-        let hard_end = (start + max).min(n);
+        let hard_end = start.saturating_add(max).min(n);
         let cut = if hard_end == n {
             hard_end
         } else {
@@ -126,9 +129,16 @@ fn boundary_before(source: &[u16], from: usize, limit: usize, min_chars: f64) ->
 
 /// Largest match end at or before `limit`, taking matches from `from` in order.
 fn last_end_within(source: &[u16], from: usize, limit: usize, scan: ScanFn) -> Option<usize> {
+    // Include any whitespace run straddling `limit` so greedy `\n\s*\n` matches at the
+    // boundary keep exact parity with scanning the full slice without scanning to EOF.
+    let mut scan_limit = limit.min(source.len());
+    while scan_limit < source.len() && is_space_unit(source[scan_limit]) {
+        scan_limit += 1;
+    }
+    let window = &source[..scan_limit];
     let mut best = None;
     let mut pos = from;
-    while let Some(end) = scan(source, pos) {
+    while let Some(end) = scan(window, pos) {
         if end > limit {
             break;
         }
@@ -279,5 +289,13 @@ mod tests {
             chunk_for_embedding("aaaa bbbb cccc d", &opts(10.0, 0.0, 8.0)),
             vec![chunk("aaaa bbbb cccc d", 0.0, 16.0)]
         );
+    }
+
+    #[test]
+    fn non_positive_or_nan_max_chars_falls_back_to_default() {
+        for bad in [0.0, -10.0, f64::NAN, f64::INFINITY] {
+            let chunks = chunk_for_embedding("hello world", &opts(bad, 0.0, 2.0));
+            assert_eq!(chunks, vec![chunk("hello world", 0.0, 11.0)]);
+        }
     }
 }

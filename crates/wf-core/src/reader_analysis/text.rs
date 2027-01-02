@@ -255,6 +255,17 @@ fn push_glyph(
     cursor: &mut usize,
     accent: &mut Option<(char, usize)>,
 ) {
+    // ASCII fast path: never a spacing accent, never invisible, already NFKC, 1 UTF-16 unit.
+    if accent.is_none() && glyph.is_ascii() {
+        let start = *cursor;
+        let end = start + 1;
+        let out = if is_js_whitespace(glyph) { ' ' } else { glyph };
+        view.text.push(out);
+        view.starts.push(start as f64);
+        view.ends.push(end as f64);
+        *cursor = end;
+        return;
+    }
     let width = glyph.len_utf16();
     if let Some(mark) = spacing_mark(glyph) {
         *accent = Some((mark, *cursor));
@@ -277,12 +288,24 @@ fn push_glyph(
         }
     }
     *accent = None;
-    let normalized: String = strip_invisible(&glyph.to_string().nfkc().collect::<String>())
-        .chars()
-        .map(|c| if is_js_whitespace(c) { ' ' } else { c })
-        .collect();
-    push_span(view, &normalized, *cursor, *cursor + width);
-    *cursor += width;
+    let start = *cursor;
+    let end = start + width;
+    for c in std::iter::once(glyph).nfkc() {
+        if is_invisible(c) {
+            continue;
+        }
+        let out = if is_space_like(c) || is_js_whitespace(c) {
+            ' '
+        } else {
+            c
+        };
+        view.text.push(out);
+        for _ in 0..out.len_utf16() {
+            view.starts.push(start as f64);
+            view.ends.push(end as f64);
+        }
+    }
+    *cursor = end;
 }
 
 /// Normalised search text where every unit maps back to its raw span. Twin of `searchTextFromItems`.
@@ -381,6 +404,56 @@ pub fn item_to_rect(item: &AnalysisPdfItem, from: f64, to: f64) -> Option<Vec<f6
     }
 }
 
+/// Precomputed per-item UTF-16 spans for O(log N) `mention_rects` queries across many mentions.
+pub(crate) struct MentionRectIndex<'a> {
+    items: &'a [AnalysisPdfItem],
+    spans: Vec<(f64, f64)>,
+}
+
+impl<'a> MentionRectIndex<'a> {
+    #[must_use]
+    pub(crate) fn new(items: &'a [AnalysisPdfItem]) -> Self {
+        let mut spans = Vec::with_capacity(items.len());
+        let mut cursor = 0.0_f64;
+        for item in items {
+            let from = cursor;
+            let len = utf16_len(&item.str) as f64;
+            let to = from + len;
+            spans.push((from, to));
+            cursor = to + if item.has_eol { 1.0 } else { 0.0 };
+        }
+        Self { items, spans }
+    }
+
+    #[must_use]
+    pub(crate) fn rects(&self, start: f64, end: f64) -> Vec<Vec<f64>> {
+        if !start.is_finite() || !end.is_finite() || end <= start {
+            return Vec::new();
+        }
+        let first = self.spans.partition_point(|&(_, to)| to <= start);
+        let mut rects = Vec::new();
+        for idx in first..self.items.len() {
+            let (from, to) = self.spans[idx];
+            if from >= end {
+                break;
+            }
+            let item = &self.items[idx];
+            if to <= start || js_trim(&item.str).is_empty() {
+                continue;
+            }
+            let len = to - from;
+            let from_in_item = js_math::max(0.0, start - from);
+            let to_in_item = js_math::min(len, end - from);
+            if let Some(rect) = item_to_rect(item, from_in_item, to_in_item)
+                .filter(|rect| rect[2] > rect[0] && rect[3] > rect[1])
+            {
+                rects.push(rect);
+            }
+        }
+        rects
+    }
+}
+
 /// The PDF rects covering the normalised span `start..end`. Twin of `mentionRects`.
 #[must_use]
 pub fn mention_rects(items: &[AnalysisPdfItem], start: f64, end: f64) -> Vec<Vec<f64>> {
@@ -391,10 +464,13 @@ pub fn mention_rects(items: &[AnalysisPdfItem], start: f64, end: f64) -> Vec<Vec
     let mut cursor = 0.0_f64;
     for item in items {
         let from = cursor;
+        if from >= end {
+            break;
+        }
         let len = utf16_len(&item.str) as f64;
         let to = from + len;
         cursor = to + if item.has_eol { 1.0 } else { 0.0 };
-        if to <= start || from >= end || js_trim(&item.str).is_empty() {
+        if to <= start || js_trim(&item.str).is_empty() {
             continue;
         }
         let from_in_item = js_math::max(0.0, start - from);
@@ -457,6 +533,12 @@ pub fn rectangles_overlap(a: &[f64], b: &[f64]) -> bool {
 /// Twin of `textFingerprint`.
 #[must_use]
 pub fn text_fingerprint(texts: &[String]) -> String {
+    text_fingerprint_refs(texts.iter().map(String::as_str))
+}
+
+/// Borrowed-iterator counterpart to [`text_fingerprint`] (avoids cloning page texts).
+#[must_use]
+pub(crate) fn text_fingerprint_refs<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
     let mut a: u32 = 0x811c_9dc5;
     let mut b: u32 = 0x050c_5d1f;
     for text in texts {

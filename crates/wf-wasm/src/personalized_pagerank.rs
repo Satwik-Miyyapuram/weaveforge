@@ -6,8 +6,34 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wf_core::search::personalized_pagerank::{self, NodeScore, PprOptions, RelatedNode};
 
-use super::to_js;
+use super::to_js_json;
 use super::wiki_graph::graph_from_js;
+
+/// Fast local SplitMix64 PRNG seeded once from `Math.random()`, eliminating up to 300K
+/// WASM->JS FFI calls per PPR query when `options.rng` is omitted.
+pub(crate) struct LocalRng {
+    state: u64,
+}
+
+impl LocalRng {
+    pub(crate) fn from_math_random() -> Self {
+        let hi = js_sys::Math::random().to_bits();
+        let lo = js_sys::Math::random().to_bits();
+        Self {
+            state: hi.rotate_left(32) ^ lo ^ 0x9e37_79b9_7f4a_7c15,
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    pub(crate) fn next_f64(&mut self) -> f64 {
+        self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        ((z >> 11) as f64) * (1.0 / ((1_u64 << 53) as f64))
+    }
+}
 
 type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 
@@ -70,7 +96,16 @@ pub fn personalized_page_rank_js(
     let rng_fn = rng_of(&options)?;
     let options: PprOptions = options_from(options)?;
     let mut js_rng = rng_fn.as_ref().map(rng_from);
-    let mut rng = || js_rng.as_mut().map_or_else(js_sys::Math::random, |f| f());
+    let mut local_rng = js_rng.is_none().then(LocalRng::from_math_random);
+    let mut rng = || {
+        if let Some(f) = js_rng.as_mut() {
+            f()
+        } else if let Some(r) = local_rng.as_mut() {
+            r.next_f64()
+        } else {
+            js_sys::Math::random()
+        }
+    };
     let scores: Vec<NodeScore> =
         personalized_pagerank::personalized_page_rank(&graph, seed, &options, &mut rng);
     let out = Map::new();
@@ -121,9 +156,18 @@ pub fn related_by_ppr_js(
     let rng_fn = rng_of(&options)?;
     let options: PprOptions = options_from(options)?;
     let mut js_rng = rng_fn.as_ref().map(rng_from);
-    let mut rng = || js_rng.as_mut().map_or_else(js_sys::Math::random, |f| f());
+    let mut local_rng = js_rng.is_none().then(LocalRng::from_math_random);
+    let mut rng = || {
+        if let Some(f) = js_rng.as_mut() {
+            f()
+        } else if let Some(r) = local_rng.as_mut() {
+            r.next_f64()
+        } else {
+            js_sys::Math::random()
+        }
+    };
     let mut related: Vec<RelatedNode> =
         personalized_pagerank::related_by_ppr(&graph, seed, usize::MAX, &options, &mut rng);
     related.truncate(slice_end(limit.unwrap_or(10.0), related.len()));
-    Ok(to_js(&related)?)
+    to_js_json(&related)
 }

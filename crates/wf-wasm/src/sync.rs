@@ -2,7 +2,6 @@
 //! `wf-core` function; the JS shapes match `packages/core/src/workspace`.
 
 use serde::{Deserialize, Serialize};
-use std::fmt::Display;
 
 use wasm_bindgen::JsError;
 use wasm_bindgen::JsValue;
@@ -24,9 +23,17 @@ use wf_core::sync::snapshot_delta::{EntityStamp, apply_delta, plan_delta};
 use wf_core::workspace::archive_limits::{self as archive, ArchiveLimits, EntryInfo};
 use wf_core::workspace::{is_safe_workspace_path, safe_workspace_path};
 
-use super::{check_text, to_js};
+use super::{check_text, from_js_json_only, to_js_json};
 
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+type JsResult<T> = Result<T, JsValue>;
+
+fn js_val_error(value: JsValue) -> JsError {
+    JsError::new(
+        &value
+            .as_string()
+            .unwrap_or_else(|| "invalid input".to_owned()),
+    )
+}
 
 /// `{ include: true }` or `{ include: false, reason }`, as the TS returns it.
 #[derive(Serialize)]
@@ -51,7 +58,7 @@ pub fn changed_side_js(
     folder: Option<String>,
     workspace: Option<String>,
 ) -> JsResult<JsValue> {
-    to_js(&changed_side(ChangeOrigin {
+    to_js_json(&changed_side(ChangeOrigin {
         base: base.as_deref(),
         folder: folder.as_deref(),
         workspace: workspace.as_deref(),
@@ -103,7 +110,7 @@ pub fn decide_git_sync_path_js(
             reason: Some(reason),
         },
     };
-    to_js(&decision)
+    to_js_json(&decision)
 }
 
 /// One row of `describeChanges`'s input. Only `state` is read; other fields of a `GitFileStatus` are ignored.
@@ -124,7 +131,7 @@ pub fn describe_changes_js(
     )]
     status: JsValue,
 ) -> JsResult<String> {
-    let rows: Vec<FileStatusIn> = serde_wasm_bindgen::from_value(status)?;
+    let rows: Vec<FileStatusIn> = from_js_json_only(status)?;
     let states: Vec<FileState> = rows.iter().map(|row| row.state).collect();
     Ok(describe_changes(&states))
 }
@@ -155,7 +162,7 @@ struct VerdictOut {
 /// Fails when `state` is not a valid repo state, or the verdict cannot be converted to a JS value.
 #[wasm_bindgen(js_name = decideVaultCommit)]
 pub fn decide_vault_commit_js(enabled: bool, state: JsValue) -> JsResult<JsValue> {
-    let state: RepoStateIn = serde_wasm_bindgen::from_value(state)?;
+    let state: RepoStateIn = from_js_json_only(state)?;
     let state = match state {
         RepoStateIn::None => VaultRepoState::None,
         RepoStateIn::Own => VaultRepoState::Own,
@@ -176,7 +183,7 @@ pub fn decide_vault_commit_js(enabled: bool, state: JsValue) -> JsResult<JsValue
             reason: Some(reason),
         },
     };
-    to_js(&out)
+    to_js_json(&out)
 }
 
 /// [`wf_core::sync::git_remote::redact_secret`] for JS.
@@ -206,7 +213,7 @@ pub fn redact_secret_js(text: &str, secret: Option<String>) -> JsResult<String> 
 pub fn describe_pull_js(
     #[wasm_bindgen(unchecked_param_type = "B.GitPullResult")] result: JsValue,
 ) -> JsResult<String> {
-    let result: GitPullResult = serde_wasm_bindgen::from_value(result)?;
+    let result: GitPullResult = from_js_json_only(result)?;
     Ok(describe_pull(&result))
 }
 
@@ -219,7 +226,7 @@ pub fn describe_pull_js(
 pub fn describe_push_js(
     #[wasm_bindgen(unchecked_param_type = "B.GitPushResult")] result: JsValue,
 ) -> JsResult<String> {
-    let result: GitPushResult = serde_wasm_bindgen::from_value(result)?;
+    let result: GitPushResult = from_js_json_only(result)?;
     Ok(describe_push(&result))
 }
 
@@ -232,7 +239,7 @@ pub fn describe_push_js(
 pub fn describe_remote_status_js(
     #[wasm_bindgen(unchecked_param_type = "B.RemoteStatusInput")] status: JsValue,
 ) -> JsResult<String> {
-    let status: RemoteStatus = serde_wasm_bindgen::from_value(status)?;
+    let status: RemoteStatus = from_js_json_only(status)?;
     Ok(describe_status(&status))
 }
 
@@ -261,8 +268,8 @@ struct PlanOut {
 /// Fails when either argument does not have the expected shape.
 #[wasm_bindgen(js_name = planDelta)]
 pub fn plan_delta_js(remote: JsValue, held: JsValue) -> JsResult<JsValue> {
-    let remote: Vec<StampIn> = serde_wasm_bindgen::from_value(remote)?;
-    let held: Vec<(String, String)> = serde_wasm_bindgen::from_value(held)?;
+    let remote: Vec<StampIn> = from_js_json_only(remote)?;
+    let held: Vec<(String, String)> = from_js_json_only(held)?;
     let remote: Vec<EntityStamp> = remote
         .into_iter()
         .map(|s| EntityStamp {
@@ -271,7 +278,7 @@ pub fn plan_delta_js(remote: JsValue, held: JsValue) -> JsResult<JsValue> {
         })
         .collect();
     let plan = plan_delta(&remote, &held);
-    to_js(&PlanOut {
+    to_js_json(&PlanOut {
         fetch: plan.fetch,
         drop: plan.drop,
         unchanged: plan.unchanged,
@@ -286,9 +293,9 @@ pub fn plan_delta_js(remote: JsValue, held: JsValue) -> JsResult<JsValue> {
 /// Fails when an argument does not have the expected shape.
 #[wasm_bindgen(js_name = applyDelta)]
 pub fn apply_delta_js(held: JsValue, fetched: JsValue, order: JsValue) -> JsResult<JsValue> {
-    let held: Vec<serde_json::Value> = serde_wasm_bindgen::from_value(held)?;
-    let fetched: Vec<serde_json::Value> = serde_wasm_bindgen::from_value(fetched)?;
-    let order: Vec<StampIn> = serde_wasm_bindgen::from_value(order)?;
+    let held: Vec<serde_json::Value> = from_js_json_only(held)?;
+    let fetched: Vec<serde_json::Value> = from_js_json_only(fetched)?;
+    let order: Vec<StampIn> = from_js_json_only(order)?;
     let order: Vec<EntityStamp> = order
         .into_iter()
         .map(|s| EntityStamp {
@@ -301,7 +308,7 @@ pub fn apply_delta_js(held: JsValue, fetched: JsValue, order: JsValue) -> JsResu
             .and_then(serde_json::Value::as_str)
             .unwrap_or("")
     });
-    to_js(&merged)
+    to_js_json(&merged)
 }
 
 /// [`wf_core::workspace::safe_workspace_path`] for JS.
@@ -313,7 +320,7 @@ pub fn apply_delta_js(held: JsValue, fetched: JsValue, order: JsValue) -> JsResu
 #[wasm_bindgen(js_name = safeWorkspacePath)]
 pub fn safe_workspace_path_js(path: js_sys::JsString) -> JsResult<String> {
     let path = &crate::guarded_text(&path)?;
-    safe_workspace_path(path).map_err(|e| serde_wasm_bindgen::Error::new(e.to_string()))
+    safe_workspace_path(path).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 /// [`wf_core::workspace::is_safe_workspace_path`] for JS.
@@ -357,8 +364,8 @@ fn tree_path_rows(
     project_root: Option<&str>,
 ) -> JsResult<Vec<(String, String)>> {
     use wf_core::sync::folder_layout::{FolderNode, WorkspaceEntityType, tree_paths};
-    let nodes: Vec<JsFolderNode> = serde_wasm_bindgen::from_value(nodes)?;
-    let entity: WorkspaceEntityType = serde_wasm_bindgen::from_value(entity)?;
+    let nodes: Vec<JsFolderNode> = from_js_json_only(nodes)?;
+    let entity: WorkspaceEntityType = from_js_json_only(entity)?;
     let nodes: Vec<FolderNode> = nodes
         .into_iter()
         .map(|n| FolderNode {
@@ -432,7 +439,7 @@ pub fn check_git_remote_url_js(
             reason: Some(reason),
         },
     };
-    to_js(&check)
+    to_js_json(&check)
 }
 
 /// [`read_ink_note_meta`](wf_core::sync::ink_note::read_ink_note_meta) of a frontmatter
@@ -446,9 +453,8 @@ pub fn read_ink_note_meta_js(
     #[wasm_bindgen(unchecked_param_type = "Readonly<Record<string, unknown>>")]
     frontmatter: JsValue,
 ) -> JsResult<JsValue> {
-    let fm: serde_json::Map<String, serde_json::Value> =
-        serde_wasm_bindgen::from_value(frontmatter)?;
-    to_js(&wf_core::sync::ink_note::read_ink_note_meta(&fm))
+    let fm: serde_json::Map<String, serde_json::Value> = from_js_json_only(frontmatter)?;
+    to_js_json(&wf_core::sync::ink_note::read_ink_note_meta(&fm))
 }
 
 /// [`split_note_text_layer`](wf_core::ink::text_layer::split_note_text_layer): one string
@@ -460,11 +466,7 @@ pub fn read_ink_note_meta_js(
 #[wasm_bindgen(js_name = splitInkTextLayer, unchecked_return_type = "string[]")]
 pub fn split_ink_text_layer_js(body: js_sys::JsString) -> JsResult<JsValue> {
     let body = &crate::guarded_text(&body)?;
-    to_js(&wf_core::ink::text_layer::split_note_text_layer(body))
-}
-
-fn js_error(error: impl Display) -> JsError {
-    JsError::new(&error.to_string())
+    to_js_json(&wf_core::ink::text_layer::split_note_text_layer(body))
 }
 
 /// [`ArchiveBudget`](archive::ArchiveBudget): the caps an import is held to, checked as
@@ -481,7 +483,7 @@ impl ArchiveBudget {
     /// Fails if `limits` has the wrong shape.
     #[wasm_bindgen(constructor)]
     pub fn new(limits: JsValue) -> Result<ArchiveBudget, JsError> {
-        let limits: ArchiveLimits = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+        let limits: ArchiveLimits = from_js_json_only(limits).map_err(js_val_error)?;
         Ok(Self {
             inner: archive::ArchiveBudget::new(limits),
         })
@@ -522,11 +524,11 @@ pub fn plan_archive_entries_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.EntryInfo[]")] entries: JsValue,
     #[wasm_bindgen(unchecked_param_type = "B.ArchiveLimits")] limits: JsValue,
 ) -> Result<JsValue, JsError> {
-    let entries: Vec<EntryInfo> = serde_wasm_bindgen::from_value(entries).map_err(js_error)?;
-    let limits: ArchiveLimits = serde_wasm_bindgen::from_value(limits).map_err(js_error)?;
+    let entries: Vec<EntryInfo> = from_js_json_only(entries).map_err(js_val_error)?;
+    let limits: ArchiveLimits = from_js_json_only(limits).map_err(js_val_error)?;
     let plan =
         archive::plan_entries(&entries, &limits).map_err(|message| JsError::new(&message))?;
-    to_js(&plan).map_err(js_error)
+    to_js_json(&plan).map_err(js_val_error)
 }
 
 /// [`strip_archive_root`](archive::strip_archive_root). `paths` is a `string[]`.
@@ -538,6 +540,6 @@ pub fn plan_archive_entries_js(
 pub fn strip_archive_root_js(
     #[wasm_bindgen(unchecked_param_type = "readonly string[]")] paths: JsValue,
 ) -> Result<JsValue, JsError> {
-    let paths: Vec<String> = serde_wasm_bindgen::from_value(paths).map_err(js_error)?;
-    to_js(&archive::strip_archive_root(&paths)).map_err(js_error)
+    let paths: Vec<String> = from_js_json_only(paths).map_err(js_val_error)?;
+    to_js_json(&archive::strip_archive_root(&paths)).map_err(js_val_error)
 }

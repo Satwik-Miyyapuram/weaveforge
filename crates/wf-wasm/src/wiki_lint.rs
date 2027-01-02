@@ -5,7 +5,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wf_core::ai::wiki_lint::{self, LintReport, WikiPageRef};
 
-use super::{from_js_json, from_js_json_opt, to_js_json};
+use super::{from_js_json_only, from_js_json_only_opt, to_js_json};
 
 /// [`lint_wiki`](wiki_lint::lint_wiki). A missing `otherTitles` means none, as in the TS default.
 ///
@@ -20,8 +20,8 @@ pub fn lint_wiki_js(
         JsValue,
     >,
 ) -> Result<JsValue, JsValue> {
-    let pages: Vec<WikiPageRef> = from_js_json(pages)?;
-    let other_titles: Vec<String> = from_js_json_opt(other_titles)?;
+    let pages: Vec<WikiPageRef> = from_js_json_only(pages)?;
+    let other_titles: Vec<String> = from_js_json_only_opt(other_titles)?;
     to_js_json(&wiki_lint::lint_wiki(&pages, &other_titles))
 }
 
@@ -34,6 +34,6 @@ pub fn lint_wiki_js(
 pub fn plan_fix_order_js(
     #[wasm_bindgen(unchecked_param_type = "B.LintReport")] report: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let report: LintReport = from_js_json(report)?;
+    let report: LintReport = from_js_json_only(report)?;
     to_js_json(&wiki_lint::plan_fix_order(&report))
 }

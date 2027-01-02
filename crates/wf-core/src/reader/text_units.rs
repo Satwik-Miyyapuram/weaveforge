@@ -9,16 +9,22 @@ pub fn as_f64(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// `text.slice(start, end)` on UTF-16 offsets. Bounds clamp to the text; `end <= start` gives `""`.
+/// `units[start..end]` on pre-encoded UTF-16 code units. Bounds clamp to `units`; `end <= start` gives `""`.
 #[must_use]
-pub fn utf16_slice(text: &str, start: f64, end: f64) -> String {
-    let units: Vec<u16> = text.encode_utf16().collect();
+pub(crate) fn utf16_slice_units(units: &[u16], start: f64, end: f64) -> String {
     let from = clamp_index(start, units.len());
     let to = clamp_index(end, units.len());
     if to <= from {
         return String::new();
     }
     String::from_utf16_lossy(&units[from..to])
+}
+
+/// `text.slice(start, end)` on UTF-16 offsets. Bounds clamp to the text; `end <= start` gives `""`.
+#[must_use]
+pub fn utf16_slice(text: &str, start: f64, end: f64) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    utf16_slice_units(&units, start, end)
 }
 
 /// Truncates a JS-style offset into `0..=len`. NaN reads as zero.

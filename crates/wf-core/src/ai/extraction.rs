@@ -112,8 +112,7 @@ pub fn merge_extractions(results: &[ExtractionResult]) -> ExtractionResult {
 
     concepts.sort_by(|a, b| {
         b.mentions
-            .partial_cmp(&a.mentions)
-            .unwrap_or(std::cmp::Ordering::Equal)
+            .total_cmp(&a.mentions)
             .then_with(|| locale_compare(&a.name, &b.name))
     });
     ExtractionResult {

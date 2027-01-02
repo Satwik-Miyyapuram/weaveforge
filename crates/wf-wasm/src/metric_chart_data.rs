@@ -25,14 +25,18 @@ pub fn align_series_js(
     to_js(&align_series(&series)).map_err(js_error)
 }
 
-/// [`ema_smooth`]: debiased EMA over the values; `null` gaps stay gaps.
+/// [`ema_smooth`]: debiased EMA over the values; `null` gaps stay gaps, `NaN` stays `NaN`.
 #[wasm_bindgen(js_name = emaSmooth, unchecked_return_type = "(number | null)[]")]
 pub fn ema_smooth_js(
     #[wasm_bindgen(unchecked_param_type = "(number | null)[]")] values: JsValue,
     alpha: f64,
 ) -> Result<JsValue, JsError> {
     let values: Vec<Option<f64>> = parse(values)?;
-    to_js(&ema_smooth(&values, alpha)).map_err(js_error)
+    let out = js_sys::Array::new();
+    for entry in ema_smooth(&values, alpha) {
+        let _ = out.push(&entry.map_or(JsValue::NULL, JsValue::from_f64));
+    }
+    Ok(out.into())
 }
 
 /// [`tick_format`]: how the tick labels are rendered for these values.

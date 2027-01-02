@@ -8,16 +8,15 @@
 
 use serde::Deserialize;
 
-use crate::reader_analysis::citation_assembly::assemble_page_citations;
+use crate::reader_analysis::citation_assembly::{assemble_page_citations_borrowed, page_text};
 use crate::reader_analysis::citations::{
-    CitationPage, find_citation_candidates, find_pattern_citation_mentions,
+    ReferenceIndex, find_citation_candidates_with_units, find_pattern_citation_mentions_borrowed,
 };
 use crate::reader_analysis::outline::OutlineTextItem;
-use crate::reader_analysis::pdf_links::native_citation_mentions;
-use crate::reader_analysis::text::AnalysisPdfItem;
+use crate::reader_analysis::pdf_links::native_citation_mentions_borrowed;
+use crate::reader_analysis::text::{AnalysisPdfItem, MentionRectIndex};
 use crate::reader_analysis::types::{
     AnalysisCitationMention, AnalysisPageTextRange, AnalysisParsedReference, AnalysisPdfLink,
-    AnalysisPdfPage,
 };
 
 /// One page as the matcher reads it. Twin of `PageCitationInput`.
@@ -37,6 +36,53 @@ pub struct PageCitationInput {
     pub links: Option<Vec<AnalysisPdfLink>>,
 }
 
+/// Zero-clone internal counterpart to [`match_page_citations`].
+/// `raw_units` is the UTF-16 encoding of `page_text(items)`; `page_units` is the UTF-16 encoding
+/// of `text` (normally identical to `raw_units` when called from `analyze_pdf_document`).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn match_page_citations_borrowed(
+    page_number: f64,
+    page_units: &[u16],
+    raw_units: &[u16],
+    items: &[AnalysisPdfItem],
+    links: &[AnalysisPdfLink],
+    references: &[AnalysisParsedReference],
+    ref_index: &ReferenceIndex<'_>,
+    reference_ranges: &[AnalysisPageTextRange],
+) -> Vec<AnalysisCitationMention> {
+    let rect_index = MentionRectIndex::new(items);
+    let native = native_citation_mentions_borrowed(
+        page_number,
+        links,
+        raw_units,
+        &rect_index,
+        references,
+        ref_index,
+        reference_ranges,
+    );
+    // Both steps walk the same text candidates; find them once per page.
+    let candidates = find_citation_candidates_with_units(items, raw_units);
+    let patterns = find_pattern_citation_mentions_borrowed(
+        page_number,
+        page_units,
+        &rect_index,
+        ref_index,
+        reference_ranges,
+        &candidates,
+    );
+    assemble_page_citations_borrowed(
+        page_number,
+        links,
+        raw_units,
+        &rect_index,
+        &native,
+        &patterns,
+        reference_ranges,
+        &candidates,
+    )
+}
+
 /// One page's citations, as the reference reader assembles them: the native links read as
 /// support, the pattern finder's mentions, and the two combined over the text candidates.
 /// `reference_ranges` are the bibliography's own spans, where nothing is a citation. Twin of
@@ -47,31 +93,25 @@ pub fn match_page_citations(
     references: &[AnalysisParsedReference],
     reference_ranges: &[AnalysisPageTextRange],
 ) -> Vec<AnalysisCitationMention> {
-    let analyze_page = AnalysisPdfPage {
-        page_number: page.number,
-        items: page.items.clone(),
-        links: Some(page.links.clone().unwrap_or_default()),
+    let raw_text = page_text(&page.items);
+    let raw_units: Vec<u16> = raw_text.encode_utf16().collect();
+    let owned_page_units;
+    let page_units: &[u16] = if page.text == raw_text {
+        &raw_units
+    } else {
+        owned_page_units = page.text.encode_utf16().collect::<Vec<u16>>();
+        &owned_page_units
     };
-    let native = native_citation_mentions(&analyze_page, references, reference_ranges);
-    // Both steps walk the same text candidates; find them once per page.
-    let candidates = find_citation_candidates(&page.items);
-    let cite_page = CitationPage {
-        number: page.number,
-        text: page.text.clone(),
-        items: page.items.clone(),
-    };
-    let patterns = find_pattern_citation_mentions(
-        &cite_page,
+    let ref_index = ReferenceIndex::new(references);
+    match_page_citations_borrowed(
+        page.number,
+        page_units,
+        &raw_units,
+        &page.items,
+        page.links.as_deref().unwrap_or(&[]),
         references,
+        &ref_index,
         reference_ranges,
-        Some(candidates.as_slice()),
-    );
-    assemble_page_citations(
-        &analyze_page,
-        &native,
-        &patterns,
-        reference_ranges,
-        Some(candidates.as_slice()),
     )
 }
 

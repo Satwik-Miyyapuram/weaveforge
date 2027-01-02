@@ -12,9 +12,7 @@ use wf_core::reader_analysis::document_analysis::DocumentAnalysis;
 use wf_core::reader_analysis::outline::OutlineReaderItem;
 use wf_core::reader_analysis::types::AnalysisPdfPage;
 
-use super::to_js;
-
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+use super::{from_js_json_only, from_js_json_only_opt, to_js_json};
 
 /// The index types and the generic signatures of [`build_reference_index_js`] and
 /// [`index_from_analysis_js`], which carry a generic and `Map`s that wasm-bindgen and specta cannot express.
@@ -71,8 +69,8 @@ export function buildReferenceIndex<R extends ParsedReferenceEntry = ParsedRefer
 
 /// Shapes the core's flat index into the overlay's: `references` as an array, `byIndex` mapping each
 /// entry's `index` to the same object, and `mentionsByPage` mapping page number to its hits.
-fn to_maps(index: &ReaderReferenceIndex) -> JsResult<JsValue> {
-    let references: Array = to_js(&index.references)?.into();
+fn to_maps(index: &ReaderReferenceIndex) -> Result<JsValue, JsValue> {
+    let references: Array = to_js_json(&index.references)?.into();
     let by_index = Map::new();
     for (reference, value) in index.references.iter().zip(references.iter()) {
         let _ = by_index.set(&JsValue::from_f64(reference.index), &value);
@@ -81,14 +79,14 @@ fn to_maps(index: &ReaderReferenceIndex) -> JsResult<JsValue> {
     for page in &index.mentions_by_page {
         let _ = mentions_by_page.set(
             &JsValue::from_f64(page.page_number),
-            &to_js(&page.mentions)?,
+            &to_js_json(&page.mentions)?,
         );
     }
     let out = Object::new();
     let set = |key: &str, value: &JsValue| {
         Reflect::set(&out, &JsValue::from_str(key), value)
             .map(|_| ())
-            .map_err(|_| serde_wasm_bindgen::Error::new(format!("cannot set {key}")))
+            .map_err(|_| JsValue::from_str(&format!("cannot set {key}")))
     };
     set("references", &references)?;
     set("byIndex", &by_index)?;
@@ -105,14 +103,12 @@ fn to_maps(index: &ReaderReferenceIndex) -> JsResult<JsValue> {
 ///
 /// Fails if `pages` or `outline` do not have the expected shape.
 #[wasm_bindgen(js_name = buildReferenceIndex, skip_typescript)]
-pub fn build_reference_index_js(pages: JsValue, outline: Option<JsValue>) -> JsResult<JsValue> {
-    let pages: Vec<AnalysisPdfPage> = serde_wasm_bindgen::from_value(pages)?;
-    let outline: Vec<OutlineReaderItem> = match outline {
-        Some(value) if !value.is_undefined() && !value.is_null() => {
-            serde_wasm_bindgen::from_value(value)?
-        }
-        _ => Vec::new(),
-    };
+pub fn build_reference_index_js(
+    pages: JsValue,
+    outline: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let pages: Vec<AnalysisPdfPage> = from_js_json_only(pages)?;
+    let outline: Vec<OutlineReaderItem> = from_js_json_only_opt(outline)?;
     to_maps(&build_reference_index(&pages, &outline))
 }
 
@@ -123,8 +119,8 @@ pub fn build_reference_index_js(pages: JsValue, outline: Option<JsValue>) -> JsR
 ///
 /// Fails if `analysis` or `pages` do not have the expected shape.
 #[wasm_bindgen(js_name = indexFromAnalysis, skip_typescript)]
-pub fn index_from_analysis_js(analysis: JsValue, pages: JsValue) -> JsResult<JsValue> {
-    let analysis: DocumentAnalysis = serde_wasm_bindgen::from_value(analysis)?;
-    let pages: Vec<AnalysisPdfPage> = serde_wasm_bindgen::from_value(pages)?;
+pub fn index_from_analysis_js(analysis: JsValue, pages: JsValue) -> Result<JsValue, JsValue> {
+    let analysis: DocumentAnalysis = from_js_json_only(analysis)?;
+    let pages: Vec<AnalysisPdfPage> = from_js_json_only(pages)?;
     to_maps(&index_from_analysis(&analysis, &pages))
 }

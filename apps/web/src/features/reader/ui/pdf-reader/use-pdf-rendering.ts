@@ -61,10 +61,17 @@ export interface PdfRendering {
   /**
    * Text runs of every page, indexed by page number, once extraction is done.
    * Unlike `pageGeometries` this covers pages that have not been rendered, so
-   * the citation index and its overlay can be built for the whole document.
+   * the citation index can be built for the whole document; once analysis
+   * settles, `releasePageItems()` empties these arrays so large PDFs do not
+   * retain every page's runs for the session.
    */
   pageItems: Map<number, TextItemGeometry[]>;
-  /** Rects of the document's own `/Link` annotations per page, PDF user space. */
+  /** True once full-document text extraction has finished for the open PDF. */
+  extractionDone: boolean;
+  /** True once `/Link` rect measurement has finished (or when there were no links). */
+  linksMeasured: boolean;
+  /** Releases the full-document `TextItemGeometry[]` arrays once analysis is done. */
+  releasePageItems: () => void;
   /** The document's own `/Link` annotations, by 1-based page, destinations resolved. */
   pageLinks: Map<number, PdfLink[]>;
   /** One page's text runs (1-based), read by PDFium; none when it would not open the PDF. */
@@ -102,6 +109,13 @@ export interface PdfRendering {
  * outside, which is how they would fall out of step.
  */
 
+/** Empties each page's retained text-item array in place without replacing the Map identity. */
+export function releaseRetainedPageItems(pageItems: Map<number, TextItemGeometry[]>): void {
+  for (const items of pageItems.values()) {
+    items.length = 0;
+  }
+}
+
 /** Yields one macrotask so a page raster never chains into the observer or the previous page's frame. */
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -133,8 +147,15 @@ export function usePdfRendering({
   const [pageSize, setPageSize] = useState<ReaderPageSize | null>(null);
   const [pageTexts, setPageTexts] = useState<DocumentPageText[]>([]);
   const [pageItems, setPageItems] = useState<Map<number, TextItemGeometry[]>>(() => new Map());
+  const [extractionDone, setExtractionDone] = useState(false);
+  const [linksMeasured, setLinksMeasured] = useState(false);
   const [pageLinks, setPageLinks] = useState<Map<number, PdfLink[]>>(() => new Map());
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
+  const pageItemsRef = useRef(pageItems);
+  pageItemsRef.current = pageItems;
+  const releasePageItems = useCallback(() => {
+    releaseRetainedPageItems(pageItemsRef.current);
+  }, []);
   const pageGeometries = useRef(new Map<number, PageTextGeometry>());
   const suppressPageScroll = useRef(false);
   const renderedPages = useRef(new Set<number>());
@@ -230,7 +251,10 @@ useEffect(() => {
   setNumPages(0);
   setPageSize(null);
   setPageTexts([]);
+  releaseRetainedPageItems(pageItemsRef.current);
   setPageItems(new Map());
+  setExtractionDone(false);
+  setLinksMeasured(false);
   setPageLinks(new Map());
   setOutline([]);
   setJump({ status: pendingLocus.current ? "searching" : "idle" });
@@ -282,22 +306,29 @@ useEffect(() => {
       setPdf(opened);
       setNumPages(opened.pageCount());
 
-      let detected: ReaderOutlineItem[] = [];
-      let bookmarks: ReaderOutlineItem[] | null = null;
-      const publishOutline = () => {
-        if (!cancelled && bookmarks !== null) setOutline(bookmarks.length ? bookmarks : detected);
-      };
+      let bookmarks: ReaderOutlineItem[] = [];
+      try {
+        bookmarks = opened.outline();
+      } catch {
+        bookmarks = [];
+      }
+      if (bookmarks.length > 0) setOutline(bookmarks);
+      const needsDetectedOutline = bookmarks.length === 0;
+
       // Extract text for search + outline (best-effort; never blocks rendering).
       void (async () => {
+        const texts: DocumentPageText[] = [];
+        const outlinePages: OutlineTextItem[][] = [];
+        const itemsByPage = new Map<number, TextItemGeometry[]>();
+        const unmeasuredLinks = new Map<number, PdfLink[]>();
+        // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
+        const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
         try {
-          const texts: DocumentPageText[] = [];
-          const outlinePages: OutlineTextItem[][] = [];
-          const itemsByPage = new Map<number, TextItemGeometry[]>();
-          const unmeasuredLinks = new Map<number, PdfLink[]>();
-          // Not the page or its text content: those are fetched again at measure time (§link-measure-queue).
-          const linksToMeasure: QueuedLinks<TextItemGeometry>[] = [];
           const extractPage = async (n: number) => {
-            const items = pageTextItems(opened, n);
+            // Read directly from PDFium rather than the 8-page visible LRU cache so
+            // background extraction does not evict visible pages and its arrays remain
+            // private (safe to empty in place once document analysis finishes).
+            const items = opened.pageTextItems(n - 1);
             texts[n - 1] = { pageIndex: n - 1, text: buildPageText(items).text };
             itemsByPage.set(n, items);
             // The document's own links, two ways. A URL link is left to the
@@ -317,22 +348,24 @@ useEffect(() => {
             } catch {
               /* a page whose annotations will not load simply has none */
             }
-            const ab = new Float64Array(items.length * 2);
-            for (let i = 0; i < items.length; i++) {
-              const t = items[i]!.transform;
-              ab[i * 2] = t[0] ?? 0;
-              ab[i * 2 + 1] = t[1] ?? 0;
+            if (needsDetectedOutline) {
+              const ab = new Float64Array(items.length * 2);
+              for (let i = 0; i < items.length; i++) {
+                const t = items[i]!.transform;
+                ab[i * 2] = t[0] ?? 0;
+                ab[i * 2 + 1] = t[1] ?? 0;
+              }
+              const rotated = readyCore().rotatedTextFlags(ab);
+              outlinePages[n - 1] = items.map((item, i) => ({
+                str: item.str,
+                fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
+                fontName: item.fontName,
+                x: item.transform[4] ?? 0,
+                y: item.transform[5] ?? 0,
+                page: n,
+                ...(rotated[i] ? { rotated: true } : {}),
+              }));
             }
-            const rotated = readyCore().rotatedTextFlags(ab);
-            outlinePages[n - 1] = items.map((item, i) => ({
-              str: item.str,
-              fontSize: Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0),
-              fontName: item.fontName,
-              x: item.transform[4] ?? 0,
-              y: item.transform[5] ?? 0,
-              page: n,
-              ...(rotated[i] ? { rotated: true } : {}),
-            }));
           };
 
           const cancelSignal = { get cancelled() { return cancelled; } };
@@ -345,22 +378,35 @@ useEffect(() => {
           }
           for (let n = 1; n <= opened.pageCount(); n++) {
             texts[n - 1] ??= { pageIndex: n - 1, text: "" };
-            outlinePages[n - 1] ??= [];
+            if (needsDetectedOutline) outlinePages[n - 1] ??= [];
           }
           if (cancelled) return;
 
           setPageLinks(new Map(unmeasuredLinks));
 
-          await idle(cancelSignal);
-          if (cancelled) return;
+          if (needsDetectedOutline) {
+            await idle(cancelSignal);
+            if (cancelled) return;
 
-          detected = await outlineOffThread(outlinePages);
-          if (cancelled) return;
-          // The outline is built; its per-page copies of every text item are not needed again.
-          outlinePages.length = 0;
-          publishOutline();
+            let detected: ReaderOutlineItem[] = [];
+            try {
+              detected = await outlineOffThread(outlinePages);
+            } finally {
+              // The outline is built; its per-page copies of every text item are not needed again.
+              outlinePages.length = 0;
+            }
+            if (cancelled) return;
+            setOutline(detected);
+          }
           setPageTexts(texts);
           setPageItems(itemsByPage);
+          setExtractionDone(true);
+
+          const hasLinksToMeasure = linksToMeasure.length > 0;
+          if (!hasLinksToMeasure) {
+            unmeasuredLinks.clear();
+            setLinksMeasured(true);
+          }
 
           // Keep the text so this document stays searchable after the reader
           // closes. Piggybacks on the pass above — no extra fetch or parse.
@@ -382,31 +428,38 @@ useEffect(() => {
             if (cancelled) return;
           }
 
-          const measured = await measureQueuedLinks(linksToMeasure, {
-            pause: () => idle(cancelSignal),
-            load: async (n) => pageViewport(opened.pageBox(n - 1).view, { scale: 1, rotation: 0 }),
-            measure: async (viewport, items, found) => {
-              const measureStart = perfStart();
-              const links = measurePdfLinks(items, viewport, found);
-              perfEnd("pdf:measure-links", measureStart);
-              return links;
-            },
-            isCancelled: () => cancelled,
-          });
-          if (measured && !cancelled) {
-            setPageLinks(new Map([...unmeasuredLinks, ...measured]));
+          if (hasLinksToMeasure) {
+            const measured = await measureQueuedLinks(linksToMeasure, {
+              pause: () => idle(cancelSignal),
+              load: async (n) => pageViewport(opened.pageBox(n - 1).view, { scale: 1, rotation: 0 }),
+              measure: async (viewport, items, found) => {
+                const measureStart = perfStart();
+                const links = measurePdfLinks(items, viewport, found);
+                perfEnd("pdf:measure-links", measureStart);
+                return links;
+              },
+              isCancelled: () => cancelled,
+            });
+            if (measured && measured.size > 0 && !cancelled) {
+              setPageLinks(new Map([...unmeasuredLinks, ...measured]));
+            }
+            unmeasuredLinks.clear();
+            if (!cancelled) setLinksMeasured(true);
           }
         } catch {
-          if (!cancelled) setPageTexts([]);
-        }
-      })();
-      void (async () => {
-        try {
-          bookmarks = opened.outline();
-          publishOutline();
-        } catch {
-          bookmarks = [];
-          publishOutline();
+          if (!cancelled) {
+            setPageTexts([]);
+            setExtractionDone(true);
+            setLinksMeasured(true);
+          }
+        } finally {
+          outlinePages.length = 0;
+          linksToMeasure.length = 0;
+          unmeasuredLinks.clear();
+          if (cancelled) {
+            releaseRetainedPageItems(itemsByPage);
+            itemsByPage.clear();
+          }
         }
       })();
     } catch (err) {
@@ -434,7 +487,10 @@ useEffect(() => {
     setPdf(null);
     geometries.clear();
     setPageTexts([]);
+    releaseRetainedPageItems(pageItemsRef.current);
     setPageItems(new Map());
+    setExtractionDone(false);
+    setLinksMeasured(false);
     setPageLinks(new Map());
     setOutline([]);
     for (const page of held) evictPage(page);
@@ -561,7 +617,9 @@ useEffect(() => {
           const geometry = pageGeometries.current.get(pageNumber);
           if (
             textLayers.current.has(pageNumber) &&
-            geometry?.contentHash === (contentHash || undefined) &&
+            geometry &&
+            geometry.items.length > 0 &&
+            geometry.contentHash === (contentHash || undefined) &&
             rescaleTextLayer(textLayer, rotation, viewport.scale)
           ) {
             renderedPages.current.add(pageNumber);
@@ -612,6 +670,9 @@ useEffect(() => {
     containerSize,
     pageTexts,
     pageItems,
+    extractionDone,
+    linksMeasured,
+    releasePageItems,
     pageLinks,
     pageTextItemsFor,
     outline,

@@ -338,18 +338,22 @@ pub fn find_duplicate_groups(papers: &[TidyPaper]) -> Vec<DuplicateGroup> {
         }
     }
     for members in &titled {
-        for a in 0..members.len() {
-            for b in (a + 1)..members.len() {
-                let root_a = groups.find(members[a]);
-                let root_b = groups.find(members[b]);
-                if root_a != root_b
-                    && groups.has_doi.contains(&root_a)
-                    && groups.has_doi.contains(&root_b)
-                {
-                    continue;
-                }
-                groups.union(members[a], members[b], DuplicateReason::Title);
+        let Some(&anchor) = members.first() else {
+            continue;
+        };
+        // Unioning against the first member is equivalent to the all-pairs check: once the
+        // anchor's component has a DOI, every non-DOI member joins it and all remaining distinct
+        // components carry conflicting DOIs so no further merges are possible.
+        for &member in &members[1..] {
+            let root_a = groups.find(anchor);
+            let root_b = groups.find(member);
+            if root_a != root_b
+                && groups.has_doi.contains(&root_a)
+                && groups.has_doi.contains(&root_b)
+            {
+                continue;
             }
+            groups.union(anchor, member, DuplicateReason::Title);
         }
     }
 

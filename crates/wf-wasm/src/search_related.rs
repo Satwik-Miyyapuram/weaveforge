@@ -9,7 +9,8 @@ use wasm_bindgen::{JsCast, JsValue};
 use wf_core::search::personalized_pagerank::{PprOptions, RelatedNode};
 use wf_core::search::related::{self, RelatedArm};
 
-use super::to_js;
+use super::personalized_pagerank::LocalRng;
+use super::to_js_json;
 use super::wiki_graph::graph_from_js;
 
 /// A property of a JS object, `undefined` when it is missing.
@@ -77,6 +78,7 @@ pub fn find_related_js(
         damping: serde_wasm_bindgen::from_value(field(&options, "damping")?)?,
     };
     let rng_fn = field(&options, "rng")?.dyn_into::<Function>().ok();
+    let mut local_rng = rng_fn.is_none().then(LocalRng::from_math_random);
     let error = RefCell::new(None);
     let mut rng = || match &rng_fn {
         Some(rng) => match rng.call0(&JsValue::UNDEFINED) {
@@ -86,7 +88,9 @@ pub fn find_related_js(
                 f64::NAN
             }
         },
-        None => js_sys::Math::random(),
+        None => local_rng
+            .as_mut()
+            .map_or_else(js_sys::Math::random, LocalRng::next_f64),
     };
     let limit = usize::try_from(limit.unwrap_or(10)).unwrap_or(usize::MAX);
     let found = related::find_related(
@@ -101,7 +105,7 @@ pub fn find_related_js(
     if let Some(thrown) = error.take() {
         return Err(thrown);
     }
-    Ok(to_js(&found)?)
+    to_js_json(&found)
 }
 
 /// [`explain_arm`](related::explain_arm).

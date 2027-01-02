@@ -129,38 +129,77 @@ pub(crate) fn lcs_table(ours: &[String], theirs: &[String]) -> Lcs {
     table
 }
 
+/// Counts matching leading and trailing lines so unchanged affixes skip the LCS table.
+pub(crate) fn common_affixes(ours: &[String], theirs: &[String]) -> (usize, usize) {
+    let min_len = ours.len().min(theirs.len());
+    let prefix = ours
+        .iter()
+        .zip(theirs.iter())
+        .take(min_len)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let remaining = min_len - prefix;
+    let suffix = ours[prefix..]
+        .iter()
+        .rev()
+        .zip(theirs[prefix..].iter().rev())
+        .take(remaining)
+        .take_while(|(a, b)| a == b)
+        .count();
+    (prefix, suffix)
+}
+
 /// The interleaved line view, with no hunk grouping.
 fn diff_lines(ours_text: &str, theirs_text: &str) -> Vec<DiffLine> {
     let ours = split_lines(ours_text);
     let theirs = split_lines(theirs_text);
 
+    let (prefix, suffix) = common_affixes(&ours, &theirs);
+    let ours_mid = &ours[prefix..ours.len() - suffix];
+    let theirs_mid = &theirs[prefix..theirs.len() - suffix];
+
     // Past the ceiling no clever answer is worth the memory: one run holding both copies.
-    if ours.len().saturating_mul(theirs.len()) > MAX_DIFF_CELLS {
-        return ours
-            .iter()
-            .map(|t| line(DiffOp::Ours, t))
-            .chain(theirs.iter().map(|t| line(DiffOp::Theirs, t)))
-            .collect();
+    if ours_mid.len().saturating_mul(theirs_mid.len()) > MAX_DIFF_CELLS {
+        let mut out = Vec::with_capacity(ours.len() + theirs.len() - prefix - suffix);
+        out.extend(ours[..prefix].iter().map(|t| line(DiffOp::Same, t)));
+        out.extend(ours_mid.iter().map(|t| line(DiffOp::Ours, t)));
+        out.extend(theirs_mid.iter().map(|t| line(DiffOp::Theirs, t)));
+        out.extend(
+            ours[ours.len() - suffix..]
+                .iter()
+                .map(|t| line(DiffOp::Same, t)),
+        );
+        return out;
     }
 
-    let table = lcs_table(&ours, &theirs);
-    let mut out = Vec::with_capacity(ours.len() + theirs.len());
-    let (mut i, mut j) = (0, 0);
-    while let (Some(a), Some(b)) = (ours.get(i), theirs.get(j)) {
-        if a == b {
-            out.push(line(DiffOp::Same, a));
-            i += 1;
-            j += 1;
-        } else if table.at(i + 1, j) >= table.at(i, j + 1) {
-            out.push(line(DiffOp::Ours, a));
-            i += 1;
-        } else {
-            out.push(line(DiffOp::Theirs, b));
-            j += 1;
+    let mut out = Vec::with_capacity(ours.len() + theirs.len() - prefix - suffix);
+    out.extend(ours[..prefix].iter().map(|t| line(DiffOp::Same, t)));
+
+    if !ours_mid.is_empty() || !theirs_mid.is_empty() {
+        let table = lcs_table(ours_mid, theirs_mid);
+        let (mut i, mut j) = (0, 0);
+        while let (Some(a), Some(b)) = (ours_mid.get(i), theirs_mid.get(j)) {
+            if a == b {
+                out.push(line(DiffOp::Same, a));
+                i += 1;
+                j += 1;
+            } else if table.at(i + 1, j) >= table.at(i, j + 1) {
+                out.push(line(DiffOp::Ours, a));
+                i += 1;
+            } else {
+                out.push(line(DiffOp::Theirs, b));
+                j += 1;
+            }
         }
+        out.extend(ours_mid.iter().skip(i).map(|t| line(DiffOp::Ours, t)));
+        out.extend(theirs_mid.iter().skip(j).map(|t| line(DiffOp::Theirs, t)));
     }
-    out.extend(ours.iter().skip(i).map(|t| line(DiffOp::Ours, t)));
-    out.extend(theirs.iter().skip(j).map(|t| line(DiffOp::Theirs, t)));
+
+    out.extend(
+        ours[ours.len() - suffix..]
+            .iter()
+            .map(|t| line(DiffOp::Same, t)),
+    );
     out
 }
 
@@ -284,19 +323,72 @@ fn marker_run(line: &str, ch: char) -> bool {
     rest.next().is_none_or(is_js_whitespace)
 }
 
+/// Zero-alloc line iterator matching `split_lines` (`\r\n`, `\r`, `\n`).
+fn iter_lines(mut s: &str) -> impl Iterator<Item = &str> {
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        if let Some(pos) = s.find(['\n', '\r']) {
+            let line = &s[..pos];
+            let bytes = s.as_bytes();
+            let advance = if bytes[pos] == b'\r' && bytes.get(pos + 1) == Some(&b'\n') {
+                pos + 2
+            } else {
+                pos + 1
+            };
+            s = &s[advance..];
+            Some(line)
+        } else {
+            done = true;
+            Some(s)
+        }
+    })
+}
+
 /// Whether the text still holds conflict markers, this app's or git's standard ones.
 /// A bare `=======` is a markdown setext heading, so it is not matched alone.
 #[must_use]
 pub fn has_conflict_markers(text: &str) -> bool {
-    let lines = split_lines(text);
-    let Some(open) = lines
-        .iter()
-        .position(|l| l.starts_with(MARKER_OURS) || marker_run(l, '<'))
-    else {
-        return false;
-    };
-    lines
-        .iter()
-        .skip(open + 1)
-        .any(|l| l.starts_with(MARKER_THEIRS) || marker_run(l, '>'))
+    let mut opened = false;
+    for line in iter_lines(text) {
+        if !opened {
+            if line.starts_with(MARKER_OURS) || marker_run(line, '<') {
+                opened = true;
+            }
+        } else if line.starts_with(MARKER_THEIRS) || marker_run(line, '>') {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_line_edit_in_large_file_diffs_cleanly() {
+        let mut ours_lines: Vec<String> = (0..2_500).map(|i| format!("line {i}")).collect();
+        let mut theirs_lines = ours_lines.clone();
+        theirs_lines[1_250] = "line 1250 edited".to_owned();
+        ours_lines[1_250] = "line 1250 original".to_owned();
+
+        let diff = diff_body(&ours_lines.join("\n"), &theirs_lines.join("\n"));
+        assert_eq!(diff.hunks.len(), 1);
+        assert_eq!(diff.hunks[0].ours, vec!["line 1250 original"]);
+        assert_eq!(diff.hunks[0].theirs, vec!["line 1250 edited"]);
+        assert_eq!(diff.lines.len(), 2_501);
+    }
+
+    #[test]
+    fn has_conflict_markers_handles_crlf_and_cr() {
+        assert!(has_conflict_markers(
+            "a\r\n<<<<<<< this app\r\nx\r\n=======\r\ny\r\n>>>>>>> the folder\r\n"
+        ));
+        assert!(has_conflict_markers("<<<<<<<\rx\r=======\ry\r>>>>>>>"));
+        assert!(!has_conflict_markers("a\r\n=======\r\nb"));
+        assert!(!has_conflict_markers(">>>>>>>\n<<<<<<<"));
+    }
 }

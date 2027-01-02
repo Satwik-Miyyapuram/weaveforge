@@ -95,14 +95,13 @@ pub struct MarkdownToLatexResult {
     pub cited_keys: Vec<String>,
 }
 
-/// Escapes LaTeX special characters in plain text. A backslash is parked on U+0001 first, so
-/// its `\textbackslash{}` is not escaped again.
+/// Escapes LaTeX special characters in plain text in a single pass.
 #[must_use]
 pub fn escape_latex_text(s: &str) -> String {
-    let parked = s.replace('\\', "\u{1}");
-    let mut out = String::with_capacity(parked.len());
-    for c in parked.chars() {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
         match c {
+            '\\' => out.push_str("\\textbackslash{}"),
             '{' | '}' | '$' | '&' | '#' | '^' | '_' | '%' => {
                 out.push('\\');
                 out.push(c);
@@ -111,7 +110,7 @@ pub fn escape_latex_text(s: &str) -> String {
             _ => out.push(c),
         }
     }
-    out.replace('\u{1}', "\\textbackslash{}")
+    out
 }
 
 /// A figure file name safe in a LaTeX project and unique within `used`. Unsafe runs become

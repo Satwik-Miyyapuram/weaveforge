@@ -100,6 +100,7 @@ import { ReferencePopoverHost } from "./reference-popover-host";
 import { CitationTextLayer } from "./citation-text-layer";
 import { FindMarks, FindOverlay } from "../find-overlay";
 import { findMarkPages } from "./find-mark-pages";
+import { pageTextItems } from "./text-content-cache";
 import { TargetHighlightOverlay } from "./target-highlight-overlay";
 import { ownsReaderFocus, pointerFocusTarget } from "./reader-focus";
 import { readerPasteImage } from "./reader-paste";
@@ -108,6 +109,7 @@ import { ReferencesPanel } from "../references-panel";
 import type {
   JumpState,
   PdfReaderProps,
+  TextItemGeometry,
 } from "./types";
 import {
   EMPTY_ANNOTATIONS,
@@ -121,6 +123,25 @@ import { Button, IconButton } from "@/components/button";
 import { RowButton, Swatch, ToolButton } from "@/components/controls";
 import { ViewSwitch } from "@/components/view-switch";
 import { useRovingToolbar } from "@/lib/hooks/use-roving-toolbar";
+
+/**
+ * Pages that mount text-layer overlays (`CitationTextLayer`, `FindOverlay`):
+ * every currently visible page plus a `±2` buffer around `currentPage`.
+ * Offscreen pages have no rendered text layer, so keeping overlays bounded
+ * avoids hundreds of idle MutationObservers and listeners on large PDFs.
+ */
+export function pdfOverlayPages(
+  penPages: ReadonlySet<number>,
+  currentPage: number,
+  numPages: number,
+): Set<number> {
+  const pages = new Set<number>(penPages);
+  for (let delta = -2; delta <= 2; delta++) {
+    const p = currentPage + delta;
+    if (p >= 1 && p <= numPages) pages.add(p);
+  }
+  return pages;
+}
 
 /**
  * Memoised outside `PdfReader` so pen moves / frequent reader re-renders do not
@@ -361,6 +382,9 @@ export function PdfReader({
     pageSize,
     pageTexts,
     pageItems,
+    extractionDone,
+    linksMeasured,
+    releasePageItems,
     pageLinks,
     pageTextItemsFor,
     outline,
@@ -1087,6 +1111,31 @@ export function PdfReader({
     setPage: viewport.setPage,
     onFigureTarget,
   });
+  // Once extraction, link measurement, and document analysis have all settled
+  // for the current inputs, empty the retained all-page TextItemGeometry[]
+  // arrays. Visible overlays read items on demand from `pageGeometries` / the
+  // 8-page PDFium text-content LRU cache instead of retaining 40-100+ MB.
+  const lastAnalysisInputsRef = useRef({ pageItems, pageLinks, outline });
+  useEffect(() => {
+    const prev = lastAnalysisInputsRef.current;
+    const inputsChanged =
+      prev.pageItems !== pageItems ||
+      prev.pageLinks !== pageLinks ||
+      prev.outline !== outline;
+    lastAnalysisInputsRef.current = { pageItems, pageLinks, outline };
+    if (inputsChanged || !extractionDone || !linksMeasured || refs.isAnalyzing) return;
+    releasePageItems();
+  }, [
+    pageItems,
+    pageLinks,
+    outline,
+    extractionDone,
+    linksMeasured,
+    refs.isAnalyzing,
+    refs.analysisProgress,
+    refs.index,
+    releasePageItems,
+  ]);
   // The two callbacks are stable; `refs` itself is a new object every render.
   const { startPrefetch, stopPrefetch } = refs;
   useEffect(() => {
@@ -1155,12 +1204,56 @@ export function PdfReader({
     [pdf, locus, scale, rotation, containerRef, pageTextItemsFor],
   );
 
-  // The pages on screen, for the pen (`pdfPenPages`).
+  // The pages on screen, for the pen (`pdfPenPages`) and text-layer overlays (`pdfOverlayPages`).
   const [visibleRatios, setVisibleRatios] = useState<ReadonlyMap<number, number>>(() => new Map());
   const penPages = useMemo(
     () => pdfPenPages(visibleRatios, viewport.page, numPages),
     [visibleRatios, viewport.page, numPages],
   );
+  const overlayPages = useMemo(
+    () => pdfOverlayPages(penPages, viewport.page, numPages),
+    [penPages, viewport.page, numPages],
+  );
+  const findMatchedPages = useMemo(
+    () => new Set(find.matches.map((m) => m.pageIndex + 1)),
+    [find.matches],
+  );
+  const findMarks = useMemo(() => {
+    if (!find.matches.length) return [];
+    const loadedItems = new Map<number, TextItemGeometry[]>();
+    for (const { pageIndex } of find.matches) {
+      const pageNum = pageIndex + 1;
+      if (loadedItems.has(pageNum)) continue;
+      const geo = pageGeometries.current.get(pageNum);
+      if (geo && geo.items.length > 0) {
+        loadedItems.set(pageNum, geo.items as TextItemGeometry[]);
+      } else {
+        const retained = pageItems.get(pageNum);
+        if (retained && retained.length > 0) loadedItems.set(pageNum, retained);
+      }
+    }
+    return readyCore().findMarks(
+      find.matches,
+      numPages,
+      findMarkPages(
+        find.matches,
+        loadedItems,
+        (p) => pageGeometries.current.get(p)?.pageHeight ?? pageSize?.height ?? 0,
+      ),
+    );
+  }, [find.matches, numPages, pageItems, pageGeometries, pageSize]);
+  const overlayPageItems = (pageNumber: number): readonly TextItemGeometry[] | undefined => {
+    const geo = pageGeometries.current.get(pageNumber);
+    if (geo && geo.items.length > 0) return geo.items;
+    const retained = pageItems.get(pageNumber);
+    if (retained && retained.length > 0) return retained;
+    if (!pdf) return undefined;
+    try {
+      return pageTextItems(pdf, pageNumber);
+    } catch {
+      return undefined;
+    }
+  };
   // Mount at most ONE <PdfInkPen> worker (9.2 MB WASM + OffscreenCanvas) on demand
   // when the pointer enters or presses a page, and release it after 20 s idle or hide.
   const [activePenPage, setActivePenPage] = useState<number | null>(null);
@@ -1843,22 +1936,7 @@ export function PdfReader({
         {/* The scrollbar ticks sit on a wrapper, not inside the scroller, so
             they stay put while the pages move. */}
         <div className="pdf-reader-scroll-wrap">
-        <FindMarks
-          marks={
-            find.matches.length
-              ? readyCore().findMarks(
-                  find.matches,
-                  numPages,
-                  findMarkPages(
-                    find.matches,
-                    pageItems,
-                    (page) => pageGeometries.current.get(page)?.pageHeight ?? pageSize?.height ?? 0,
-                  ),
-                )
-              : []
-          }
-          active={find.active}
-        />
+        <FindMarks marks={findMarks} active={find.active} />
         <div
           className="pdf-reader-scroll"
           ref={setScrollerRef}
@@ -2014,25 +2092,39 @@ export function PdfReader({
                   />
                 )}
                 {/* Inside the page, because it decorates the page's own text
-                    layer rather than painting a sibling layer over it. */}
-                {pageSize && refs.index.mentionsByPage.has(n) && pageItems.has(n) && (
-                  <CitationTextLayer
-                    mentions={refs.index.mentionsByPage.get(n)!}
-                    items={pageItems.get(n)!}
-                    onOpen={refs.openMention}
-                    onPrefetch={refs.prefetchMention}
-                    selectedKey={refs.open?.hit.key ?? null}
-                  />
-                )}
-                {pageSize && find.matches.length > 0 && pageItems.has(n) && (
-                  <FindOverlay
-                    matches={find.matches}
-                    active={find.active}
-                    pageIndex={n - 1}
-                    items={pageItems.get(n)!}
-                    projection={pageProjection(n)}
-                  />
-                )}
+                    layer rather than painting a sibling layer over it. Only
+                    mounted for visible / near pages so large PDFs do not keep
+                    hundreds of offscreen MutationObservers or text-item arrays. */}
+                {(() => {
+                  if (!pageSize || released || !overlayPages.has(n)) return null;
+                  const hasMentions = refs.index.mentionsByPage.has(n);
+                  const hasMatches = findMatchedPages.has(n);
+                  if (!hasMentions && !hasMatches) return null;
+                  const items = overlayPageItems(n);
+                  if (!items || items.length === 0) return null;
+                  return (
+                    <>
+                      {hasMentions && (
+                        <CitationTextLayer
+                          mentions={refs.index.mentionsByPage.get(n)!}
+                          items={items}
+                          onOpen={refs.openMention}
+                          onPrefetch={refs.prefetchMention}
+                          selectedKey={refs.open?.hit.key ?? null}
+                        />
+                      )}
+                      {hasMatches && (
+                        <FindOverlay
+                          matches={find.matches}
+                          active={find.active}
+                          pageIndex={n - 1}
+                          items={items}
+                          projection={pageProjection(n)}
+                        />
+                      )}
+                    </>
+                  );
+                })()}
                 {captionTarget?.page === n && (
                   <TargetHighlightOverlay
                     target={captionTarget}
@@ -2153,8 +2245,8 @@ export function PdfReader({
                 references={refs.index.references}
                 resolutions={refs.resolutions}
                 pageNumber={viewport.page}
-                loading={pageItems.size < numPages}
-                parseFailed={pageItems.size >= numPages && refs.index.references.length === 0}
+                loading={numPages > 0 && !extractionDone}
+                parseFailed={(numPages === 0 || extractionDone) && refs.index.references.length === 0}
                 annotations={annotations}
                 onJumpToMention={(ref) => {
                   // Land on the first mention itself, not just its page: the

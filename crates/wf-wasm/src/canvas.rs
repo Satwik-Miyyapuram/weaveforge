@@ -8,7 +8,15 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use wf_core::canvas;
 use wf_core::canvas::excalidraw::{self, ExcalidrawImage};
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
+
+fn js_val_error(value: JsValue) -> JsError {
+    JsError::new(
+        &value
+            .as_string()
+            .unwrap_or_else(|| "invalid input".to_owned()),
+    )
+}
 
 fn read(text: &str) -> Result<canvas::Canvas, JsError> {
     canvas::parse_canvas(text).map_err(|e| JsError::new(&e))
@@ -31,7 +39,7 @@ pub fn normalize_canvas_text_js(text: &str) -> Result<String, JsError> {
 /// Fails when the text is not a JSON Canvas file.
 #[wasm_bindgen(js_name = validateCanvasText, unchecked_return_type = "B.CanvasIssue[]")]
 pub fn validate_canvas_text_js(text: &str) -> Result<JsValue, JsError> {
-    to_js(&canvas::validate(&read(text)?)).map_err(|e| JsError::new(&e.to_string()))
+    to_js_json(&canvas::validate(&read(text)?)).map_err(js_val_error)
 }
 
 /// [`canvas::canvas_bounds`]: the box around every node (fit to view), `null` when empty.
@@ -41,7 +49,7 @@ pub fn validate_canvas_text_js(text: &str) -> Result<JsValue, JsError> {
 /// Fails when the text is not a JSON Canvas file.
 #[wasm_bindgen(js_name = canvasBounds, unchecked_return_type = "B.CanvasRect | null")]
 pub fn canvas_bounds_js(text: &str) -> Result<JsValue, JsError> {
-    to_js(&canvas::canvas_bounds(&read(text)?)).map_err(|e| JsError::new(&e.to_string()))
+    to_js_json(&canvas::canvas_bounds(&read(text)?)).map_err(js_val_error)
 }
 
 /// [`canvas::group_members`]: ids of the nodes a group drags along.
@@ -70,7 +78,7 @@ pub fn canvas_strokes_hit_js(
     y: f64,
     radius: f64,
 ) -> Result<Vec<String>, JsError> {
-    let strokes: Vec<canvas::FreeStroke> = serde_wasm_bindgen::from_value(strokes)?;
+    let strokes: Vec<canvas::FreeStroke> = from_js_json_only(strokes).map_err(js_val_error)?;
     Ok(canvas::strokes_hit(&strokes, x, y, radius))
 }
 
@@ -95,12 +103,12 @@ struct ImportedDrawing {
 )]
 pub fn import_excalidraw_js(text: &str) -> Result<JsValue, JsError> {
     let read = excalidraw::import_excalidraw(text).map_err(|e| JsError::new(&e))?;
-    to_js(&ImportedDrawing {
+    to_js_json(&ImportedDrawing {
         canvas_text: canvas::canvas_text(&read.canvas),
         images: read.images,
         warnings: read.warnings,
     })
-    .map_err(|e| JsError::new(&e.to_string()))
+    .map_err(js_val_error)
 }
 
 /// [`excalidraw::export_excalidraw`]: the canvas as `.excalidraw` JSON, with `images` (the
@@ -114,7 +122,6 @@ pub fn export_excalidraw_js(
     text: &str,
     #[wasm_bindgen(unchecked_param_type = "B.ExcalidrawImage[]")] images: JsValue,
 ) -> Result<JsValue, JsError> {
-    let images: Vec<ExcalidrawImage> = serde_wasm_bindgen::from_value(images)?;
-    to_js(&excalidraw::export_excalidraw(&read(text)?, &images))
-        .map_err(|e| JsError::new(&e.to_string()))
+    let images: Vec<ExcalidrawImage> = from_js_json_only(images).map_err(js_val_error)?;
+    to_js_json(&excalidraw::export_excalidraw(&read(text)?, &images)).map_err(js_val_error)
 }

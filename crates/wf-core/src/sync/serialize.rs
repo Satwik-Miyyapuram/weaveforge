@@ -1,8 +1,10 @@
 //! Port of `packages/core/src/workspace/serialize-workspace.ts`: renders a workspace
 //! snapshot to the (path, content) files the folder mirror holds.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
+
+use indexmap::IndexMap;
 
 use serde::Serialize;
 use serde_json::ser::{Formatter, PrettyFormatter};
@@ -70,7 +72,7 @@ pub fn serialize_workspace(
     project: &WorkspaceProject,
 ) -> SerializedWorkspace {
     let root = project_dir(project);
-    let mut files = Vec::new();
+    let mut files = IndexMap::new();
     let mut assets = Vec::new();
     let canvases = write_notes(&mut files, &mut assets, snapshot, &root);
     write_outline(&mut files, &mut assets, snapshot, &root);
@@ -82,18 +84,14 @@ pub fn serialize_workspace(
         readme(&snapshot.collected_at),
     );
     SerializedWorkspace {
-        files,
+        files: files.into_iter().collect(),
         assets: unique_assets(assets),
     }
 }
 
 /// Writes `path`, replacing an earlier write to the same path in place.
-fn put(files: &mut Vec<(String, String)>, path: String, content: String) {
-    if let Some(entry) = files.iter_mut().find(|(p, _)| *p == path) {
-        entry.1 = content;
-    } else {
-        files.push((path, content));
-    }
+fn put(files: &mut IndexMap<String, String>, path: String, content: String) {
+    let _ = files.insert(path, content);
 }
 
 fn field(key: &str, value: Value) -> (String, Value) {
@@ -139,12 +137,13 @@ fn joined(parts: Vec<String>) -> String {
         .join("\n\n")
 }
 
-/// The path of `id` in a tree-path listing.
-fn path_of<'a>(paths: &'a [(String, String)], id: &str) -> Option<&'a str> {
-    paths
-        .iter()
-        .find(|(entry_id, _)| entry_id.as_str() == id)
-        .map(|(_, path)| path.as_str())
+/// Indexes a tree-path listing by id (first occurrence kept).
+fn path_index(paths: &[(String, String)]) -> HashMap<&str, &str> {
+    let mut index = HashMap::with_capacity(paths.len());
+    for (entry_id, path) in paths {
+        let _ = index.entry(entry_id.as_str()).or_insert(path.as_str());
+    }
+    index
 }
 
 /// The frontmatter alias for a non-empty string `title` field.
@@ -182,7 +181,7 @@ fn markdown(
 }
 
 fn write_entry(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     path: String,
     entity: WorkspaceEntityType,
@@ -194,7 +193,7 @@ fn write_entry(
 }
 
 fn write_notes(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -210,8 +209,9 @@ fn write_notes(
         })
         .collect();
     let paths = tree_paths(&nodes, WorkspaceEntityType::VaultPage, root);
+    let path_map = path_index(&paths);
     for page in &snapshot.vault_pages {
-        let Some(path) = path_of(&paths, &page.id) else {
+        let Some(&path) = path_map.get(page.id.as_str()) else {
             continue;
         };
         let stamps = vec![
@@ -279,7 +279,7 @@ fn canvas_id_map(canvases: &[(String, String)], root: &str) -> Value {
 
 /// Reading lists and report sections, both nested by `parent_id`.
 fn write_outline(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -294,8 +294,9 @@ fn write_outline(
         })
         .collect();
     let list_paths = tree_paths(&lists, WorkspaceEntityType::ReadingList, root);
+    let list_path_map = path_index(&list_paths);
     for list in &snapshot.reading_lists {
-        let Some(path) = path_of(&list_paths, &list.id) else {
+        let Some(&path) = list_path_map.get(list.id.as_str()) else {
             continue;
         };
         let fields = vec![
@@ -324,8 +325,9 @@ fn write_outline(
         })
         .collect();
     let section_paths = tree_paths(&sections, WorkspaceEntityType::ReportSection, root);
+    let section_path_map = path_index(&section_paths);
     for item in &snapshot.report_sections {
-        let Some(path) = path_of(&section_paths, &item.id) else {
+        let Some(&path) = section_path_map.get(item.id.as_str()) else {
             continue;
         };
         let fields = vec![
@@ -350,7 +352,7 @@ fn write_outline(
 
 /// Papers, experiments, milestones and log entries.
 fn write_research(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -362,7 +364,7 @@ fn write_research(
 
 /// One file per paper.
 fn write_papers(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -408,7 +410,7 @@ fn write_papers(
 
 /// One file per experiment.
 fn write_experiments(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -451,7 +453,7 @@ fn write_experiments(
 
 /// One file per milestone, and one per log entry.
 fn write_milestones_and_logs(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     assets: &mut Vec<SerializedAsset>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
@@ -575,7 +577,7 @@ impl Formatter for JsPretty<'_> {
 
 /// The three data files and the manifest, under the project's `.weaveforge/`.
 fn write_meta(
-    files: &mut Vec<(String, String)>,
+    files: &mut IndexMap<String, String>,
     snapshot: &WorkspaceSnapshot,
     root: &str,
     canvases: &[(String, String)],

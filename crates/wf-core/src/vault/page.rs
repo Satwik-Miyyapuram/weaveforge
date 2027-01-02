@@ -411,13 +411,23 @@ pub fn strip_frontmatter(md: &str) -> ParsedFrontmatter {
 /// (`uniqueTitle`). `used` holds normalized keys and is not changed; the caller records the key.
 #[must_use]
 pub fn unique_title(base: &str, used: &[String]) -> String {
+    unique_title_by(base, |key| used.iter().any(|u| u == key))
+}
+
+/// `O(1)`-lookup counterpart to [`unique_title`] backed by a [`HashSet`].
+#[must_use]
+pub(crate) fn unique_title_with_set(base: &str, used: &HashSet<String>) -> String {
+    unique_title_by(base, |key| used.contains(key))
+}
+
+fn unique_title_by(base: &str, is_used: impl Fn(&str) -> bool) -> String {
     let trimmed = match js_trim(base) {
         "" => "Untitled",
         t => t,
     };
     let mut title = trimmed.to_owned();
     let mut n = 2;
-    while used.contains(&normalize_title_key(&title)) {
+    while is_used(&normalize_title_key(&title)) {
         title = format!("{trimmed} ({n})");
         n += 1;
     }
@@ -444,7 +454,7 @@ pub fn vault_body_preview(body: &str, max: usize) -> String {
     if body.len() <= max {
         return body.to_owned();
     }
-    let units: Vec<u16> = body.encode_utf16().collect();
+    let units: Vec<u16> = body.encode_utf16().take(max.saturating_add(1)).collect();
     if units.len() > max {
         String::from_utf16_lossy(units_between(&units, 0, max))
     } else {

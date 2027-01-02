@@ -7,7 +7,15 @@ use wf_core::papers::library_tidy::{
     TidyPaper, find_duplicate_groups, is_conference_copy, pick_keeper, title_fixes,
 };
 
-use super::to_js;
+use super::{from_js_json_only, to_js_json};
+
+fn js_val_error(value: JsValue) -> JsError {
+    JsError::new(
+        &value
+            .as_string()
+            .unwrap_or_else(|| "invalid input".to_owned()),
+    )
+}
 
 /// [`title_fixes`] (TS `titleFixes`). Only papers whose title needs a fix are listed.
 ///
@@ -18,9 +26,8 @@ use super::to_js;
 pub fn title_fixes_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.TidyPaper[]")] papers: JsValue,
 ) -> Result<JsValue, JsError> {
-    let papers: Vec<TidyPaper> =
-        serde_wasm_bindgen::from_value(papers).map_err(|error| JsError::new(&error.to_string()))?;
-    to_js(&title_fixes(&papers)).map_err(|error| JsError::new(&error.to_string()))
+    let papers: Vec<TidyPaper> = from_js_json_only(papers).map_err(js_val_error)?;
+    to_js_json(&title_fixes(&papers)).map_err(js_val_error)
 }
 
 /// [`find_duplicate_groups`] (TS `findDuplicateGroups`). Groups of two or more papers.
@@ -32,9 +39,8 @@ pub fn title_fixes_js(
 pub fn find_duplicate_groups_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.TidyPaper[]")] papers: JsValue,
 ) -> Result<JsValue, JsError> {
-    let papers: Vec<TidyPaper> =
-        serde_wasm_bindgen::from_value(papers).map_err(|error| JsError::new(&error.to_string()))?;
-    to_js(&find_duplicate_groups(&papers)).map_err(|error| JsError::new(&error.to_string()))
+    let papers: Vec<TidyPaper> = from_js_json_only(papers).map_err(js_val_error)?;
+    to_js_json(&find_duplicate_groups(&papers)).map_err(js_val_error)
 }
 
 /// [`pick_keeper`] (TS `pickKeeper`), returning the kept paper's id.
@@ -46,8 +52,7 @@ pub fn find_duplicate_groups_js(
 pub fn pick_keeper_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.TidyPaper[]")] group: JsValue,
 ) -> Result<String, JsError> {
-    let group: Vec<TidyPaper> =
-        serde_wasm_bindgen::from_value(group).map_err(|error| JsError::new(&error.to_string()))?;
+    let group: Vec<TidyPaper> = from_js_json_only(group).map_err(js_val_error)?;
     let refs: Vec<&TidyPaper> = group.iter().collect();
     pick_keeper(&refs)
         .map(|paper| paper.id.clone())
@@ -63,7 +68,6 @@ pub fn pick_keeper_js(
 pub fn is_conference_copy_js(
     #[wasm_bindgen(unchecked_param_type = "B.TidyPaper")] paper: JsValue,
 ) -> Result<bool, JsError> {
-    let paper: TidyPaper =
-        serde_wasm_bindgen::from_value(paper).map_err(|error| JsError::new(&error.to_string()))?;
+    let paper: TidyPaper = from_js_json_only(paper).map_err(js_val_error)?;
     Ok(is_conference_copy(&paper))
 }

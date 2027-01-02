@@ -5,7 +5,6 @@
 //! each mark starts on screen, and the stacking all live here.
 
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
 
 use super::annotation_helpers::ReaderAnnotation;
 use super::picture::picture_path;
@@ -36,11 +35,7 @@ pub struct MarginSlot {
 #[must_use]
 pub fn stack_margin_notes(anchor_tops: &[f64], card_height: f64) -> Vec<MarginSlot> {
     let mut order: Vec<usize> = (0..anchor_tops.len()).collect();
-    order.sort_by(|&a, &b| {
-        anchor_tops[a]
-            .partial_cmp(&anchor_tops[b])
-            .unwrap_or(Ordering::Equal)
-    });
+    order.sort_by(|&a, &b| anchor_tops[a].total_cmp(&anchor_tops[b]));
     let mut floor = 0.0_f64;
     order
         .into_iter()
@@ -405,5 +400,11 @@ mod tests {
         let slots = layout_margin_notes(&[mark], PAGE, CARD);
         let expected = pdf_rect_to_screen_box([10.0, 200.0, 40.0, 300.0], PAGE).top;
         assert_eq!(slots[0].anchor_top, expected);
+    }
+
+    #[test]
+    fn stack_margin_notes_does_not_panic_on_nan_inputs() {
+        let slots = stack_margin_notes(&[10.0, f64::NAN, 5.0, f64::NAN, 20.0], CARD);
+        assert_eq!(slots.len(), 5);
     }
 }

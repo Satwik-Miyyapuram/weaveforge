@@ -17,9 +17,9 @@ use wf_core::editor_workspace::workspace_tree::{
     self as tree, ListsTreeInput, VisibleRow, WorkspaceTreeInput, WorkspaceTreeNode,
 };
 
-use super::{from_js_json, to_js, to_js_json};
+use super::{from_js_json_only, to_js_json};
 
-type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
+type JsResult<T> = Result<T, JsValue>;
 
 /// [`build_workspace_tree`](tree::build_workspace_tree).
 ///
@@ -30,7 +30,7 @@ type JsResult<T> = Result<T, serde_wasm_bindgen::Error>;
 pub fn build_workspace_tree_js(
     #[wasm_bindgen(unchecked_param_type = "B.WorkspaceTreeInput")] input: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let input: WorkspaceTreeInput = from_js_json(input)?;
+    let input: WorkspaceTreeInput = from_js_json_only(input)?;
     to_js_json(&tree::build_workspace_tree(&input))
 }
 
@@ -43,7 +43,7 @@ pub fn build_workspace_tree_js(
 pub fn flatten_tree_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.WorkspaceTreeNode[]")] nodes: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let nodes: Vec<WorkspaceTreeNode> = from_js_json(nodes)?;
+    let nodes: Vec<WorkspaceTreeNode> = from_js_json_only(nodes)?;
     to_js_json(&tree::flatten_tree(&nodes))
 }
 
@@ -56,7 +56,7 @@ pub fn flatten_tree_js(
 pub fn folder_ids_of_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.WorkspaceTreeNode[]")] nodes: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let nodes: Vec<WorkspaceTreeNode> = serde_wasm_bindgen::from_value(nodes)?;
+    let nodes: Vec<WorkspaceTreeNode> = from_js_json_only(nodes)?;
     let mut ids: Vec<String> = tree::folder_ids_of(&nodes).into_iter().collect();
     ids.sort();
     let set = js_sys::Set::new(&JsValue::UNDEFINED);
@@ -76,9 +76,8 @@ pub fn visible_rows_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.WorkspaceTreeNode[]")] nodes: JsValue,
     #[wasm_bindgen(unchecked_param_type = "ReadonlySet<string>")] expanded: &JsValue,
 ) -> Result<JsValue, JsValue> {
-    let nodes: Vec<WorkspaceTreeNode> = from_js_json(nodes)?;
-    let expanded: Vec<String> =
-        serde_wasm_bindgen::from_value(js_sys::Array::from(expanded).into())?;
+    let nodes: Vec<WorkspaceTreeNode> = from_js_json_only(nodes)?;
+    let expanded: Vec<String> = from_js_json_only(js_sys::Array::from(expanded).into())?;
     let expanded = expanded.into_iter().collect();
     to_js_json(&tree::visible_rows(&nodes, &expanded))
 }
@@ -92,8 +91,8 @@ pub fn visible_rows_js(
 pub fn build_lists_tree_js(
     #[wasm_bindgen(unchecked_param_type = "B.ListsTreeInput")] input: JsValue,
 ) -> JsResult<JsValue> {
-    let input: ListsTreeInput = serde_wasm_bindgen::from_value(input)?;
-    to_js(&tree::build_lists_tree(&input))
+    let input: ListsTreeInput = from_js_json_only(input)?;
+    to_js_json(&tree::build_lists_tree(&input))
 }
 
 /// [`filter_rows`](tree::filter_rows): the rows to paint and the keys to expand (a JS `Set`).
@@ -109,7 +108,7 @@ pub fn filter_rows_js(
     #[wasm_bindgen(unchecked_param_type = "readonly B.VisibleRow[]")] rows: JsValue,
     query: &str,
 ) -> Result<JsValue, JsValue> {
-    let rows: Vec<VisibleRow> = from_js_json(rows)?;
+    let rows: Vec<VisibleRow> = from_js_json_only(rows)?;
     let filtered = tree::filter_rows(&rows, query);
     let expand = js_sys::Set::new(&JsValue::UNDEFINED);
     for key in &filtered.expand {
@@ -134,7 +133,7 @@ pub fn filter_rows_js(
 pub fn tab_key_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabRef")] tab: JsValue,
 ) -> JsResult<String> {
-    let tab: TabRef = serde_wasm_bindgen::from_value(tab)?;
+    let tab: TabRef = from_js_json_only(tab)?;
     Ok(pane::tab_key(&tab))
 }
 
@@ -145,7 +144,7 @@ pub fn tab_key_js(
 /// Never fails in practice; returns the serializer's result type.
 #[wasm_bindgen(js_name = emptyLayout, unchecked_return_type = "B.PaneLayout")]
 pub fn empty_layout_js(pane_id: Option<String>) -> JsResult<JsValue> {
-    to_js(&pane::empty_layout(pane_id.as_deref().unwrap_or("pane-1")))
+    to_js_json(&pane::empty_layout(pane_id.as_deref().unwrap_or("pane-1")))
 }
 
 /// [`layout_from_record`](layout_record::layout_from_record). A missing or
@@ -157,7 +156,7 @@ pub fn empty_layout_js(pane_id: Option<String>) -> JsResult<JsValue> {
 #[wasm_bindgen(js_name = layoutFromRecord, unchecked_return_type = "B.PaneLayout")]
 #[allow(clippy::needless_pass_by_value)] // wasm-bindgen needs owned arguments.
 pub fn layout_from_record_js(raw: Option<String>) -> JsResult<JsValue> {
-    to_js(&layout_record::layout_from_record(raw.as_deref()))
+    to_js_json(&layout_record::layout_from_record(raw.as_deref()))
 }
 
 /// [`leaves`](pane::leaves). Returns owned copies of the leaves.
@@ -169,9 +168,9 @@ pub fn layout_from_record_js(raw: Option<String>) -> JsResult<JsValue> {
 pub fn leaves_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneNode")] node: JsValue,
 ) -> JsResult<JsValue> {
-    let node: PaneNode = serde_wasm_bindgen::from_value(node)?;
+    let node: PaneNode = from_js_json_only(node)?;
     let owned: Vec<PaneLeaf> = pane::leaves(&node).into_iter().cloned().collect();
-    to_js(&owned)
+    to_js_json(&owned)
 }
 
 /// [`open_tab`](pane::open_tab). `pane_id` defaults to the focused pane.
@@ -185,10 +184,10 @@ pub fn open_tab_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabRef")] tab: JsValue,
     pane_id: Option<String>,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let tab: TabRef = serde_wasm_bindgen::from_value(tab)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let tab: TabRef = from_js_json_only(tab)?;
     let pane_id = pane_id.unwrap_or_else(|| layout.focused_pane_id.clone());
-    to_js(&pane::open_tab(&layout, &tab, &pane_id))
+    to_js_json(&pane::open_tab(&layout, &tab, &pane_id))
 }
 
 /// [`activate_tab`](pane::activate_tab).
@@ -202,8 +201,8 @@ pub fn activate_tab_js(
     pane_id: &str,
     index: i32,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    to_js(&pane::activate_tab(&layout, pane_id, index))
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    to_js_json(&pane::activate_tab(&layout, pane_id, index))
 }
 
 /// [`close_tab`](pane::close_tab).
@@ -217,8 +216,8 @@ pub fn close_tab_js(
     pane_id: &str,
     index: i32,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    to_js(&pane::close_tab(&layout, pane_id, index))
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    to_js_json(&pane::close_tab(&layout, pane_id, index))
 }
 
 /// [`split_pane`](pane::split_pane). `direction` is `"row"` or `"column"`; `new_pane_id`
@@ -234,10 +233,10 @@ pub fn split_pane_js(
     #[wasm_bindgen(unchecked_param_type = "B.SplitDirection")] direction: JsValue,
     new_pane_id: Option<String>,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let direction: SplitDirection = serde_wasm_bindgen::from_value(direction)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let direction: SplitDirection = from_js_json_only(direction)?;
     let new_pane_id = new_pane_id.unwrap_or_else(next_pane_id);
-    to_js(&pane::split_pane(&layout, pane_id, direction, &new_pane_id))
+    to_js_json(&pane::split_pane(&layout, pane_id, direction, &new_pane_id))
 }
 
 /// [`move_tab`](pane::move_tab). `to_index` is the slot on a tab drop, or omitted to append on
@@ -253,9 +252,9 @@ pub fn move_tab_js(
     to_pane_id: &str,
     to_index: Option<i32>,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let from: TabSlot = serde_wasm_bindgen::from_value(from)?;
-    to_js(&pane::move_tab(
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let from: TabSlot = from_js_json_only(from)?;
+    to_js_json(&pane::move_tab(
         &layout,
         &from.pane_id,
         from.index,
@@ -283,9 +282,9 @@ pub fn set_ratio_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneSplit")] target: JsValue,
     ratio: f64,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let target: PaneSplit = serde_wasm_bindgen::from_value(target)?;
-    to_js(&pane::set_ratio(&layout, &target, ratio))
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let target: PaneSplit = from_js_json_only(target)?;
+    to_js_json(&pane::set_ratio(&layout, &target, ratio))
 }
 
 /// [`focus_pane`](pane::focus_pane).
@@ -298,8 +297,8 @@ pub fn focus_pane_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
     pane_id: &str,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    to_js(&pane::focus_pane(&layout, pane_id))
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    to_js_json(&pane::focus_pane(&layout, pane_id))
 }
 
 /// [`active_tab`](pane::active_tab). Takes a leaf; `undefined` when it has no active tab.
@@ -311,7 +310,7 @@ pub fn focus_pane_js(
 pub fn active_tab_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLeaf")] leaf: JsValue,
 ) -> JsResult<JsValue> {
-    let leaf: PaneLeaf = serde_wasm_bindgen::from_value(leaf)?;
+    let leaf: PaneLeaf = from_js_json_only(leaf)?;
     tab_or_undefined(pane::active_tab(&leaf))
 }
 
@@ -324,7 +323,7 @@ pub fn active_tab_js(
 pub fn active_tab_ref_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     tab_or_undefined(pane::active_tab_ref(&layout).as_ref())
 }
 
@@ -337,8 +336,8 @@ pub fn active_tab_ref_js(
 pub fn tab_mode_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabRef")] tab: JsValue,
 ) -> JsResult<JsValue> {
-    let tab: TabRef = serde_wasm_bindgen::from_value(tab)?;
-    to_js(&pane::tab_mode(&tab))
+    let tab: TabRef = from_js_json_only(tab)?;
+    to_js_json(&pane::tab_mode(&tab))
 }
 
 /// [`set_tab_mode`](pane::set_tab_mode). `mode` is `"edit"`, `"read"` or `"ink"`.
@@ -352,10 +351,10 @@ pub fn set_tab_mode_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabRef")] target: JsValue,
     #[wasm_bindgen(unchecked_param_type = "B.DocumentMode")] mode: JsValue,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let target: TabRef = serde_wasm_bindgen::from_value(target)?;
-    let mode: DocumentMode = serde_wasm_bindgen::from_value(mode)?;
-    to_js(&pane::set_tab_mode(&layout, &target, mode))
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let target: TabRef = from_js_json_only(target)?;
+    let mode: DocumentMode = from_js_json_only(mode)?;
+    to_js_json(&pane::set_tab_mode(&layout, &target, mode))
 }
 
 /// [`preview_open`](pane::preview_open).
@@ -367,7 +366,7 @@ pub fn set_tab_mode_js(
 pub fn preview_open_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
 ) -> JsResult<bool> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     Ok(pane::preview_open(&layout))
 }
 
@@ -382,9 +381,9 @@ pub fn toggle_preview_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
     new_pane_id: Option<String>,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     let new_pane_id = new_pane_id.unwrap_or_else(next_pane_id);
-    to_js(&pane::toggle_preview(&layout, &new_pane_id))
+    to_js_json(&pane::toggle_preview(&layout, &new_pane_id))
 }
 
 /// [`preview_source`](pane::preview_source): the document the preview shows, the focused tab or
@@ -398,8 +397,8 @@ pub fn preview_source_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
     #[wasm_bindgen(unchecked_param_type = "B.TabRef | undefined")] previous: JsValue,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
-    let previous: Option<TabRef> = serde_wasm_bindgen::from_value(previous)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
+    let previous: Option<TabRef> = from_js_json_only(previous)?;
     tab_or_undefined(pane::preview_source(&layout, previous.as_ref()).as_ref())
 }
 
@@ -412,7 +411,7 @@ pub fn preview_source_js(
 pub fn open_tab_keys_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
 ) -> JsResult<JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     let keys = js_sys::Set::new(&JsValue::UNDEFINED);
     for key in pane::open_tab_keys(&layout) {
         let _ = keys.add(&JsValue::from_str(&key));
@@ -430,9 +429,9 @@ pub fn closed_tabs_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] before: JsValue,
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] after: JsValue,
 ) -> JsResult<JsValue> {
-    let before: PaneLayout = serde_wasm_bindgen::from_value(before)?;
-    let after: PaneLayout = serde_wasm_bindgen::from_value(after)?;
-    to_js(&pane::closed_tabs(&before, &after))
+    let before: PaneLayout = from_js_json_only(before)?;
+    let after: PaneLayout = from_js_json_only(after)?;
+    to_js_json(&pane::closed_tabs(&before, &after))
 }
 
 /// [`focused_tab_count`](pane::focused_tab_count).
@@ -444,7 +443,7 @@ pub fn closed_tabs_js(
 pub fn focused_tab_count_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
 ) -> JsResult<i32> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     Ok(pane::focused_tab_count(&layout))
 }
 
@@ -496,8 +495,8 @@ pub fn layout_for_command_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneCommand")] command: JsValue,
     new_pane_id: Option<String>,
 ) -> JsResult<JsValue> {
-    let before: PaneLayout = serde_wasm_bindgen::from_value(layout.clone())?;
-    let command: PaneCommand = serde_wasm_bindgen::from_value(command)?;
+    let before: PaneLayout = from_js_json_only(layout.clone())?;
+    let command: PaneCommand = from_js_json_only(command)?;
     let new_pane_id = new_pane_id.unwrap_or_else(next_pane_id);
     let after = pane::layout_for_command(&before, command, &new_pane_id);
     same_or(layout, &before, &after)
@@ -517,8 +516,8 @@ pub fn layout_for_tab_menu_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabMenuCommand")] command: JsValue,
     new_pane_id: Option<String>,
 ) -> JsResult<JsValue> {
-    let before: PaneLayout = serde_wasm_bindgen::from_value(layout.clone())?;
-    let command: TabMenuCommand = serde_wasm_bindgen::from_value(command)?;
+    let before: PaneLayout = from_js_json_only(layout.clone())?;
+    let command: TabMenuCommand = from_js_json_only(command)?;
     let new_pane_id = new_pane_id.unwrap_or_else(next_pane_id);
     let after = pane::layout_for_tab_menu(&before, pane_id, index, &command, &new_pane_id);
     same_or(layout, &before, &after)
@@ -535,16 +534,16 @@ pub fn prune_layout_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLayout")] layout: JsValue,
     #[wasm_bindgen(unchecked_param_type = "(tab: B.TabRef) => boolean")] exists: &js_sys::Function,
 ) -> Result<JsValue, JsValue> {
-    let layout: PaneLayout = serde_wasm_bindgen::from_value(layout)?;
+    let layout: PaneLayout = from_js_json_only(layout)?;
     let mut open_keys = HashSet::new();
     for leaf in pane::leaves(&layout.root) {
         for tab in &leaf.tabs {
-            if exists.call1(&JsValue::NULL, &to_js(tab)?)?.is_truthy() {
+            if exists.call1(&JsValue::NULL, &to_js_json(tab)?)?.is_truthy() {
                 let _ = open_keys.insert(pane::tab_key(tab));
             }
         }
     }
-    to_js(&pane::prune_layout(&layout, &open_keys)).map_err(JsValue::from)
+    to_js_json(&pane::prune_layout(&layout, &open_keys))
 }
 
 /// [`hydrate_tab_modes`](pane::hydrate_tab_modes): stamp `mode_for(tab)` onto every tab that
@@ -560,18 +559,18 @@ pub fn hydrate_tab_modes_js(
     #[wasm_bindgen(unchecked_param_type = "(tab: B.TabRef) => B.DocumentMode")]
     mode_for: &js_sys::Function,
 ) -> Result<JsValue, JsValue> {
-    let parsed: PaneLayout = serde_wasm_bindgen::from_value(layout.clone())?;
+    let parsed: PaneLayout = from_js_json_only(layout.clone())?;
     let mut modes: BTreeMap<String, DocumentMode> = BTreeMap::new();
     for leaf in pane::leaves(&parsed.root) {
         for tab in leaf.tabs.iter().filter(|tab| tab.mode.is_none()) {
-            let mode = mode_for.call1(&JsValue::NULL, &to_js(tab)?)?;
-            let _ = modes.insert(pane::tab_key(tab), serde_wasm_bindgen::from_value(mode)?);
+            let mode = mode_for.call1(&JsValue::NULL, &to_js_json(tab)?)?;
+            let _ = modes.insert(pane::tab_key(tab), from_js_json_only(mode)?);
         }
     }
     if modes.is_empty() {
         return Ok(layout);
     }
-    to_js(&pane::hydrate_tab_modes(&parsed, &modes)).map_err(JsValue::from)
+    to_js_json(&pane::hydrate_tab_modes(&parsed, &modes))
 }
 
 /// True for the preview tab, which is one tab not tied to a document.
@@ -591,7 +590,7 @@ pub fn is_preview_tab_js(
 
 /// `tab` as a JS value, or `undefined` when there is none.
 fn tab_or_undefined(tab: Option<&TabRef>) -> JsResult<JsValue> {
-    tab.map_or(Ok(JsValue::UNDEFINED), to_js)
+    tab.map_or(Ok(JsValue::UNDEFINED), to_js_json)
 }
 
 /// `layout` itself when `after` equals `before` (its parsed form), so `next === layout` means
@@ -600,7 +599,7 @@ fn same_or(layout: JsValue, before: &PaneLayout, after: &PaneLayout) -> JsResult
     if before == after {
         Ok(layout)
     } else {
-        to_js(after)
+        to_js_json(after)
     }
 }
 
@@ -639,8 +638,8 @@ fn base36(mut n: u64) -> String {
 pub fn without_group_js(
     #[wasm_bindgen(unchecked_param_type = "B.TabRef")] tab: JsValue,
 ) -> JsResult<JsValue> {
-    let tab: TabRef = serde_wasm_bindgen::from_value(tab)?;
-    to_js(&groups::without_group(&tab))
+    let tab: TabRef = from_js_json_only(tab)?;
+    to_js_json(&groups::without_group(&tab))
 }
 
 /// [`group_runs`](groups::group_runs).
@@ -652,9 +651,9 @@ pub fn without_group_js(
 pub fn group_runs_js(
     #[wasm_bindgen(unchecked_param_type = "B.PaneLeaf")] leaf: JsValue,
 ) -> JsResult<JsValue> {
-    let leaf: PaneLeaf = serde_wasm_bindgen::from_value(leaf)?;
+    let leaf: PaneLeaf = from_js_json_only(leaf)?;
     let runs: Vec<TabRun> = groups::group_runs(&leaf);
-    to_js(&runs)
+    to_js_json(&runs)
 }
 
 /// [`assemble`](wf_core::editor_workspace::workspace_load::assemble): the documents, completion
@@ -674,13 +673,13 @@ pub fn assemble_workspace_js(
     input: JsValue,
 ) -> Result<JsValue, JsValue> {
     let input: wf_core::editor_workspace::workspace_load::WorkspaceLoadInput =
-        serde_wasm_bindgen::from_value(input)?;
+        from_js_json_only(input)?;
     let out = wf_core::editor_workspace::workspace_load::assemble(&input);
     let membership = js_sys::Map::new();
     for (key, lists) in &out.membership {
-        let _ = membership.set(&JsValue::from_str(key), &to_js(lists)?);
+        let _ = membership.set(&JsValue::from_str(key), &to_js_json(lists)?);
     }
-    let result = to_js(&out)?;
+    let result = to_js_json(&out)?;
     let _ = js_sys::Reflect::set(&result, &JsValue::from_str("membership"), &membership)?;
     Ok(result)
 }

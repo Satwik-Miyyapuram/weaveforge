@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wf_core::relations::graph_build::{self, GraphBuildInput};
 
-use super::{from_js_json, from_js_json_opt, to_js_json};
+use super::{from_js_json_only, from_js_json_only_opt, to_js_json};
 
 #[wasm_bindgen(inline_js = r#"
 export function hydrateGraphBuildResult(raw) {
@@ -83,14 +83,14 @@ pub fn build_graph_data_js(
     >,
 ) -> Result<JsValue, JsValue> {
     let input = GraphBuildInput {
-        papers: from_js_json(papers)?,
-        relations: from_js_json(relations)?,
-        settings: from_js_json(settings)?,
+        papers: from_js_json_only(papers)?,
+        relations: from_js_json_only(relations)?,
+        settings: from_js_json_only(settings)?,
         membership: membership_of(membership)?,
-        lists: from_js_json_opt(lists)?,
-        notes: from_js_json_opt(notes)?,
-        sections: from_js_json_opt(sections)?,
-        experiments: from_js_json_opt(experiments)?,
+        lists: from_js_json_only_opt(lists)?,
+        notes: from_js_json_only_opt(notes)?,
+        sections: from_js_json_only_opt(sections)?,
+        experiments: from_js_json_only_opt(experiments)?,
     };
     let raw = to_js_json(&graph_build::build_graph_data_parts(&input))?;
     Ok(hydrate_graph_build_result(raw))
