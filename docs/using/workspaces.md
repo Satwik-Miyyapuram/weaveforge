@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/editor-workspace
   - crates/wf-core/src/editor_workspace
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # The workspace editor
 

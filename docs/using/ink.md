@@ -4,7 +4,7 @@ covers:
   - crates/wf-ink
   - crates/wf-core/src/ink
   - apps/web/src/features/notes/infrastructure/file-note-repo.ts
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Handwriting
 

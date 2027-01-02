@@ -6,7 +6,7 @@ covers:
   - crates/wf-core/src/overleaf
   - crates/wf-core/src/overleaf.rs
   - crates/wf-core/src/overleaf_export_package.rs
-checked: 2026-12-25
+checked: 2027-01-02
 ---
 # Using citations, excerpts, and Overleaf export
 

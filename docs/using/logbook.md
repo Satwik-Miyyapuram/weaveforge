@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/logbook
   - crates/wf-core/src/logbook
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Logbook
 

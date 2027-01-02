@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/search
   - crates/wf-core/src/search
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Search
 

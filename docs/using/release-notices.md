@@ -1,7 +1,7 @@
 ---
 covers:
   - apps/web/src/features/release-notices
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Release notices
 

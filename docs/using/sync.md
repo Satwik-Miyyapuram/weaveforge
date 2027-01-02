@@ -7,7 +7,7 @@ covers:
   - apps/shell/src/github_connect.rs
   - apps/web/src/backend/parts.ts
   - crates/wf-core/src/sync
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # How your work is stored and synced
 

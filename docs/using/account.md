@@ -5,7 +5,7 @@ covers:
   - crates/wf-core/src/account_menu.rs
   - crates/wf-core/src/account_provision.rs
   - crates/wf-core/src/account_purge.rs
-checked: 2026-12-26
+checked: 2027-01-02
 ---
 # Your account
 

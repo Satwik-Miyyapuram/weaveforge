@@ -4,7 +4,7 @@ covers:
   - apps/web/src/components/document-toolbar.tsx
   - apps/web/src/features/vault
   - crates/wf-core/src/vault
-checked: 2026-12-30
+checked: 2027-01-02
 ---
 # Notes
 

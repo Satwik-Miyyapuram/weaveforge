@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/reader
   - crates/wf-core/src/reader
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Reader
 

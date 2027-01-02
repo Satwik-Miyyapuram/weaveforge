@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/plan
   - crates/wf-core/src/plan
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Plan
 

@@ -3,7 +3,7 @@ covers:
   - apps/web/src/components/filter-row.tsx
   - apps/web/src/features/papers
   - crates/wf-core/src/papers
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Papers
 

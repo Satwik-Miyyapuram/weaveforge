@@ -3,7 +3,7 @@ covers:
   - plugins
   - apps/web/src/integrations
   - weaveforge.config.ts
-checked: 2026-12-29
+checked: 2027-01-02
 ---
 # Extending WeaveForge
 

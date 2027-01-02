@@ -3,7 +3,7 @@ covers:
   - crates/wf-core/src/integrations
   - crates/wf-core/src/zotero.rs
   - apps/web/src/integrations
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Integrations
 

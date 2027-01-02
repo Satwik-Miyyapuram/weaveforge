@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/relations
   - crates/wf-core/src/relations
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Graph
 

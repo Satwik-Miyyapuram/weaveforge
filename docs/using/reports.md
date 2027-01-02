@@ -2,7 +2,7 @@
 covers:
   - apps/web/src/features/report
   - crates/wf-core/src/report
-checked: 2027-01-01
+checked: 2027-01-02
 ---
 # Reports
 
