@@ -5,6 +5,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -48,6 +49,8 @@ type Kept = { projectId: string; entries: ReadonlyMap<string, Entry> };
 
 /** How many screens stay mounted: the last two shown. */
 const KEPT_LIMIT = 2;
+/** Drop hidden kept routes after this long away so they do not hold DOM/RAM indefinitely. */
+const HIDDEN_KEEP_ALIVE_MS = 45_000;
 
 export function KeepAliveProvider({
   pathname,
@@ -68,6 +71,48 @@ export function KeepAliveProvider({
     setKept({ projectId, entries: new Map() });
     hidden.current.clear();
   }
+
+  // Evict hidden keep-alive routes after HIDDEN_KEEP_ALIVE_MS (or immediately when the tab/window hides)
+  // so sustained work on one route or inside /workspace does not keep hidden routes resident in RAM.
+  useEffect(() => {
+    const isShown = (path: string) => pathname === path || pathname === `${path}/`;
+    const evictHidden = () => {
+      setKept((prev) => {
+        if (prev.projectId !== projectId) return prev;
+        let changed = false;
+        const next = new Map(prev.entries);
+        for (const path of prev.entries.keys()) {
+          if (!isShown(path)) {
+            next.delete(path);
+            hidden.current.delete(`${projectId}:${path}`);
+            changed = true;
+          }
+        }
+        return changed ? { projectId, entries: next } : prev;
+      });
+    };
+    let hasHidden = false;
+    for (const path of kept.entries.keys()) {
+      if (!isShown(path)) {
+        hasHidden = true;
+        break;
+      }
+    }
+    if (!hasHidden) return;
+    const timer = setTimeout(evictHidden, HIDDEN_KEEP_ALIVE_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") evictHidden();
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, [pathname, projectId, kept.entries]);
 
   const register = useCallback((path: string, scope: string, node: ReactNode) => {
     setKept((prev) => {

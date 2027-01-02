@@ -19,9 +19,25 @@ export function useReleasedWhileHidden(delayMs: number = HIDDEN_RELEASE_MS, acti
   const [released, setReleased] = useState(false);
   useEffect(() => {
     if (active) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      setReleased(true);
+      return () => setReleased(false);
+    }
     const timer = setTimeout(() => setReleased(true), delayMs);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimeout(timer);
+        setReleased(true);
+      }
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
     return () => {
       clearTimeout(timer);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
       setReleased(false);
     };
   }, [active, delayMs]);

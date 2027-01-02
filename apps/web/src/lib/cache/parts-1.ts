@@ -88,7 +88,7 @@ export function closeAppDb(): void {
  * Cross-hook in-flight + settled cache for blob fetches. Settled blobs are bounded by bytes, LRU out
  * first (Map order is insertion order, so a read moves its entry to the end).
  */
-export const BLOB_CACHE_BUDGET_BYTES = 32 * 1024 * 1024;
+export const BLOB_CACHE_BUDGET_BYTES = 12 * 1024 * 1024;
 const settled = new Map<string, Blob>();
 let settledBytes = 0;
 const inflight = new Map<string, Promise<Blob | null>>();
@@ -96,9 +96,15 @@ let cacheGeneration = 0;
 
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && settled.size > 0) {
-      settled.clear();
-      settledBytes = 0;
+    if (document.visibilityState === "hidden") {
+      if (settled.size > 0) {
+        settled.clear();
+        settledBytes = 0;
+      }
+      for (const entry of allRepoCaches) {
+        entry.settled.clear();
+        settledTimes.get(entry.settled)?.clear();
+      }
     }
   });
 }
@@ -185,12 +191,57 @@ export async function fetchBlobsCached(
   if (missing.length === 0) return out;
 
   if (fetchBatch && missing.length > 1) {
-    const gen = cacheGeneration;
-    const batch = await fetchBatch(missing);
-    for (const [path, blob] of batch) {
-      if (gen === cacheGeneration) settledSet(cacheKey(bucket, path), blob);
-      out.set(path, blob);
+    const alreadyInflight: Array<{ path: string; promise: Promise<Blob | null> }> = [];
+    const toFetch: string[] = [];
+    for (const path of missing) {
+      const pending = inflight.get(cacheKey(bucket, path));
+      if (pending) alreadyInflight.push({ path, promise: pending });
+      else toFetch.push(path);
     }
+
+    let batchPromise: Promise<void> = Promise.resolve();
+    if (toFetch.length > 0) {
+      const gen = cacheGeneration;
+      const resolvers = new Map<string, (blob: Blob | null) => void>();
+      const registered = new Map<string, Promise<Blob | null>>();
+      for (const path of toFetch) {
+        const key = cacheKey(bucket, path);
+        let resolveOne!: (blob: Blob | null) => void;
+        const p = new Promise<Blob | null>((resolve) => {
+          resolveOne = resolve;
+        });
+        resolvers.set(path, resolveOne);
+        registered.set(key, p);
+        inflight.set(key, p);
+      }
+      batchPromise = fetchBatch(toFetch)
+        .then((batch) => {
+          for (const path of toFetch) {
+            const blob = batch.get(path) ?? null;
+            if (blob) {
+              if (gen === cacheGeneration) settledSet(cacheKey(bucket, path), blob);
+              out.set(path, blob);
+            }
+            resolvers.get(path)?.(blob);
+          }
+        })
+        .catch(() => {
+          for (const path of toFetch) resolvers.get(path)?.(null);
+        })
+        .finally(() => {
+          for (const [key, p] of registered) {
+            if (inflight.get(key) === p) inflight.delete(key);
+          }
+        });
+    }
+
+    await Promise.all([
+      batchPromise,
+      ...alreadyInflight.map(async ({ path, promise }) => {
+        const blob = await promise;
+        if (blob) out.set(path, blob);
+      }),
+    ]);
     return out;
   }
 
@@ -415,7 +466,7 @@ function normalizeOpts(
 }
 
 /** Cap settled entries per repository cache so per-item reads cannot grow unbounded. */
-const MAX_SETTLED = 512;
+const MAX_SETTLED = 64;
 
 /** When each settled key was stored, per settled map (shared maps share it). */
 const settledTimes = new WeakMap<Map<string, unknown>, Map<string, number>>();

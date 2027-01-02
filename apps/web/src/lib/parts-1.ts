@@ -106,15 +106,20 @@ export async function compressImage(
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas is unavailable in this browser.");
-    ctx.drawImage(bitmap, 0, 0, w, h);
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas is unavailable in this browser.");
+      ctx.drawImage(bitmap, 0, 0, w, h);
 
-    const webp = await toBlob(canvas, "image/webp", quality);
-    if (webp?.type === "image/webp") return { blob: webp, ext: "webp" };
-    const jpeg = await toBlob(canvas, "image/jpeg", quality);
-    if (jpeg) return { blob: jpeg, ext: "jpeg" };
-    throw new Error("Image encoding failed.");
+      const webp = await toBlob(canvas, "image/webp", quality);
+      if (webp?.type === "image/webp") return { blob: webp, ext: "webp" };
+      const jpeg = await toBlob(canvas, "image/jpeg", quality);
+      if (jpeg) return { blob: jpeg, ext: "jpeg" };
+      throw new Error("Image encoding failed.");
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   } finally {
     bitmap.close();
   }

@@ -124,7 +124,7 @@ export function usePdfRendering({
   // away does not reopen the file.
   const tabShown = usePaneTabShown();
   const onShow = useScreenActive() && tabShown;
-  const keepDoc = useHeldWhileHidden(undefined, onShow);
+  const keepDoc = useHeldWhileHidden(15_000, onShow);
   // Survives the release: a cited locus not yet reached.
   const pendingLocus = useRef(locus);
   const [pdf, setPdf] = useState<PdfiumDocument | null>(null);
@@ -193,6 +193,11 @@ const openUrl = (() => {
   const evictPage = useCallback((pageNumber: number) => {
     evictCanvas(pageNumber);
     textLayers.current.delete(pageNumber);
+    // Drop the page's text item array while preserving pageWidth/pageHeight for layout sizing.
+    const existing = pageGeometries.current.get(pageNumber);
+    if (existing && existing.items.length > 0) {
+      pageGeometries.current.set(pageNumber, { ...existing, items: [] });
+    }
     const textLayer = containerRef.current?.querySelector<HTMLElement>(`[data-page="${pageNumber}"] .pdf-reader-textlayer`);
     if (textLayer) {
       clearTextLayerBuilt(textLayer);

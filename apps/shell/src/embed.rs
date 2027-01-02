@@ -18,14 +18,14 @@ use crate::model_cache::{
 use crate::util::lock_or_recover;
 
 /// A model is dropped after this long without an embed.
-pub const IDLE_EVICT: Duration = Duration::from_secs(5 * 60);
+pub const IDLE_EVICT: Duration = Duration::from_secs(60);
 /// The event that reports model file downloads to the page.
 pub const PROGRESS_EVENT: &str = "embedProgress";
 /// How often the idle watcher checks the loaded models.
-const WATCH_EVERY: Duration = Duration::from_secs(60);
+const WATCH_EVERY: Duration = Duration::from_secs(15);
 
 /// At most this many models stay loaded; a new one drops the least recently used one not in use.
-const MAX_LOADED: usize = 2;
+const MAX_LOADED: usize = 1;
 /// Said when the model asked for is not loaded.
 pub const NOT_LOADED: &str = "The model is not loaded.";
 /// The `ShellError` code for `NOT_LOADED`; the page reloads on it (native-embedder.ts).
@@ -163,12 +163,19 @@ impl<T> Models<T> {
         Some(Arc::clone(&entry.value))
     }
 
-    /// Adds or replaces `model`, used at `now`, dropping older models not in use past `MAX_LOADED`.
-    ///
-    /// Returns `true` when no watcher is running, so the caller must start one.
+    /// Adds or replaces `model`, used at `now`, returning any evicted/replaced models
+    /// so heavy ONNX Runtime teardown can run off the async worker thread, plus `true`
+    /// when no watcher is running so the caller must start one.
     #[must_use]
-    pub fn store(&self, model: String, value: T, dimensions: usize, now: Instant) -> bool {
+    pub fn store_returning_evicted(
+        &self,
+        model: String,
+        value: T,
+        dimensions: usize,
+        now: Instant,
+    ) -> (Vec<Arc<T>>, bool) {
         let mut shelf = self.lock();
+        let mut evicted = Vec::new();
         while shelf.entries.len() >= MAX_LOADED && !shelf.entries.contains_key(&model) {
             // Only the shelf holds an unused value; an embed in flight holds another reference.
             let oldest = shelf
@@ -178,17 +185,31 @@ impl<T> Models<T> {
                 .min_by_key(|(_, entry)| entry.last_used)
                 .map(|(name, _)| name.clone());
             let Some(oldest) = oldest else { break };
-            let _ = shelf.entries.remove(&oldest);
+            if let Some(entry) = shelf.entries.remove(&oldest) {
+                evicted.push(entry.value);
+            }
         }
-        let _ = shelf.entries.insert(
+        if let Some(replaced) = shelf.entries.insert(
             model,
             Entry {
                 value: Arc::new(value),
                 dimensions,
                 last_used: now,
             },
-        );
-        !std::mem::replace(&mut shelf.watching, true)
+        ) {
+            evicted.push(replaced.value);
+        }
+        let start_watcher = !std::mem::replace(&mut shelf.watching, true);
+        (evicted, start_watcher)
+    }
+
+    /// Adds or replaces `model`, used at `now`, dropping older models not in use past `MAX_LOADED`.
+    ///
+    /// Returns `true` when no watcher is running, so the caller must start one.
+    #[must_use]
+    pub fn store(&self, model: String, value: T, dimensions: usize, now: Instant) -> bool {
+        let (_, start_watcher) = self.store_returning_evicted(model, value, dimensions, now);
+        start_watcher
     }
 
     /// Removes `model` if it is loaded, returning its value so heavy ONNX Runtime
@@ -374,10 +395,13 @@ pub async fn embed_load(
     .map_err(ShellError::from)?;
     let dimensions = encoder.dimensions();
     let answer = info(dimensions)?;
-    if slot
-        .models
-        .store(model, Mutex::new(encoder), dimensions, Instant::now())
-    {
+    let (evicted, start_watcher) =
+        slot.models
+            .store_returning_evicted(model, Mutex::new(encoder), dimensions, Instant::now());
+    if !evicted.is_empty() {
+        let _ = tauri::async_runtime::spawn_blocking(move || drop(evicted));
+    }
+    if start_watcher {
         watch(slot.models.clone());
     }
     Ok(answer)
@@ -490,18 +514,10 @@ mod tests {
     }
 
     #[test]
-    fn is_idle_at_five_minutes() {
+    fn is_idle_at_one_minute() {
         let base = Instant::now();
-        assert!(!is_idle(
-            base,
-            base + Duration::from_secs(4 * 60 + 59),
-            IDLE_EVICT
-        ));
-        assert!(is_idle(
-            base,
-            base + Duration::from_secs(5 * 60),
-            IDLE_EVICT
-        ));
+        assert!(!is_idle(base, base + Duration::from_secs(59), IDLE_EVICT));
+        assert!(is_idle(base, base + Duration::from_secs(60), IDLE_EVICT));
     }
 
     #[test]
@@ -514,8 +530,11 @@ mod tests {
         let models = Models::default();
         let now = Instant::now();
         let _ = models.store("a/old".to_owned(), 1_u8, 384, now);
+        // Hold `a/old` so MAX_LOADED = 1 keeps it while a second model loads.
+        let held = models.get("a/old", now);
         let _ = models.store("a/new".to_owned(), 2_u8, 768, now);
 
+        assert_eq!(held.as_deref(), Some(&1));
         assert_eq!(models.get("a/old", now).as_deref(), Some(&1));
         assert_eq!(models.get("a/new", now).as_deref(), Some(&2));
         assert_eq!(models.touch("a/old", now), Some(384));
@@ -539,7 +558,9 @@ mod tests {
         let models = Models::default();
         let base = Instant::now();
         let _ = models.store("a/idle".to_owned(), 1_u8, 2, base);
+        let held = models.get("a/idle", base);
         let _ = models.store("a/busy".to_owned(), 2_u8, 2, base);
+        drop(held);
         let later = base + IDLE_EVICT;
         let _ = models.touch("a/busy", later);
 
@@ -573,7 +594,9 @@ mod tests {
         let models = Models::default();
         let now = Instant::now();
         let _ = models.store("a/one".to_owned(), 1_u8, 2, now);
+        let held = models.get("a/one", now);
         let _ = models.store("a/two".to_owned(), 2_u8, 2, now);
+        drop(held);
         assert_eq!(models.remove("a/one").as_deref(), Some(&1));
         assert_eq!(models.remove("a/missing"), None);
         assert_eq!(models.get("a/one", now), None);
@@ -581,17 +604,17 @@ mod tests {
     }
 
     #[test]
-    fn a_third_model_drops_the_least_recently_used() {
+    fn a_second_model_drops_the_unused_previous_one() {
         let models = Models::default();
         let base = Instant::now();
         let at = |s| base + Duration::from_secs(s);
-        let _ = models.store("a/one".to_owned(), 1_u8, 2, at(0));
-        let _ = models.store("a/two".to_owned(), 2_u8, 2, at(1));
-        let _ = models.touch("a/one", at(2));
-        let _ = models.store("a/three".to_owned(), 3_u8, 2, at(3));
-        assert_eq!(models.touch("a/two", at(4)), None);
-        assert_eq!(models.touch("a/one", at(4)), Some(2));
-        assert_eq!(models.touch("a/three", at(4)), Some(2));
+        let (ev1, _) = models.store_returning_evicted("a/one".to_owned(), 1_u8, 2, at(0));
+        assert!(ev1.is_empty());
+        let (ev2, _) = models.store_returning_evicted("a/two".to_owned(), 2_u8, 2, at(1));
+        assert_eq!(ev2.len(), 1);
+        assert_eq!(*ev2[0], 1);
+        assert_eq!(models.touch("a/one", at(2)), None);
+        assert_eq!(models.touch("a/two", at(2)), Some(2));
     }
 
     #[test]
@@ -600,15 +623,15 @@ mod tests {
         let base = Instant::now();
         let at = |s| base + Duration::from_secs(s);
         let _ = models.store("a/one".to_owned(), 1_u8, 2, at(0));
-        let _ = models.store("a/two".to_owned(), 2_u8, 2, at(1));
         let held = models.get("a/one", at(0));
-        let _ = models.store("a/three".to_owned(), 3_u8, 2, at(2));
-        assert_eq!(models.touch("a/two", at(3)), None);
+        let _ = models.store("a/two".to_owned(), 2_u8, 2, at(1));
+        assert_eq!(models.touch("a/one", at(2)), Some(2));
+        assert_eq!(models.touch("a/two", at(2)), Some(2));
         drop(held);
-        let _ = models.store("a/four".to_owned(), 4_u8, 2, at(4));
-        assert_eq!(models.get("a/one", at(5)), None);
-        assert_eq!(models.get("a/three", at(5)).as_deref(), Some(&3));
-        assert_eq!(models.get("a/four", at(5)).as_deref(), Some(&4));
+        let _ = models.store("a/three".to_owned(), 3_u8, 2, at(3));
+        assert_eq!(models.get("a/one", at(4)), None);
+        assert_eq!(models.get("a/two", at(4)), None);
+        assert_eq!(models.get("a/three", at(4)).as_deref(), Some(&3));
     }
 
     #[test]

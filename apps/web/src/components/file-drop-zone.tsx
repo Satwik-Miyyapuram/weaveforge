@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useScreenActive } from "@/lib/hooks/use-screen-active";
 
 /**
  * Drop files anywhere on a screen to hand them to `onFiles`. Nothing shows
  * until a file is dragged over the window, so the screen keeps its space.
  */
 export function FileDropZone({ label, onFiles }: { label: string; onFiles: (files: File[]) => void }) {
+  const active = useScreenActive();
   const [over, setOver] = useState(false);
   // dragenter and dragleave fire for every child crossed; count them.
   const depth = useRef(0);
@@ -14,6 +16,11 @@ export function FileDropZone({ label, onFiles }: { label: string; onFiles: (file
   dropped.current = onFiles;
 
   useEffect(() => {
+    if (!active) {
+      depth.current = 0;
+      setOver(false);
+      return;
+    }
     const isFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
     const enter = (e: DragEvent) => {
       if (!isFiles(e)) return;
@@ -51,7 +58,7 @@ export function FileDropZone({ label, onFiles }: { label: string; onFiles: (file
       document.removeEventListener("dragover", overHandler);
       document.removeEventListener("drop", drop);
     };
-  }, []);
+  }, [active]);
 
   return (
     <>

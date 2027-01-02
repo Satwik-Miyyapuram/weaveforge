@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::util::lock_or_recover;
 
 /// How long the window sits unfocused before WebView2 is asked to keep less.
-pub const AWAY_AFTER: Duration = Duration::from_secs(300);
+pub const AWAY_AFTER: Duration = Duration::from_secs(45);
 
 /// How long a focused window may go without input before the page reports it idle (web timer).
 pub const INPUT_IDLE_AFTER: Duration = Duration::from_secs(30);
@@ -151,6 +151,11 @@ pub fn set_input_idle(window: tauri::WebviewWindow<tauri::Wry>, idle: bool) {
 #[cfg(not(windows))]
 pub fn watch(_window: &tauri::WebviewWindow) {}
 
+/// Put a lightweight auxiliary window (such as the static plan widget) into low-memory mode.
+pub(crate) fn set_low_memory(window: &tauri::WebviewWindow) {
+    set_target(window, true);
+}
+
 #[cfg(not(windows))]
 fn set_target(_window: &tauri::WebviewWindow, _low: bool) {}
 
@@ -239,8 +244,8 @@ mod tests {
     }
 
     #[test]
-    fn the_countdown_is_five_minutes() {
-        assert_eq!(AWAY_AFTER, Duration::from_secs(300));
+    fn the_countdown_is_forty_five_seconds() {
+        assert_eq!(AWAY_AFTER, Duration::from_secs(45));
     }
 
     #[test]

@@ -370,7 +370,12 @@ export async function pageBackgroundFromFile(
     // Rendered at the sheet's width; a landscape page is then scaled down
     // to fit, which loses nothing at 200 dpi.
     const page = await renderPdfPage(bytes, pdfPage, A4_RASTER_WIDTH);
-    return composeOnSheet(page, page.width, page.height);
+    try {
+      return await composeOnSheet(page, page.width, page.height);
+    } finally {
+      page.width = 0;
+      page.height = 0;
+    }
   }
   if (typeof createImageBitmap !== "function")
     throw new Error("Images cannot be decoded here.");
@@ -395,7 +400,14 @@ export async function* pdfPageBackgrounds(
   try {
     for (const number of numbers) {
       const page = await pdf.render(number, A4_RASTER_WIDTH);
-      yield await composeOnSheet(page, page.width, page.height);
+      let sheet: Blob;
+      try {
+        sheet = await composeOnSheet(page, page.width, page.height);
+      } finally {
+        page.width = 0;
+        page.height = 0;
+      }
+      yield sheet;
     }
   } finally {
     await pdf.close();

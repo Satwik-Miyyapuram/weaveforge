@@ -70,7 +70,7 @@ import { pasteFromClipboard } from "./ink-paste-menu";
 export type { InkHostDeps, InkHostPage, InkHostProps } from "./ink-host-types";
 
 export function InkHost(props: InkHostProps) {
-  const held = useHeldWhileHidden();
+  const held = useHeldWhileHidden(15_000);
   const lastPageRef = useRef(props.initialPage ?? 0);
   if (!held) return null;
   return <InkHostInner {...props} initialPage={lastPageRef.current} lastPageRef={lastPageRef} />;

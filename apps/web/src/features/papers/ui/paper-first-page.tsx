@@ -14,10 +14,22 @@ import { loadFirstPageThumb, saveFirstPageThumb } from "../infrastructure/first-
 
 /** Previews already made, by paper id — a page drawn once is not drawn again. */
 const made = new PreviewCache(20, (url) => URL.revokeObjectURL(url));
-registerSessionReset(() => made.clear());
+let cacheEpoch = 0;
+const epochListeners = new Set<() => void>();
+const notifyCleared = () => {
+  cacheEpoch += 1;
+  for (const fn of epochListeners) fn();
+};
+registerSessionReset(() => {
+  made.clear();
+  notifyCleared();
+});
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") made.clear();
+    if (document.visibilityState === "hidden") {
+      made.clear();
+      notifyCleared();
+    }
   });
 }
 
@@ -27,12 +39,22 @@ if (typeof document !== "undefined") {
  * that, a saved web page gives its title and site.
  */
 export function usePaperPreview(paperId: string): PaperPreview {
+  const [epoch, setEpoch] = useState(cacheEpoch);
   const [preview, setPreview] = useState<PaperPreview>(() => made.get(paperId) ?? { kind: "loading" });
+
+  useEffect(() => {
+    const onClear = () => setEpoch(cacheEpoch);
+    epochListeners.add(onClear);
+    return () => {
+      epochListeners.delete(onClear);
+    };
+  }, []);
 
   useEffect(() => {
     const known = made.get(paperId);
     setPreview(known ?? { kind: "loading" });
     if (known) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     let cancelled = false;
     void loadPreview(paperId).then((next) => {
       const kept = made.remember(paperId, next);
@@ -41,7 +63,7 @@ export function usePaperPreview(paperId: string): PaperPreview {
     return () => {
       cancelled = true;
     };
-  }, [paperId]);
+  }, [paperId, epoch]);
 
   return preview;
 }

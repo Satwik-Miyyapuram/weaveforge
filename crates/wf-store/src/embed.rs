@@ -16,8 +16,8 @@ pub const MAX_TOKENS: usize = 512;
 /// 128 chars per token (64 Ki chars) is far above real text, so the cut never changes the first
 /// [`MAX_TOKENS`] tokens even when a note opens with a long URL, base64 blob or blank run.
 pub const MAX_TEXT_CHARS: usize = MAX_TOKENS * 128;
-/// Texts per model run; bounds the padded batch size.
-pub const BATCH: usize = 32;
+/// Texts per model run; bounds the padded batch size and peak activation RAM.
+pub const BATCH: usize = 12;
 /// Files transformers.js fetches for a q8 encoder, relative to `<repo>/resolve/main/`.
 pub const MODEL_FILES: [&str; 3] = ["onnx/model_quantized.onnx", "tokenizer.json", "config.json"];
 
@@ -387,7 +387,9 @@ fn load_session(path: &Path) -> Result<Session, EmbedError> {
         .with_inter_threads(1)
         .map_err(|e| EmbedError(format!("ONNX Runtime thread setup failed: {e}")))?
         .with_memory_pattern(false)
-        .map_err(|e| EmbedError(format!("ONNX Runtime memory setup failed: {e}")))?;
+        .map_err(|e| EmbedError(format!("ONNX Runtime memory setup failed: {e}")))?
+        .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
+        .map_err(|e| EmbedError(format!("ONNX Runtime CPU arena setup failed: {e}")))?;
     builder.commit_from_file(path).map_err(|e| {
         EmbedError(format!(
             "the model could not be loaded from onnx/model_quantized.onnx: {e}"

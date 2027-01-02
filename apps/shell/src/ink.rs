@@ -26,9 +26,9 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long the helper has to print its ready line.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Close the .NET helper process after this long with no requests, reclaiming its RSS.
-const IDLE_EVICT: Duration = Duration::from_secs(300);
+const IDLE_EVICT: Duration = Duration::from_secs(60);
 /// How often the idle watcher checks `last_used`.
-const IDLE_WATCH_EVERY: Duration = Duration::from_secs(60);
+const IDLE_WATCH_EVERY: Duration = Duration::from_secs(15);
 /// Longest protocol line accepted from the helper, in bytes.
 pub const INK_MAX_LINE_BYTES: usize = 1024 * 1024;
 
@@ -387,6 +387,20 @@ struct Session {
 struct Slot {
     disposed: bool,
     session: Option<Arc<Session>>,
+    /// Remember a `false` haptics probe across idle shutdowns so non-haptic
+    /// machines do not respawn the .NET helper just to probe haptics again.
+    haptics_unavailable: bool,
+}
+
+#[derive(Serialize)]
+struct RecogniseOut<'a> {
+    id: u64,
+    r#type: &'static str,
+    lines: &'a [InkRecognitionLineInput],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vocabulary: Option<&'a [String]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lang: Option<&'a str>,
 }
 
 impl InkRecogniser {
@@ -417,21 +431,26 @@ impl InkRecogniser {
             .ready_session()
             .await
             .ok_or_else(|| INK_NOT_AVAILABLE.to_owned())?;
-        let mut body = json!({"type": "recognise", "lines": request.lines});
-        if let Some(object) = body.as_object_mut() {
-            if let Some(vocabulary) = request.vocabulary {
-                let _ = object.insert("vocabulary".to_owned(), json!(vocabulary));
-            }
-            if let Some(lang) = request.lang {
-                let _ = object.insert("lang".to_owned(), json!(lang));
-            }
-        }
-        let reply = self.ask(&session, body).await?;
+        let reply = self
+            .ask_serialized(&session, |id| {
+                serde_json::to_string(&RecogniseOut {
+                    id,
+                    r#type: "recognise",
+                    lines: &request.lines,
+                    vocabulary: request.vocabulary.as_deref(),
+                    lang: request.lang.as_deref(),
+                })
+                .unwrap_or_default()
+            })
+            .await?;
         serde_json::from_value(reply).map_err(|_| INK_FAILED.to_owned())
     }
 
     /// Asks the helper whether haptics are available; the answer is cached.
     pub async fn haptics_available(&self) -> bool {
+        if lock_or_recover(&self.slot).haptics_unavailable {
+            return false;
+        }
         let Some(session) = self.ready_session().await else {
             return false;
         };
@@ -441,10 +460,14 @@ impl InkRecogniser {
         }
         let Ok(reply) = self.ask(&session, json!({"type": "haptics-probe"})).await else {
             lock_or_recover(&session.shared.state).haptics = Some(false);
+            lock_or_recover(&self.slot).haptics_unavailable = true;
             return false;
         };
         let available = reply.get("available").and_then(Value::as_bool) == Some(true);
         lock_or_recover(&session.shared.state).haptics = Some(available);
+        if !available {
+            lock_or_recover(&self.slot).haptics_unavailable = true;
+        }
         available
     }
 
@@ -569,6 +592,16 @@ impl InkRecogniser {
     }
 
     async fn ask(&self, session: &Session, mut body: Value) -> Reply {
+        self.ask_serialized(session, move |id| {
+            if let Some(object) = body.as_object_mut() {
+                let _ = object.insert("id".to_owned(), json!(id));
+            }
+            body.to_string()
+        })
+        .await
+    }
+
+    async fn ask_serialized(&self, session: &Session, encode: impl FnOnce(u64) -> String) -> Reply {
         let (id, reply) = {
             let mut state = lock_or_recover(&session.shared.state);
             if !state.open {
@@ -581,10 +614,7 @@ impl InkRecogniser {
             let _ = state.pending.insert(id, sender);
             (id, receiver)
         };
-        if let Some(object) = body.as_object_mut() {
-            let _ = object.insert("id".to_owned(), json!(id));
-        }
-        if !session.send(body.to_string()) {
+        if !session.send(encode(id)) {
             let _ = lock_or_recover(&session.shared.state).pending.remove(&id);
             let reason = if session.outbox.is_closed() {
                 INK_STOPPED

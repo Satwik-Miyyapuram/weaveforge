@@ -210,12 +210,22 @@ function PaneLeafView({
   const screenActive = useScreenActive();
   const focused = layout.focusedPaneId === leaf.id;
   const showing = readyCore().activeTab(leaf);
-  // A tab mounts its document the first time it is shown and stays mounted
-  // after; a restored tab never shown has no state to keep, so it waits.
+  // Keep at most the 3 most recently shown tabs mounted per pane (LRU) so switching
+  // across many tabs never holds unbounded CodeMirror/Yjs/PDF subtrees in RAM.
+  const MAX_MOUNTED_TABS = 3;
   const seen = useRef(new Set<string>());
   const keys = new Set(leaf.tabs.map((tab) => readyCore().tabKey(tab)));
-  if (showing) seen.current.add(readyCore().tabKey(showing));
   for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
+  if (showing) {
+    const activeKey = readyCore().tabKey(showing);
+    // Re-insert at the end so activeKey is most-recently-used.
+    seen.current.delete(activeKey);
+    seen.current.add(activeKey);
+    for (const key of seen.current) {
+      if (seen.current.size <= MAX_MOUNTED_TABS) break;
+      if (key !== activeKey) seen.current.delete(key);
+    }
+  }
   const crumbs = showing ? (crumbsFor?.(showing) ?? []) : [];
   const runs = readyCore().groupRuns(leaf);
 

@@ -170,10 +170,19 @@ interface Entry<T> {
   fetchedAt: number;
 }
 
-const MAX_SCREEN_CACHE_ENTRIES = 40;
-const CROSS_PROJECT_EVICT_THRESHOLD = 16;
+const MAX_SCREEN_CACHE_ENTRIES = 8;
+const CROSS_PROJECT_EVICT_THRESHOLD = 4;
 
 const store = new Map<string, Entry<unknown>>();
+
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && store.size > 0) {
+      // IndexedDB SCREEN_STORE retains the durable copy for instant SWR on return.
+      store.clear();
+    }
+  });
+}
 
 export function getScreenCache<T>(key: string): T | undefined {
   const entry = store.get(key);
